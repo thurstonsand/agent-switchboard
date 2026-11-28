@@ -65,7 +65,7 @@ test("Claude Code in auto mode reads working while its classifier answers an ask
 	// The held command writes a file, so the classifier allows it before it runs.
 	const since = type(s, claude.id, "hold auto");
 	await until(() => existsSync(`${s.home}/e2e-signals/auto.entered`), budgets.settle, "the held command running");
-	expect(s.requests("claude").some((r) => String(r.prompt).startsWith("<transcript>"))).toBe(true);
+	expect(s.requests("claude").some((r) => String(r.prompt).includes("<transcript>"))).toBe(true);
 	const seen = new Set<string>();
 	for (const end = Date.now() + 1500; Date.now() < end; Bun.sleepSync(50)) seen.add(entry(s, claude.id).activity);
 	expect([...seen]).toEqual(["working"]);

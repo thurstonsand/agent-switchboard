@@ -168,7 +168,7 @@ const server = Bun.serve({
 						? ""
 						: tools.length === 0 && lastTyped.startsWith("<session>")
 							? JSON.stringify({ title: title(lastTyped) })
-							: tools.length === 0 && lastTyped.startsWith("<transcript>")
+							: tools.length === 0 && lastTyped.includes("<transcript>")
 								? "<severity>10</severity>"
 								: tools.length === 0
 									? "ok"
