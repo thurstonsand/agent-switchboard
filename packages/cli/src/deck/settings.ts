@@ -27,7 +27,7 @@ import {
 	setting,
 } from "../config.ts";
 import { type Catalog, type Choice, effortLevels, effortMark, type Model, presetLabel, searchMatch, shortlist } from "../harnesses.ts";
-import { setOrReset, withValue } from "../write-config.ts";
+import { type PresetsShape, reshape, setOrReset, withValue } from "../write-config.ts";
 import { type Binding, bindingFor, legendParts } from "./model.ts";
 import { PRESET_HEADER, presetColumns } from "./preset-table.ts";
 import type { SettingsState } from "./protocol.ts";
@@ -42,7 +42,7 @@ export type SettingsHost = {
 	/** What's wrong with the file on disk, which a running Deck reports instead of applying. */
 	error: () => ConfigError | null;
 	/** Writes the parsed file with one change; returns what's wrong when it can't. */
-	save: (updated: Record<string, unknown>, reorder?: boolean) => string | null;
+	save: (updated: Record<string, unknown>, shape?: PresetsShape) => string | null;
 	catalog: () => Catalog | null;
 	/** Asks the harnesses again, and their model lists too when `models`. */
 	refresh: (models: boolean) => void;
@@ -263,6 +263,17 @@ function toToml(p: Preset): Record<string, unknown> {
 	};
 }
 
+/** `raw` with the fields that differ between `was` and `now` set to `now`'s, or removed where `now` has none. */
+function withChanges(raw: Record<string, unknown>, was: Record<string, unknown>, now: Record<string, unknown>): Record<string, unknown> {
+	const next = { ...raw };
+	for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+		if (Bun.deepEquals(was[key], now[key])) continue;
+		if (now[key] === undefined) delete next[key];
+		else next[key] = now[key];
+	}
+	return next;
+}
+
 /** Prose as it saves: no blank lines around it, but a first line's indent kept. */
 function tidy(text: string): string {
 	return text.replace(/^\s*\n/, "").trimEnd();
@@ -445,8 +456,8 @@ export class SettingsPane {
 	// ── changes ────────────────────────────────────────────────────────
 
 	/** A failed save shows where the edit was made: in its field while one is open, else on the message line. */
-	save(updated: Record<string, unknown>, reorder = false): string | null {
-		const error = this.host.save(updated, reorder);
+	save(updated: Record<string, unknown>, shape?: PresetsShape): string | null {
+		const error = this.host.save(updated, shape);
 		if (error !== null && this.editing?.kind !== "text" && !this.adding) this.flash(error);
 		return error;
 	}
@@ -467,13 +478,30 @@ export class SettingsPane {
 		if (this.isSet(s)) this.set(s, undefined);
 	}
 
-	/** An edit to the shortlist: the first one writes the automatic list out with it. Removing the last entry resets it. */
-	editPresets(change: (list: Preset[]) => Preset[] | string, reorder = false): string | null {
-		const next = change(this.presets().map((p) => ({ ...p })));
+	/**
+	 * An edit to the shortlist: the first one writes the automatic list out with it. Removing the last entry resets it. An
+	 * entry already in the file changes only in the fields the edit changed, so the way it's written otherwise stays.
+	 */
+	editPresets(change: (list: Preset[]) => Preset[] | string, shape?: PresetsShape): string | null {
+		const before = this.presets();
+		const next = change(before.map((p) => ({ ...p })));
 		if (typeof next === "string") return next;
 		if (next.length > 0 && !next.some((p) => p.default)) (next[0] as Preset).default = true;
-		const value = next.length === 0 ? undefined : next.map(toToml);
-		return this.save(withValue(this.raw(), ["presets"], value), reorder);
+		const written = this.raw().presets as Record<string, unknown>[] | undefined;
+		const from = reshape(
+			before.map((_, i) => i),
+			shape,
+			-1,
+		);
+		const value =
+			next.length === 0
+				? undefined
+				: next.map((p, j) => {
+						const i = from[j] as number;
+						const raw = written?.[i];
+						return raw ? withChanges(raw, toToml(before[i] as Preset), toToml(p)) : toToml(p);
+					});
+		return this.save(withValue(this.raw(), ["presets"], value), shape);
 	}
 
 	toggleHarness(harness: Harness): void {
@@ -568,12 +596,15 @@ export class SettingsPane {
 			this.set(item.s, list);
 		} else if (item?.kind === "preset") {
 			const removed = this.presets()[item.index];
-			const error = this.editPresets((list) => {
-				list.splice(item.index, 1);
-				// The ★ passes to the first entry left.
-				if (removed?.default && list[0]) list[0].default = true;
-				return list;
-			});
+			const error = this.editPresets(
+				(list) => {
+					list.splice(item.index, 1);
+					// The ★ passes to the first entry left.
+					if (removed?.default && list[0]) list[0].default = true;
+					return list;
+				},
+				{ kind: "remove", index: item.index },
+			);
 			if (error === null && item.index >= this.presets().length) this.move(-1);
 		}
 	}
@@ -595,11 +626,14 @@ export class SettingsPane {
 	movePreset(from: number, to: number): void {
 		const count = this.presets().length;
 		if (to < 0 || to >= count || to === from) return;
-		const error = this.editPresets((list) => {
-			const [moved] = list.splice(from, 1);
-			list.splice(to, 0, moved as Preset);
-			return list;
-		}, true);
+		const error = this.editPresets(
+			(list) => {
+				const [moved] = list.splice(from, 1);
+				list.splice(to, 0, moved as Preset);
+				return list;
+			},
+			{ kind: "move", from, to },
+		);
 		if (error === null) this.cursor += to - from;
 	}
 
@@ -868,7 +902,7 @@ export class SettingsPane {
 			use: adding.note.getValue().trim(),
 			default: false,
 		};
-		const error = this.editPresets((list) => [...list, preset]);
+		const error = this.editPresets((list) => [...list, preset], { kind: "add" });
 		if (error !== null) {
 			adding.error = error;
 			return;

@@ -25,7 +25,7 @@ import { ensureOperatorDir } from "../operator.ts";
 import { loginShell } from "../sessions.ts";
 import type { DeckLayout, Lens } from "../store.ts";
 import { quote, SESSIONS, tmuxAsync } from "../tmux.ts";
-import { writeConfig } from "../write-config.ts";
+import { type PresetsShape, writeConfig } from "../write-config.ts";
 import type { CheckoutBranch, WorktreeContext } from "../wt.ts";
 import { ARRIVAL_HOLD_MS, DECK, PLACEHOLDER } from "./conf.ts";
 import { Control } from "./control.ts";
@@ -4038,10 +4038,10 @@ function openConfig(line: number | null): void {
 const settingsHost = {
 	loaded: () => m.loaded,
 	error: () => m.configError,
-	save: (updated: Record<string, unknown>, reorder = false): string | null => {
+	save: (updated: Record<string, unknown>, shape?: PresetsShape): string | null => {
 		try {
 			// biome-ignore lint/plugin: Settings shows what it saved on the frame after the key that saved it.
-			applyLoaded(writeConfig(m.loaded, updated, reorder));
+			applyLoaded(writeConfig(m.loaded, updated, shape));
 			return null;
 		} catch (error) {
 			if (error instanceof SwbError) return error.message;

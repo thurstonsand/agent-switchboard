@@ -3,11 +3,11 @@
 	"private": true,
 	"type": "module",
 	"dependencies": {
-		"@decimalturn/toml-patch": "3.3.3",
 		"@earendil-works/pi-tui": "^1.7.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"@swb/shared": "workspace:*",
 		"croner": "11.0.1",
-		"smol-toml": "1.9.1"
+		"smol-toml": "1.9.1",
+		"toml-eslint-parser": "1.0.3"
 	}
 }

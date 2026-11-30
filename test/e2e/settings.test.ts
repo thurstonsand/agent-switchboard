@@ -213,6 +213,105 @@ test("the shortlist is automatic until its first edit writes it out; ↺ brings 
 	expect(read()).toBe("# mine\n");
 });
 
+const SHORTLIST = `# my shortlist
+
+[[presets]]
+harness = "pi"
+provider = "faux"
+model = "faux-1"
+effort = "off"
+use = "Scripted turns" # the one tests use
+default = true
+
+# a second opinion
+[[presets]]
+harness = "claude"
+model = "opus"
+effort = "high"
+use = "Hard design"
+
+[[presets]]
+harness = "claude"
+model = "sonnet"
+use = "Quick fixes"
+default = false # set by hand
+
+# the end
+`;
+
+test("starring, moving, removing, and adding presets keep every comment, each with the entry it sits on", async () => {
+	s = scenario("settings", "shortlist-shape");
+	config(s, SHORTLIST);
+	s.swb("drive", "start", "--size", "160x40");
+	await waitState(s, "ready", (x) => x.ready);
+	s.keys(",", "]");
+	const on = (x: DeckState) => x.settings?.items[x.settings.cursor];
+	const presetsOf = (x: DeckState) => x.settings?.items.filter((i) => i.kind === "preset").map((i) => i.note) ?? [];
+	await waitState(s, "the written shortlist", (x) => presetsOf(x).length === 3, budgets.piReady);
+	const cursorTo = async (what: string, pick: (i: SettingsItem | undefined) => boolean) => {
+		for (let n = 0; n < 20 && !pick(on(state(s))); n++) {
+			s.keys("j");
+			await Bun.sleep(60);
+		}
+		await waitState(s, what, (x) => pick(on(x)));
+	};
+
+	await cursorTo("on opus", (i) => i?.kind === "preset" && i.note === "Hard design");
+	s.keys("*");
+	await waitState(s, "opus starred", (x) => x.settings?.items.find((i) => i.note === "Hard design")?.default === true);
+	const starred = SHORTLIST.replace("# the one tests use\ndefault = true\n", "# the one tests use\n").replace(
+		'use = "Hard design"\n',
+		'use = "Hard design"\ndefault = true\n',
+	);
+	expect(read()).toBe(starred);
+
+	s.keys("K");
+	await waitState(s, "opus first", (x) => presetsOf(x).join() === "Hard design,Scripted turns,Quick fixes");
+	const [mine, pi, opus, sonnet, end] = starred.split(/\n\n(?=\[\[|#)/) as [string, string, string, string, string];
+	expect(read()).toBe(`${mine}\n\n${opus}\n\n${pi}\n\n${sonnet}\n\n${end}`);
+
+	// The last entry goes without the comment after it, which belongs to none.
+	await cursorTo("on sonnet", (i) => i?.kind === "preset" && i.note === "Quick fixes");
+	s.keys("x");
+	await waitState(s, "sonnet removed", (x) => presetsOf(x).join() === "Hard design,Scripted turns");
+	expect(read()).toBe(`${mine}\n\n${opus}\n\n${pi}\n\n${end}`);
+
+	await cursorTo("on pi", (i) => i?.kind === "preset" && i.note === "Scripted turns");
+	s.keys("x");
+	await waitState(s, "pi removed", (x) => presetsOf(x).join() === "Hard design");
+	expect(read()).toBe(`${mine}\n\n${opus}\n\n${end}`);
+
+	await cursorTo("on add", (i) => i?.kind === "addPreset");
+	s.keys("Enter", "-l", "faux-1");
+	await waitState(s, "faux-1 found", (x) => (x.settings?.adding?.rows.length ?? 0) > 0);
+	s.keys("Enter");
+	await waitState(s, "its effort", (x) => x.settings?.adding?.step === "effort");
+	s.keys("Enter");
+	await waitState(s, "its note", (x) => x.settings?.adding?.step === "note");
+	s.keys("-l", "Again", "Enter");
+	await waitState(s, "added", (x) => presetsOf(x).join() === "Hard design,Again");
+	expect(read()).toBe(
+		`${mine}\n\n${opus}\n\n${end}\n[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\neffort = "off"\nuse = "Again"\n`,
+	);
+	s.save("reshaped.txt", s.screen());
+});
+
+test("presets written inline aren't reshaped in place: Settings says so and leaves the file alone", async () => {
+	s = scenario("settings", "shortlist-inline");
+	const inline =
+		'presets = [{ harness = "pi", provider = "faux", model = "faux-1", effort = "off", use = "Scripted" }, { harness = "claude", model = "opus", use = "Hard" }]\n';
+	config(s, inline);
+	s.swb("drive", "start", "--size", "160x40");
+	await waitState(s, "ready", (x) => x.ready);
+	s.keys(",", "]");
+	await waitState(s, "the written shortlist", (x) => x.settings?.items.filter((i) => i.kind === "preset").length === 2, budgets.piReady);
+	await click("opus");
+	await waitState(s, "on opus", (x) => x.settings?.items[x.settings.cursor]?.note === "Hard");
+	s.keys("K");
+	await until(() => s.screen().includes("Settings can't edit presets as config.toml writes it"), budgets.settle, "the refusal");
+	expect(read()).toBe(inline);
+});
+
 test("a model listing that fails keeps the last list found beside the error", async () => {
 	s = scenario("settings", "listing-failed");
 	s.swb("drive", "start", "--size", "160x40");

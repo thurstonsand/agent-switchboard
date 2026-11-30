@@ -1,4 +1,4 @@
-# , opens Settings across the Deck: a value is dim until you set it, edits save to config.toml as they happen, and the shortlist feeds n's presets.
+# , opens Settings across the Deck: a value is dim until you set it, edits save to config.toml as they happen, keeping its comments, and the shortlist feeds n's presets.
 Source common.tape
 
 Type "# , opens Settings; the shortlist becomes n's presets" Sleep 1s Enter
@@ -8,6 +8,8 @@ Sleep 1.5s
 Type ","
 Wait+Screen /Wake on highlight/
 Sleep 1s
+Down
+Sleep 300ms
 Down
 Sleep 300ms
 Down
@@ -77,3 +79,11 @@ Sleep 1.5s
 Screenshot ../artifacts/phase6/videos/settings-invalid-pane.png
 Escape
 Sleep 3s
+Type "q"
+Sleep 800ms
+Type 'head -16 "$XDG_CONFIG_HOME/agent-switchboard/config.toml"'
+Sleep 400ms
+Enter
+Sleep 1.5s
+Screenshot ../artifacts/phase6/videos/settings-file.png
+Sleep 2s

@@ -18,6 +18,8 @@ Schema v17: update swb and the pi line together.
 - The clock starts a dormant session for a waiting message or reload at most three times, 30 s and then 60 s apart, until it takes what waited. Then it stops, and the session shows a red `!` failed to start, with why, in the roster, the needs-me lens, `swb ls`, and `session_list`. Its messages and reload keep waiting until it starts, by your wake or a sender's, and takes them. Before, a session that kept failing to start was retried forever.
 - A reload completes only once the restarted session is back up. A restart that dies before then leaves the reload waiting, and the clock starts it again under the same three tries. A reload soon after another no longer waits out the clock's backoff.
 
+- Settings writes config.toml with its own editor instead of toml-patch. A comment just above a `[[presets]]` entry moves and goes with that entry, other entries keep their lines as written, and a comment after the last entry stays. A key written in a form Settings doesn't write (a dotted key, an inline table, inline presets, or a list with comments between its entries) is left alone with a message to edit it by hand, instead of crashing the Deck or losing those comments.
+
 ### Fixed
 
 - A session reloading itself, or reloaded from another session or `swb reload`, keeps the keyboard on the Stage while it restarts, instead of handing it to the roster.
