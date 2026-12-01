@@ -378,7 +378,7 @@ export type LaunchSpec = {
 	sessionId?: string;
 	/** The first turn's prompt. */
 	prompt?: string;
-	/** The name a launcher gave it; Claude Code keeps it as the session's own. */
+	/** The name a launcher gave it, which Claude Code and Codex take at launch as the session's own. */
 	title?: string;
 	/** What runs it, beyond the harness's own defaults: a provider, a model, an effort, and a Claude Code agent. */
 	provider?: string;

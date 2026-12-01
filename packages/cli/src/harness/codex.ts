@@ -1,6 +1,4 @@
 import { operatorDir } from "@swb/shared";
-import { CodexClient } from "../codex/client.ts";
-import { codexSocket } from "../codex/host.ts";
 import { codexReader, codexTranscripts } from "../commands/adopt.ts";
 import { codexModels, curated, retried } from "../harnesses.ts";
 import { SWB } from "../tmux.ts";
@@ -34,6 +32,7 @@ export function codex(): HarnessModule {
 			...model,
 			...effort,
 			...(spec.prompt ? ["--prompt", spec.prompt] : []),
+			...(spec.title ? ["--title", spec.title] : []),
 		],
 		env: [],
 		read: (path, subagent) => readCodex(path, subagent),
@@ -42,15 +41,8 @@ export function codex(): HarnessModule {
 		move: (transcript) => transcript,
 		beforeResume: () => {},
 		briefedByMessage: false,
-		// Codex keeps the name itself, where its resume picker shows it too; the session's host records it from there.
-		async title(_db, host, id, title) {
-			const client = await CodexClient.connect(codexSocket(host), "swb");
-			try {
-				await client.request("thread/name/set", { threadId: id, name: title });
-			} finally {
-				client.close();
-			}
-		},
+		// Its host names the thread before its first prompt.
+		title: async () => {},
 		// Its Operator's settings are flags at launch.
 		operator: () => {},
 		adopt: { transcripts: codexTranscripts, header: "session_meta", reader: codexReader },

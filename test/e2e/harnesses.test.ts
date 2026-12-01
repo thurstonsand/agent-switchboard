@@ -469,4 +469,9 @@ test("session_launch and a scheduled launch, from Claude Code or Codex, start th
 		["claude scheduled", "night shift"],
 		["codex scheduled", "night shift"],
 	]);
+	// Named before its first prompt, a titled Codex never generates a title of its own, which would write over swb's.
+	const generated = s
+		.requests("codex")
+		.flatMap((r) => (r.texts as string[]).flatMap((t) => /^Generate a concise, single-line task title[\s\S]*\n(.+)$/.exec(t)?.[1] ?? []));
+	expect(generated).toEqual(["reply codex up"]);
 });
