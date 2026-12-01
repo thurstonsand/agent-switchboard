@@ -16,13 +16,13 @@ import {
 import { isArchived, markArchived, recordTx, titleOf } from "@swb/shared/record";
 import { OPEN, PENDING_SCHEDULE } from "@swb/shared/states";
 import { now, since } from "@swb/shared/trace";
-import { type Effort, HARNESS_EFFORTS, loadConfig } from "./config.ts";
+import { type Effort, loadConfig } from "./config.ts";
 import { DECK, deckConf } from "./deck/conf.ts";
 import { displayName, type RuntimeRow, runtimeLive, states } from "./derive.ts";
 import { MCP_ENV, toolsQuery } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";
-import { trustClaudeFolder, writeClaudeLine } from "./lines.ts";
-import { claudeOperatorSettings } from "./operator.ts";
+import { HARNESS } from "./harness/index.ts";
+import { trustClaudeFolder } from "./lines.ts";
 import { openStore, pendingMove, setPendingMove, setReload } from "./store.ts";
 import {
 	CLIENT_CWD,
@@ -43,7 +43,6 @@ import {
 	tmuxTry,
 } from "./tmux.ts";
 import { archivedInCodex } from "./transcripts/codex.ts";
-import { movePiTranscript, relocatePi } from "./transcripts/pi.ts";
 import { VERSION } from "./version.ts";
 import { execWtSync, isWtInstalled, pathContains } from "./wt.ts";
 
@@ -375,13 +374,13 @@ export type LaunchSpec = {
 	cwd: string;
 	/** The session to resume, when it has run before, its recorded transcript, and whether to continue a cut-off turn. */
 	resume: { id: string; transcript: string; continueTurn: boolean; notice: string | null; moved?: boolean } | null;
-	/** A new session's id, for the harnesses that take one up front (pi, Claude Code). */
+	/** A new session's id, for the harnesses that take one up front: all but Codex. */
 	sessionId?: string;
 	/** The first turn's prompt. */
 	prompt?: string;
 	/** The name a launcher gave it; Claude Code keeps it as the session's own. */
 	title?: string;
-	/** What runs it, beyond the harness's own defaults: pi's provider, a model, an effort, and a Claude Code agent. */
+	/** What runs it, beyond the harness's own defaults: a provider, a model, an effort, and a Claude Code agent. */
 	provider?: string;
 	model?: string;
 	effort?: Effort;
@@ -400,66 +399,14 @@ export type LaunchSpec = {
 
 /** The harness's own command line for a launch, run by the user's login shell. */
 function harnessCommand(spec: LaunchSpec, host: string): string[] {
-	const model = spec.model ? ["--model", spec.model] : [];
-	const effort = spec.effort ? [spec.harness === "pi" ? "--thinking" : "--effort", spec.effort] : [];
+	const harness = HARNESS[spec.harness];
 	const first = spec.prompt ?? (spec.resume?.continueTurn ? CONTINUE : undefined);
-	const prompt = first ? [first] : [];
-	switch (spec.harness) {
-		case "pi": {
-			// --session-id only searches the starting directory's sessions, and a moved-away one would mint a fresh
-			// session under this id. Always resume the recorded transcript.
-			const id = spec.resume ? ["--session", spec.resume.transcript] : spec.sessionId ? ["--session-id", spec.sessionId] : [];
-			const approve = spec.trust ? ["--approve"] : [];
-			const provider = spec.provider ? ["--provider", spec.provider] : [];
-			return ["pi", ...id, ...approve, ...provider, ...model, ...effort, ...prompt];
-		}
-		case "claude": {
-			const id = spec.resume ? ["--resume", spec.resume.id] : spec.sessionId ? ["--session-id", spec.sessionId] : [];
-			const operator = spec.cwd === operatorDir() ? ["--settings", claudeOperatorSettings()] : [];
-			const name = spec.title ? ["--name", spec.title] : [];
-			// /loop's self-pacing wakeup outlives CLAUDE_CODE_DISABLE_CRON. Its flag takes a list, so another option follows.
-			const scheduler = ["--disallowed-tools", "ScheduleWakeup"];
-			// swb's tools run without asking, as pi's and Codex's do. This flag takes a list too.
-			const swbTools = ["--allowed-tools", "mcp__plugin_swb_swb"];
-			const agent = spec.agent ? ["--agent", spec.agent] : [];
-			return [
-				// The clock's address and token, once it answers, from a pane's process rather than a command line.
-				"/bin/sh",
-				"-c",
-				`eval "$(${quote(SWB)} __mcp_env)" && exec "$@"`,
-				"sh",
-				"claude",
-				...id,
-				...scheduler,
-				...swbTools,
-				"--plugin-dir",
-				writeClaudeLine(SWB),
-				...operator,
-				...name,
-				...agent,
-				...model,
-				...effort,
-				...prompt,
-			];
-		}
-		case "codex":
-			return [
-				SWB,
-				"__codex",
-				"--host",
-				host,
-				...(spec.resume ? ["--resume", spec.resume.id] : []),
-				...(spec.resume?.notice ? ["--recovery-notice", spec.resume.notice] : []),
-				...(spec.resume?.moved ? ["--moved"] : []),
-				// Codex picks a cut-off turn back up from its own history, with no prompt from swb.
-				...(spec.resume?.continueTurn ? ["--continue"] : []),
-				...(spec.trust ? ["--trust"] : []),
-				...(spec.cwd === operatorDir() ? ["--operator"] : []),
-				...model,
-				...effort,
-				...(spec.prompt ? ["--prompt", spec.prompt] : []),
-			];
-	}
+	return harness.command(spec, {
+		host,
+		model: spec.model ? ["--model", spec.model] : [],
+		effort: spec.effort ? [harness.effortFlag, spec.effort] : [],
+		prompt: first ? [first] : [],
+	});
 }
 
 /**
@@ -503,16 +450,7 @@ export function launch(db: Db, spec: LaunchSpec): string {
 		"-e",
 		`SWB_BIN=${SWB}`,
 		...(spec.resume?.notice ? ["-e", `SWB_RECOVERY_NOTICE=${spec.resume.notice}`] : []),
-		"-e",
-		"PI_IMAGE_PROTOCOL=none",
-		// pi asks tmux whether its client forwards hyperlinks, but it starts with no client; the server always forwards them.
-		"-e",
-		"PI_HYPERLINKS=1",
-		// The terminal attached to the Deck may be on another machine, which pi can't see through tmux; OSC 52 reaches it.
-		"-e",
-		"PI_CLIPBOARD_OSC52=1",
-		// Claude Code's own scheduler dies with its process; swb's schedules are the ones that last.
-		...(spec.harness === "claude" ? ["-e", "CLAUDE_CODE_DISABLE_CRON=1"] : []),
+		...HARNESS[spec.harness].env.flatMap((pair) => ["-e", pair]),
 		...(operator ? ["-e", "SWB_OPERATOR=1"] : []),
 		...(wt ? ["-e", "SWB_WT=1"] : []),
 		...(showFile ? ["-e", "SWB_SHOW_FILE=1"] : []),
@@ -870,7 +808,7 @@ export function wake(db: Db, id: string, then: Wake): string {
 				throw new SwbError(`target directory ${pending.cwd} is no longer available`);
 			const targetCwd = realpathSync(pending.cwd);
 			if (sessionCwd !== targetCwd) {
-				if (session.harness === "pi") transcript = movePiTranscript(transcript, targetCwd);
+				transcript = HARNESS[session.harness as Harness].move(transcript, targetCwd);
 				const newProject = projectRoot(targetCwd);
 				const newBranch = branch(targetCwd);
 				db.run(
@@ -899,11 +837,10 @@ export function wake(db: Db, id: string, then: Wake): string {
 			(cwd === sessionCwd
 				? null
 				: `swb: This conversation moved from ${sessionCwd} to ${cwd} because its directory no longer exists. The files and branch here may differ; check them before continuing.`);
-		// Not only when swb moves it: a session continued from pi's own prompt in another directory keeps its gone one.
-		if (session.harness === "pi") relocatePi(transcript, cwd);
+		const harness = session.harness as Harness;
+		HARNESS[harness].beforeResume(transcript, cwd);
 		// Not live, so a phase other than idle means its process died mid-turn.
 		const cutOff = session.phase !== "idle" && !isArchived(db, id);
-		const harness = session.harness as Harness;
 		// Claude Code resumes on its last model but its own default effort, so the effort its line last saw goes back in.
 		const effort = harness === "claude" ? (session.effort as Effort | null) : null;
 		// Any start reads its configuration afresh, so it starts a reload waiting for one, which its harness completes
@@ -917,7 +854,7 @@ export function wake(db: Db, id: string, then: Wake): string {
 			// No one may be at a trust prompt: an agent started it, it moved to its Project root, or it was explicitly moved.
 			trust: session.parent_id !== null || notice !== null || moved,
 			...(prompt ? { prompt } : {}),
-			...(effort && HARNESS_EFFORTS.claude.includes(effort) ? { effort } : {}),
+			...(effort && HARNESS.claude.efforts.includes(effort) ? { effort } : {}),
 		});
 	});
 }
@@ -1000,7 +937,7 @@ export async function applyMoveNow(
 	}
 	const row = db.get("SELECT harness, project_root, transcript FROM sessions WHERE session_id = ?", id);
 	if (!row) throw new SwbError(`no session ${id}`);
-	const transcript = row.harness === "pi" ? movePiTranscript(row.transcript as string, dir) : (row.transcript as string);
+	const transcript = HARNESS[row.harness as Harness].move(row.transcript as string, dir);
 	const newProject = projectRoot(dir);
 	const newBranch = branch(dir);
 	recordTx(db, () => {

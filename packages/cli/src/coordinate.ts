@@ -5,13 +5,12 @@ import { frame, harnessName, type MessageKind, ring } from "@swb/shared/mailbox"
 import { asked, isArchived, markArchived, recordTx, titleOf } from "@swb/shared/record";
 import { RELOAD_UNSTARTED } from "@swb/shared/states";
 import { ASKED, reply, type ToolArgs, type ToolResult } from "@swb/shared/tools";
-import { CodexClient } from "./codex/client.ts";
-import { codexSocket } from "./codex/host.ts";
 import { loadConfig } from "./config.ts";
 import { deckShowing, fetchState, postCommand, SPLIT_FROM } from "./deck/deck.ts";
 import { displayName, openDescendants, projectName, type SessionState, sessionState, states } from "./derive.ts";
 import { checkBody, SwbError } from "./errors.ts";
 import { requestedGroup } from "./groups.ts";
+import { HARNESS } from "./harness/index.ts";
 import { type Caller, launchFlags, presetLaunch } from "./harnesses.ts";
 import { trustClaudeFolder } from "./lines.ts";
 import { markSnoozed, snoozeChange } from "./schedules.ts";
@@ -30,7 +29,6 @@ import {
 } from "./sessions.ts";
 import { rename, setGroup, setReload, setView } from "./store.ts";
 import { listHosts } from "./tmux.ts";
-import { inUse } from "./transcripts/read.ts";
 
 // The coordination every line's tools run. Each returns the text the model reads, so all three harnesses say the same
 // thing, and the facts a line may render. The sender is always the line's own session, never a tool argument.
@@ -151,7 +149,7 @@ export async function launchSession(db: Db, l: Launch): Promise<ToolResult<"sess
 	const caller = !asked && l.from ? callerOf(db, l.from) : null;
 	const target = await presetLaunch({ harness: l.harness, model: l.model, effort: l.effort, agent: l.agent }, caller);
 	const harness = target.harness;
-	// pi and Claude Code take an id up front; Codex mints its own, which its host reports once it binds.
+	// Every harness but Codex takes an id up front; Codex mints its own, which its host reports once it binds.
 	const sessionId = harness === "codex" ? undefined : crypto.randomUUID();
 	const prompt = l.from
 		? frame(db, {
@@ -169,8 +167,7 @@ export async function launchSession(db: Db, l: Launch): Promise<ToolResult<"sess
 	ensureSessionsServer();
 	if (harness === "claude") await trustClaudeFolder(dir);
 	const host = db.tx(() => {
-		// pi's first agent-to-agent turn uses the same durable delivery and renderer as every later Message.
-		const mailbox = harness === "pi" && l.from !== null;
+		const mailbox = HARNESS[harness].briefedByMessage && l.from !== null;
 		if (mailbox)
 			db.run(
 				`INSERT INTO messages (id, kind, source_id, target_id, body, report_back, created_at, schedule_id, scheduled_for)
@@ -191,14 +188,13 @@ export async function launchSession(db: Db, l: Launch): Promise<ToolResult<"sess
 			trust: true,
 			...(sessionId ? { sessionId } : {}),
 			...(mailbox ? {} : { prompt }),
-			...(l.title && harness === "claude" ? { title: l.title } : {}),
+			...(l.title ? { title: l.title } : {}),
 			...(l.from ? { parentId: l.from } : {}),
 			group,
 		});
 	});
 	const id = await registered(db, host, 60_000);
-	if (l.title && harness === "codex") await nameThread(host, id, l.title);
-	else if (l.title && harness === "pi") await titled(db, id, l.title);
+	if (l.title) await HARNESS[harness].title(db, host, id, l.title);
 	const what = [
 		target.provider && target.model ? `${target.provider}/${target.model}` : target.model,
 		target.effort && `${target.effort} effort`,
@@ -218,13 +214,19 @@ function launchGroup(db: Db, l: Launch, dir: string): string | null {
 	return parent.project === projectRoot(dir) ? parent.group : null;
 }
 
-/** What a session runs on now: Claude Code's as its line recorded its last request, pi's and Codex's from their transcripts. */
+/** What a session runs on now, as its harness records it. */
 function callerOf(db: Db, id: string): Caller {
 	const row = db.get("SELECT harness, transcript, model, effort FROM sessions WHERE session_id = ?", id);
 	if (!row) throw new SwbError(`no session ${id}`);
 	const harness = row.harness as Harness;
-	if (harness === "claude") return { harness, model: row.model as string | null, effort: row.effort as string | null };
-	return { harness, ...inUse(row.transcript as string, harness) };
+	return {
+		harness,
+		...HARNESS[harness].inUse({
+			transcript: row.transcript as string,
+			model: row.model as string | null,
+			effort: row.effort as string | null,
+		}),
+	};
 }
 
 async function registered(db: Db, host: string, timeoutMs: number): Promise<string> {
@@ -238,33 +240,6 @@ async function registered(db: Db, host: string, timeoutMs: number): Promise<stri
 		if (Date.now() > deadline) throw new SwbError(`the new session (${host}) didn't start within ${timeoutMs / 1000} s`);
 		await Bun.sleep(100);
 	}
-}
-
-/** Codex keeps the name itself, where its resume picker shows it too; the session's host records it from there. */
-async function nameThread(host: string, id: string, title: string): Promise<void> {
-	const client = await CodexClient.connect(codexSocket(host), "swb");
-	try {
-		await client.request("thread/name/set", { threadId: id, name: title });
-	} finally {
-		client.close();
-	}
-}
-
-/** A requested title for pi to take, once the first turn has made the session's row and only while pi hasn't named it. */
-async function titled(db: Db, id: string, title: string): Promise<void> {
-	const deadline = Date.now() + 15_000;
-	while (Date.now() < deadline) {
-		const row = db.get("SELECT title FROM sessions WHERE session_id = ?", id);
-		if (row) {
-			if (row.title === null) {
-				recordTx(db, () => rename(db, id, title));
-				ring(db, id);
-			}
-			return;
-		}
-		await Bun.sleep(100);
-	}
-	throw new SwbError(`launched ${id}, but its first turn didn't start within 15 s, so it isn't titled "${title}"`);
 }
 
 /** swb_ask_user: the caller's turn ends on a question for the user. */

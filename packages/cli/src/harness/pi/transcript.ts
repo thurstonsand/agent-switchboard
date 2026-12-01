@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { SwbError } from "../errors.ts";
-import { type Conversation, type Ending, type Entry, lines, type Part, type Subagent, textOf } from "./conversation.ts";
+import { SwbError } from "../../errors.ts";
+import { type Conversation, type Ending, type Entry, lines, type Part, type Subagent, textOf } from "../../transcripts/conversation.ts";
 
 const piAgentDir = (): string => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 

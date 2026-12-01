@@ -1,7 +1,10 @@
 import { parseArgs } from "node:util";
+import { HARNESSES, wordList } from "@swb/shared";
 import { loadConfig } from "../config.ts";
 import { deriveSessions, displayName, projectName, type SessionState, sessionRows, world } from "../derive.ts";
 import { openStore } from "../store.ts";
+
+const HARNESS_VALUES = HARNESSES.map((h) => `"${h}"`);
 
 export const LS_HELP = `swb ls [--json]
 
@@ -9,7 +12,7 @@ Lists every Session, open and archived, with its derived state.
 
 --json prints an array of objects with these fields:
   id           pi session id
-  harness      "pi", "claude", or "codex"
+  harness      ${wordList(HARNESS_VALUES, "or")}
   parentId     id of the session that started it, or null
   title        pi session name, or null
   project      project root: the parent of the git common dir, else the cwd

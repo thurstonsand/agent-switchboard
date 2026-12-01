@@ -16,7 +16,6 @@ import {
 	configPath,
 	durationWords,
 	type Effort,
-	HARNESS_EFFORTS,
 	type Loaded,
 	lineOf,
 	type Preset,
@@ -26,6 +25,7 @@ import {
 	type Setting,
 	setting,
 } from "../config.ts";
+import { HARNESS, TURNS } from "../harness/index.ts";
 import { type Catalog, type Choice, effortLevels, effortMark, type Model, presetLabel, searchMatch, shortlist } from "../harnesses.ts";
 import { type PresetsShape, reshape, setOrReset, withValue } from "../write-config.ts";
 import { type Binding, bindingFor, legendParts } from "./model.ts";
@@ -249,7 +249,7 @@ export function tmuxKey(data: string): string | null {
 function effortsFor(preset: Preset, catalog: Catalog | null): (Effort | null)[] {
 	if (preset.agent) return [];
 	const listed = catalog?.models[preset.harness].find((m) => m.model === preset.model && m.provider === preset.provider);
-	return listed ? effortLevels(listed) : HARNESS_EFFORTS[preset.harness];
+	return listed ? effortLevels(listed) : HARNESS[preset.harness].efforts;
 }
 
 /** A preset as [[presets]] writes it: no empty note, and the ★ only where it is. */
@@ -402,7 +402,7 @@ export class SettingsPane {
 		for (const s of SETTINGS.filter(keep)) {
 			if (s.control.kind === "harnesses") {
 				out.push({ kind: "heading", text: "Enabled harnesses" });
-				out.push(...(["claude", "codex", "pi"] as const).map((harness): Item => ({ kind: "harness", harness })));
+				out.push(...TURNS.map((harness): Item => ({ kind: "harness", harness })));
 				continue;
 			}
 			if (s.control.kind === "presets") {
@@ -830,9 +830,10 @@ export class SettingsPane {
 			const models = (catalog?.models[harness] ?? []).filter((m) => searchMatch(m, words));
 			const custom: Model[] = [];
 			if (unlisted) {
+				const named = HARNESS[harness].provider;
 				const [provider, model] =
-					harness === "pi" && typed.includes("/") ? [typed.split("/")[0] as string, typed.slice(typed.indexOf("/") + 1)] : [null, typed];
-				if (harness !== "pi" || provider)
+					named && typed.includes("/") ? [typed.split("/")[0] as string, typed.slice(typed.indexOf("/") + 1)] : [null, typed];
+				if (!named || provider)
 					custom.push({
 						harness,
 						provider,
@@ -841,7 +842,7 @@ export class SettingsPane {
 						group: "models",
 						note: "",
 						effort: "medium",
-						efforts: HARNESS_EFFORTS[harness],
+						efforts: HARNESS[harness].efforts,
 						isDefault: false,
 						superseded: false,
 					});
