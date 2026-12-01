@@ -8,7 +8,7 @@ const all = (sql: string) => db.query(sql).all() as Record<string, string | null
 const sessions = all(
 	"SELECT s.session_id, s.title, s.parent_id, m.group_name FROM sessions s LEFT JOIN marks m USING (session_id) ORDER BY s.created_at",
 );
-// pi's ids are UUIDv7, which start with the time: the end tells apart two sessions started a moment apart.
+// The agent's ids are UUIDv7, which start with the time: the end tells apart two sessions started a moment apart.
 const short = (id: string) => `…${id.slice(-6)}`;
 const name = (id: string | null) => {
 	if (id === null) return "—";

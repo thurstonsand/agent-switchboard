@@ -30,9 +30,9 @@ async function started(s: Scenario, ...args: string[]): Promise<DeckState> {
 	s.swb("drive", "start", ...args);
 	const st = await waitState(
 		s,
-		"the new pi live with the keyboard",
+		"the new agent live with the keyboard",
 		(x) => x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	await reply(s, "hello");
 	await until(() => entry(s, st.staged.id as string)?.activity === "idle", budgets.settle, "a session row");

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cursorTo, entry, piSessions, seed, state, waitState, whileHeld } from "./harness/deck.ts";
+import { cursorTo, entry, hosts, seed, state, waitState, whileHeld } from "./harness/deck.ts";
 import { alive, budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -61,7 +61,7 @@ test("a placeholder that exits between the next roster finding it and restarting
 	s = scenario("phase2", "placeholder-exits");
 	// A live session on the Stage leaves the placeholder in a session of its own, outside the Deck's window.
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "pi on the Stage", (x) => x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "the agent on the Stage", (x) => x.staged.kind === "live", budgets.ready);
 	s.swb("drive", "stop");
 	const [version] = s.tmux(s.servers.sessions, "show", "-qv", "-t", "deck", "@swb_roster_build").split(":");
 	s.tmux(s.servers.sessions, "set", "-t", "deck", "@swb_roster_build", `${version}:0`);
@@ -129,12 +129,12 @@ test("a roster killed while its wake waits on the launch lock doesn't wedge late
 		await holder.exited;
 	}
 	s.swbTry("drive", "stop");
-	expect(piSessions(s)).toHaveLength(0);
+	expect(hosts(s)).toHaveLength(0);
 	s.swb("drive", "start");
 	await cursorTo(s, a);
 	s.keys("w");
-	await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
-	expect(piSessions(s)).toHaveLength(1);
+	await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
+	expect(hosts(s)).toHaveLength(1);
 	s.save("woke-after-kill.txt", s.screen());
 });
 
@@ -149,7 +149,7 @@ test("swb's tmux server killed under an open Deck takes the Deck with it, and th
 	s.swb("drive", "start");
 	await cursorTo(s, a);
 	s.keys("w");
-	await waitState(s, "a live again", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "a live again", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
 	expect(entry(s, a).live).toBe(true);
 	s.save("recovered.txt", s.screen());
 });

@@ -1,11 +1,11 @@
 // Renders every tape in this directory (or the ones named on the command line) against a disposable scenario.
 // The tape is the human at the keyboard; its director, run alongside, plays the rest of the world (held turns
 // released, processes killed, the clock moved) and asserts on `swb deck state`. Either failing fails the render.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pixiBin, repo, type Scenario, scenario, which } from "../harness/index.ts";
-import { directors } from "./directors.ts";
+import { directors, tapes as tapeFiles } from "./registry.ts";
 
 const tapes = import.meta.dir;
 const videos = join(repo, "test/e2e/artifacts/phase6/videos");
@@ -31,10 +31,12 @@ function snapshot(s: Scenario): void {
 async function render(name: string): Promise<void> {
 	rmSync(join(videos, `${name}.mp4`), { force: true });
 	const director = directors[name] ?? {};
-	const s = scenario("phase6", `video-${name}`, { packages: director.packages ?? [], recorder: true, harnesses: director.harnesses ?? [] });
+	const s =
+		director.scenario?.("phase6", `video-${name}`) ??
+		scenario("phase6", `video-${name}`, director.harnesses ? { harnesses: director.harnesses } : {});
 	try {
 		await director.setup?.(s);
-		const proc = Bun.spawn([vhs, "-q", join(tapes, `${name}.tape`), "-o", join(videos, `${name}.mp4`)], {
+		const proc = Bun.spawn([vhs, "-q", tapeFiles[name] as string, "-o", join(videos, `${name}.mp4`)], {
 			cwd: tapes,
 			env: { ...s.env, PATH: `${s.env.PATH}:${toolPath}`, SWB_DEMO_PROJECT: s.project },
 			stdout: "pipe",
@@ -66,15 +68,12 @@ async function render(name: string): Promise<void> {
 }
 
 mkdirSync(videos, { recursive: true });
-const all = readdirSync(tapes)
-	.filter((file) => file.endsWith(".tape") && file !== "common.tape")
-	.map((file) => file.slice(0, -".tape".length))
-	.sort();
+const all = Object.keys(tapeFiles).sort();
 const wanted = process.argv.slice(2);
 const unknown = wanted.filter((name) => !all.includes(name));
 if (unknown.length > 0) throw new Error(`no such tape: ${unknown.join(", ")}`);
 // render() asks vhs for the MP4 alone: a tape's own Output adds a pass, and a GIF's runs ffmpeg out of memory.
-const outputs = all.filter((name) => /^\s*Output\b/m.test(readFileSync(join(tapes, `${name}.tape`), "utf8")));
+const outputs = all.filter((name) => /^\s*Output\b/m.test(readFileSync(tapeFiles[name] as string, "utf8")));
 if (outputs.length > 0) throw new Error(`render.ts names each recording; remove Output from: ${outputs.join(", ")}`);
 
 let failed = 0;

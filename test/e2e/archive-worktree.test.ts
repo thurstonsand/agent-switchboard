@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pane, ready, settled, type } from "./harness/agents.ts";
 import { click, cursorTo, entry, launched, state, waitState } from "./harness/deck.ts";
-import { budgets, git, gitRepo, gitWorktree, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, budgets, git, gitRepo, gitWorktree, type Scenario, scenario, until } from "./harness/index.ts";
 import { swbIn } from "./harness/schedules.ts";
 
 let s: Scenario;
@@ -16,9 +16,9 @@ afterEach(async () => {
 	await s.cleanup();
 });
 
-for (const harness of ["pi", "claude", "codex"] as const) {
+for (const harness of ["claude", "codex"] as const) {
 	test(`${harness} sees deletion only in a linked worktree, archives itself, and keeps its final reply and branch`, async () => {
-		s = scenario("archive-worktree", harness, { packages: [], recorder: true, harnesses: harness === "pi" ? [] : [harness] });
+		s = scenario("archive-worktree", harness, { harnesses: [harness] });
 		gitRepo(s, s.project);
 		const tree = gitWorktree(s, s.project, "feature");
 		const subdir = join(tree, "nested");
@@ -40,25 +40,18 @@ for (const harness of ["pi", "claude", "codex"] as const) {
 			return id;
 		};
 		const specs = (label: string) =>
-			harness === "pi"
-				? s.signal(`tool-specs.${label}`)
-				: JSON.stringify(
-						s
-							.requests(harness)
-							.findLast(
-								(r) =>
-									JSON.stringify(r.prompt ?? r.texts).includes(`tools ${label}`) && JSON.stringify(r.tools).includes("swb_update_session"),
-							)?.toolSpecs,
-					);
+			JSON.stringify(
+				s
+					.requests(harness)
+					.findLast(
+						(r) => JSON.stringify(r.prompt ?? r.texts).includes(`tools ${label}`) && JSON.stringify(r.tools).includes("swb_update_session"),
+					)?.toolSpecs,
+			);
 		const main = await start(s.project, "main");
 		expect(specs("main")).toContain("swb_update_session");
 		expect(specs("main")).not.toContain("delete_worktree");
 		type(s, main, 'call swb_update_session {"archived":true,"delete_worktree":true}');
-		await until(
-			() => (harness === "pi" ? pane(s, main) : JSON.stringify(s.requests(harness))).includes("main checkout cannot be deleted"),
-			ready,
-			"main checkout refused",
-		);
+		await until(() => JSON.stringify(s.requests(harness)).includes("main checkout cannot be deleted"), ready, "main checkout refused");
 		expect(entry(s, main).open).toBe(true);
 		expect(existsSync(s.project)).toBe(true);
 		const id = await start(subdir, "linked");
@@ -99,14 +92,7 @@ for (const harness of ["pi", "claude", "codex"] as const) {
 				"another completed turn",
 			);
 			expect(entry(s, resumed)).toMatchObject({ cwd: s.project, branch: "main", cutOff: null, errored: false });
-			if (harness === "pi") {
-				type(s, resumed, `tools continued-${resumed}`);
-				await until(() => s.signal(`context.continued-${resumed}`) !== "", ready, "recovered model context");
-			}
-			const context =
-				harness === "pi"
-					? s.signal(`context.continued-${resumed}`)
-					: String(s.requests(harness).find((r) => String(r.context).includes(`reply continued-${resumed}`))?.context);
+			const context = String(s.requests(harness).find((r) => String(r.context).includes(`reply continued-${resumed}`))?.context);
 			expect(context).toContain(`tools ${marker}`);
 			expect(context).toContain(`This conversation moved from ${previous} to ${s.project}`);
 		}
@@ -221,7 +207,7 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 	await archive(other);
 	writeFileSync(join(s.home, "e2e-signals/start.hold"), "");
 	const startedAt = Date.now();
-	const starting = swbIn(s, "reply starting", "launch", "--harness", "pi", "--cwd", tree);
+	const starting = swbIn(s, "reply starting", "launch", "--harness", AGENT, "--cwd", tree);
 	await until(() => s.signal("start.entered") !== "", ready, "peer starting before registration");
 	await ask();
 	clickDelete();
@@ -295,53 +281,4 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 	expect(s.query("SELECT cancelled_at IS NOT NULL AS cancelled FROM schedules WHERE schedule_label = 'Own follow-up'")).toEqual([
 		{ cancelled: 1 },
 	]);
-});
-
-test("family deletion cancels a running child before removal, and missing Project roots never launch in HOME", async () => {
-	s = scenario("archive-worktree", "cancel-turns-and-missing");
-	gitRepo(s, s.project);
-	const tree = gitWorktree(s, s.project, "feature");
-	const id = await launched(s, "reply root", { cwd: tree });
-	const child = await launched(s, "reply child", { cwd: tree, from: id });
-	type(s, child, "hold still-working");
-	await until(() => s.signal("still-working.entered") !== "", ready, "child running");
-	const refused = await swbIn(s, '{"archived":true,"family":true,"delete_worktree":true}', "update", "--from", id);
-	expect(refused.code).not.toBe(0);
-	expect(existsSync(tree)).toBe(true);
-	writeFileSync(join(s.home, "e2e-signals/cancel.hold"), "");
-	const archiving = swbIn(s, '{"archived":true,"family":true,"delete_worktree":true,"cancel_turns":true}', "update", "--from", id);
-	await until(() => s.signal("cancel.entered") !== "", ready, "child cancellation in progress");
-	expect(existsSync(tree)).toBe(true);
-	expect(entry(s, id).open).toBe(true);
-	writeFileSync(join(s.home, "e2e-signals/cancel.release"), "");
-	const archived = await archiving;
-	expect(archived).toMatchObject({ code: 0, err: "" });
-	expect(entry(s, child)).toMatchObject({ live: false, open: false });
-	expect(existsSync(tree)).toBe(false);
-	// Stop the caller too: this probe invoked its tool directly, rather than from a turn that would now settle.
-	s.swb("archive", id);
-	const plain = join(s.root, "plain");
-	mkdirSync(plain);
-	const nongit = await launched(s, "reply outside-git", { cwd: plain });
-	s.swb("archive", nongit);
-	rmSync(s.project, { recursive: true });
-	rmSync(plain, { recursive: true });
-	for (const missing of [id, nongit]) {
-		const run = (...args: string[]) =>
-			Bun.spawnSync([`${s.bin}/swb`, ...args], { env: s.env, cwd: s.root, stdout: "pipe", stderr: "pipe" });
-		expect(run("unarchive", missing).exitCode).toBe(0);
-		const wake = run("wake", missing);
-		expect(wake.exitCode).not.toBe(0);
-		expect(wake.stderr.toString()).toContain("restore a directory before waking this conversation");
-		expect(JSON.parse(run("ls", "--json").stdout.toString()).find((e: { id: string }) => e.id === missing)).toMatchObject({
-			live: false,
-			open: true,
-		});
-	}
-	writeFileSync(s.project, "not a directory");
-	const invalid = Bun.spawnSync([`${s.bin}/swb`, "wake", id], { env: s.env, cwd: s.root, stdout: "pipe", stderr: "pipe" });
-	expect(invalid.exitCode).not.toBe(0);
-	expect(invalid.stderr.toString()).toContain("restore a directory before waking this conversation");
-	rmSync(s.project);
-	mkdirSync(s.project);
 });

@@ -110,7 +110,7 @@ test("the mouse reaches everything the keys do: a row's Peek, the hidden or narr
 
 	// A Peek's buttons act on its own row, wherever the cursor is.
 	await peekButton("bravo", b, "w Wake");
-	await until(() => entry(s, b).live, budgets.piReady, "bravo woken from its Peek");
+	await until(() => entry(s, b).live, budgets.ready, "bravo woken from its Peek");
 	expect(state(s)).toMatchObject({ cursor: a, focus: "roster" });
 	s.save("peek-woke.txt", s.screen());
 	await peekButton("bravo", b, "x Shut down");
@@ -132,7 +132,7 @@ test("the mouse reaches everything the keys do: a row's Peek, the hidden or narr
 	await until(() => entry(s, a).group === null, budgets.settle, "the number removes its Group");
 
 	await click("alpha");
-	await waitState(s, "alpha's pi focused", (x) => x.staged.id === a && x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "alpha's agent focused", (x) => x.staged.id === a && x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await click("hide");
 	await waitState(s, "the roster hidden", (x) => x.layout.rosterHidden);
 	await onScreen("show list", "the way back on the status line");
@@ -185,9 +185,9 @@ test("the mouse reaches everything the keys do: a row's Peek, the hidden or narr
 	expect(s.screen()).not.toContain("a Archive");
 	s.save("narrow-roster.txt", s.screen());
 	await click("alpha", 20);
-	await waitState(s, "alpha's pi filling the Deck", (x) => x.staged.id === a && x.focus === "stage", budgets.piReady);
+	await waitState(s, "alpha's agent filling the Deck", (x) => x.staged.id === a && x.focus === "stage", budgets.ready);
 	await onScreen("show list", "the way back on the status line");
-	s.save("narrow-pi.txt", s.screen());
+	s.save("narrow-agent.txt", s.screen());
 	await clickTmux("show list");
 	await waitState(s, "the roster again", (x) => x.focus === "roster" && x.layout.rosterOnly);
 	await until(() => !s.screen().includes("show list"), budgets.settle, "the status line gone");
@@ -241,72 +241,7 @@ test("Escape followed by mouse motion clears the filter without typing the repor
 	await waitState(s, "pasted mouse-like text stays literal", (x) => x.mode === "filter" && x.filter === "literal[<35;62;2m");
 });
 
-test("a blocked Peek focuses its own session to respond, even while another row is selected", async () => {
-	s = scenario("phase6", "peek-respond");
-	const [a, b] = (await seed(s, { turns: ["alpha"], title: "alpha" }, { turns: ["bravo"], title: "bravo" })) as [string, string];
-	s.swb("drive", "start");
-	await waitState(s, "the Deck", (x) => x.ready);
-	await cursorTo(s, a);
-	s.keys("Enter");
-	await waitState(s, "alpha focused", (x) => x.staged.id === a && x.focus === "stage" && x.staged.kind === "live", budgets.piReady);
-	s.keys("-l", "confirm deploy", "Enter");
-	await onScreen("Confirm deploy?", "the dialog");
-	s.keys("M-a", "h");
-	await waitState(s, "the roster", (x) => x.focus === "roster");
-	await cursorTo(s, b);
-	await cursorTo(s, a);
-	await Bun.sleep(500);
-	expect(state(s).peek).toBeNull();
-	expect(s.screen()).toContain("Confirm deploy?");
-	await cursorTo(s, b);
-	s.swb("drive", "move", ...find("alpha"));
-	const blocked = await waitState(s, "alpha's blocked Peek", (x) => x.peek?.id === a);
-	expect(blocked.peek?.lines.join("\n")).toContain("· active");
-	expect(blocked.peek?.lines.join("\n")).not.toContain("active now");
-	expect(blocked.peek?.lines.join("\n")).not.toContain("waiting");
-	await peekButton("alpha", a, "s Snooze…");
-	await onScreen("Blocked sessions stay visible", "the snooze exception explained");
-	s.keys("1");
-	await waitState(s, "the snooze menu closed", (x) => x.mode === "roster");
-	s.swb("drive", "move", ...find("bravo"));
-	s.swb("drive", "move", ...find("alpha"));
-	const snoozed = await waitState(
-		s,
-		"the held snooze in alpha's Peek",
-		(x) => x.peek?.lines.some((l) => l.includes("s Unsnooze")) ?? false,
-	);
-	expect(snoozed.peek?.lines.join("\n")).toContain("Snoozed until");
-	expect(snoozed.peek?.lines.join("\n")).toContain("visible for attention");
-	expect(snoozeOf(s, a).snoozed).toBe(false);
-	await peekButton("alpha", a, "s Unsnooze");
-	await until(() => entry(s, a).snooze === null, budgets.settle, "the held snooze removed");
-	expect(state(s).mode).toBe("roster");
-	s.swb("drive", "move", ...find("bravo"));
-	await peekButton("alpha", a, "s Snooze…");
-	s.keys("4");
-	await waitState(s, "the next-message snooze chosen", (x) => x.mode === "roster");
-	s.swb("drive", "move", ...find("bravo"));
-	s.swb("drive", "move", ...find("alpha"));
-	await waitState(
-		s,
-		"the next-message snooze displayed",
-		(x) => x.peek?.lines.some((l) => l.includes("Snoozed until next message")) ?? false,
-	);
-	// The Peek's title is its row, run on across the divider: a click on it focuses, as one on the row does.
-	s.swb("drive", "move", ...find("alpha"));
-	await waitState(s, "alpha's Peek", (x) => x.peek?.id === a);
-	await Bun.sleep(350);
-	s.swb("drive", "click", "50", find("alpha")[1]);
-	await waitState(s, "alpha, not bravo, focused", (x) => x.staged.id === a && x.focus === "stage" && x.cursor === a);
-	await onScreen("Confirm deploy?", "the dialog ready for an answer");
-	s.keys("Enter");
-	await until(() => entry(s, a).activity === "idle", budgets.settle, "alpha answered");
-	expect(snoozeOf(s, a).snoozed).toBe(true);
-	await waitState(s, "alpha hidden in Snoozed after answering", (x) => !x.rows.some((r) => r.kind === "session" && r.id === a));
-	expect(s.screen()).toContain("Snoozed (1)");
-});
-
-test("a Peek follows the pointer and the cursor keys, leaves with the pointer, and never takes pi's keys", async () => {
+test("a Peek follows the pointer and the cursor keys, leaves with the pointer, and never takes agent's keys", async () => {
 	s = scenario("phase6", "peek");
 	const [a, b] = (await seed(s, { turns: ["alpha"], title: "alpha" }, { turns: ["bravo"], title: "bravo" })) as [string, string];
 	s.swb("drive", "start");
@@ -352,7 +287,7 @@ test("a Peek follows the pointer and the cursor keys, leaves with the pointer, a
 	s.swb("drive", "move", ...find("bravo"));
 	await waitState(s, "bravo's Peek restored again", (x) => x.peek?.id === b);
 
-	// On the Peek itself it stays; onto pi it goes, and the row's hover with it.
+	// On the Peek itself it stays; onto the agent it goes, and the row's hover with it.
 	s.swb("drive", "move", ...findRight("a Archive"));
 	await Bun.sleep(400);
 	expect(state(s).peek?.id).toBe(b);
@@ -362,12 +297,12 @@ test("a Peek follows the pointer and the cursor keys, leaves with the pointer, a
 	expect(footer()).toContain("⏎ wake");
 	expect(s.swb("drive", "capture", "--ansi")).not.toMatch(/\[[\d;]*4mbravo/);
 
-	// A control lights only while the pointer is on it: leaving the roster for pi puts it out.
+	// A control lights only while the pointer is on it: leaving the roster for the agent puts it out.
 	const [tabX, tabY] = find(" editor ");
 	s.swb("drive", "move", tabX, tabY);
 	await until(() => filled(Number(tabY), " editor"), budgets.settle, "the editor tab lit under the pointer");
 	s.swb("drive", "move", "100", "35");
-	await until(() => !filled(Number(tabY), " editor"), budgets.settle, "the editor tab out once the pointer is on pi");
+	await until(() => !filled(Number(tabY), " editor"), budgets.settle, "the editor tab out once the pointer is on the agent");
 
 	// The cursor's keys bring its Peek, and the legend keeps its ⏎ beside it.
 	s.keys(toB);
@@ -384,17 +319,17 @@ test("a Peek follows the pointer and the cursor keys, leaves with the pointer, a
 	expect(state(s).peek?.id).toBe(b);
 	await waitState(s, "the cursor Peek expires after 30 idle seconds", (x) => x.peek === null, 32_000);
 
-	// Clicking a row focuses its pi and puts its Peek away, though the pointer still rests on the row.
+	// Clicking a row focuses its agent and puts its Peek away, though the pointer still rests on the row.
 	await click("bravo");
-	await waitState(s, "bravo's pi focused", (x) => x.focus === "stage" && x.staged.id === b && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "bravo's agent focused", (x) => x.focus === "stage" && x.staged.id === b && x.staged.kind === "live", budgets.ready);
 	await waitState(s, "no Peek over the session just opened", (x) => x.peek === null);
 
-	// A Peek opened while pi has the keyboard closes on the first key, and every key still reaches pi.
+	// A Peek opened while agent has the keyboard closes on the first key, and every key still reaches agent.
 	s.swb("drive", "move", ...find("alpha"));
-	await waitState(s, "alpha's Peek over bravo's pi", (x) => x.peek?.id === a && x.focus === "stage");
+	await waitState(s, "alpha's Peek over bravo's agent", (x) => x.peek?.id === a && x.focus === "stage");
 	s.keys("-l", "typed past the peek");
 	await waitState(s, "the Peek closed by the first key", (x) => x.peek === null);
-	await onScreen("typed past the peek", "every key in pi");
+	await onScreen("typed past the peek", "every key in the agent");
 });
 
 test("a pointer on its way into a Peek keeps it across rows, headers, and empty roster; one that rests, turns away, or steps to a row moves it", async () => {
@@ -507,7 +442,7 @@ test("Archive and Snooze open under their row at any width, and the Stage's last
 	s.swb("drive", "start", "--size", "175x48");
 	await waitState(s, "the Deck", (x) => x.ready);
 	await cursorTo(s, parent);
-	// Read pi's own pane: the cursor's Peek may already cover the reply on the Deck's screen.
+	// Read agent's own pane: the cursor's Peek may already cover the reply on the Deck's screen.
 	await until(() => pane(s, parent).includes("parent response"), budgets.settle, "the parent's reply");
 	await waitState(s, "the parent on the Stage", (x) => x.staged.id === parent);
 	s.swb("drive", "move", ...find("parent"));

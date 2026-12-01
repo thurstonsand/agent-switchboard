@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 test("Codex's /new moves its host to the new thread: that one is recorded, and the old one goes dormant", async () => {
-	s = scenario("harnesses", "codex-new", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("harnesses", "codex-new", { harnesses: ["codex"] });
 	const launchedAt = Date.now();
 	const first = await launched(s, "codex", "reply first thread");
 	const hostName = host(s, first.id);
@@ -51,7 +51,7 @@ test("Codex's /new moves its host to the new thread: that one is recorded, and t
 });
 
 test("Claude Code's /clear moves its host to the new session before its first prompt, and the old one goes dormant", async () => {
-	s = scenario("harnesses", "claude-clear", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("harnesses", "claude-clear", { harnesses: ["claude"] });
 	const launchedAt = Date.now();
 	const first = await launched(s, "claude", "reply first session");
 	const hostName = host(s, first.id);
@@ -72,7 +72,7 @@ test("Claude Code's /clear moves its host to the new session before its first pr
 });
 
 test("the Deck's n opens on the default preset, puts its real TUI on the Stage, and shows its dormant conversation", async () => {
-	s = scenario("harnesses", "deck", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("harnesses", "deck", { harnesses: ["claude", "codex"] });
 	const [first] = (await seed(s, { turns: ["first"] })) as [string];
 	s.swb("drive", "start", "--size", "160x40");
 	await waitState(s, "ready", (x) => x.ready);
@@ -158,7 +158,7 @@ test("the Deck's n opens on the default preset, puts its real TUI on the Stage, 
 });
 
 test("a Codex session whose app-server dies mid-turn ends with it, cut off as killed", async () => {
-	s = scenario("harnesses", "codex-server-dies", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("harnesses", "codex-server-dies", { harnesses: ["codex"] });
 	const codex = await launched(s, "codex", "reply up");
 	type(
 		s,
@@ -180,7 +180,7 @@ test("a Codex session whose app-server dies mid-turn ends with it, cut off as ki
 });
 
 test("a title set through swb_update_session becomes Codex's own name at once, and Claude Code's with its next prompt", async () => {
-	s = scenario("harnesses", "titles", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("harnesses", "titles", { harnesses: ["claude", "codex"] });
 	const claude = await launched(s, "claude", "reply claude up");
 	const codex = await launched(s, "codex", "reply codex up");
 	const retitle = async (id: string, title: string) => {
@@ -212,12 +212,12 @@ test("a title set through swb_update_session becomes Codex's own name at once, a
 });
 
 test("the picker keeps the preset I chose when the shortlist is reordered beneath it", async () => {
-	s = scenario("harnesses", "picker-reorder", { packages: [], recorder: true, harnesses: ["claude"] });
-	const pi = '[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\neffort = "off"\n';
+	s = scenario("harnesses", "picker-reorder", { harnesses: ["claude", "codex"] });
+	const codex = '[[presets]]\nharness = "codex"\nmodel = "gpt-5.5"\n';
 	const shortlist = (models: string[]) =>
 		models
 			.map((model, i) => `[[presets]]\nharness = "claude"\nmodel = "${model}"\n${i === 0 ? "default = true\n" : ""}`)
-			.concat(pi)
+			.concat(codex)
 			.join("\n");
 	config(s, shortlist(["sonnet", "opus", "haiku"]));
 	const [first] = (await seed(s, { turns: ["first"] })) as [string];
@@ -237,147 +237,9 @@ test("the picker keeps the preset I chose when the shortlist is reordered beneat
 	expect(st.launch?.card?.[1]).toContain("claude · opus");
 });
 
-test("session_launch with no preset carries the caller's harness and model forward, not the default", async () => {
-	s = scenario("harnesses", "carry-forward", { packages: [], recorder: true, harnesses: ["claude"] });
-	config(
-		s,
-		[
-			["claude", "sonnet", "default = true"],
-			["claude", "opus", ""],
-		]
-			.map(
-				([harness, model, extra]) =>
-					`[[presets]]\nharness = "${harness}"\nmodel = "${model}"\neffort = "medium"\nuse = "${model}"\n${extra}\n`,
-			)
-			.concat('[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\neffort = "off"\nuse = "scripted"\n')
-			.join("\n"),
-	);
-	const call = (title: string) => `call session_launch {"briefing":"reply ${title}","title":"${title}","report_back":false}`;
-	/** The model of a Claude Code session's latest request, as its line saw it go out. */
-	const claudeModel = (id: string) => s.query<{ model: string }>("select model from sessions where session_id = ?", id)[0]?.model;
-	const child = (parent: string, title: string, since: number) =>
-		until(
-			() => s.ls().find((e) => e.parentId === parent && e.title === title && e.activity === "idle" && e.activityAt >= since),
-			ready,
-			`${title} launched`,
-		);
-
-	let since = Date.now();
-	const pi = await launched(s, "pi", call("from pi"));
-	expect(await child(pi.id, "from pi", since)).toMatchObject({ harness: "pi" });
-
-	since = Date.now();
-	const opus = await launched(s, "claude", call("from opus"), undefined, ["--model", "opus"]);
-	expect(claudeModel(opus.id)).toContain("opus");
-	const carried = await child(opus.id, "from opus", since);
-	expect(carried.harness).toBe("claude");
-	expect(claudeModel(carried.id)).toContain("opus");
-});
-
-test("session_launch and a scheduled launch, from pi, Claude Code, or Codex, start their child in the launcher's Group, the Group named, or none", async () => {
-	s = scenario("harnesses", "launch-group", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
-	const parents = await Promise.all(
-		(["pi", "claude", "codex"] as const).map((harness) => launched(s, harness, `reply ${harness} up`, undefined, ["--group", "base"])),
-	);
-	expect(parents.map((p) => p.group)).toEqual(["base", "base", "base"]);
-	const cases = [
-		["kept", undefined, "base"],
-		["named", "ops", "ops"],
-		["none", null, null],
-	] as const;
-	for (const parent of parents)
-		for (const [name, group, expected] of cases) {
-			const title = `${parent.harness} ${name}`;
-			const asked = group === undefined ? "" : `,"group":${JSON.stringify(group)}`;
-			const since = type(
-				s,
-				parent.id,
-				`call session_launch {"harness":"pi","briefing":"reply ${title}","title":"${title}"${asked},"report_back":false}`,
-			);
-			const child = await until(
-				() => s.ls().find((e) => e.parentId === parent.id && e.title === title && e.activity === "idle" && e.activityAt >= since),
-				ready,
-				`${title} launched`,
-			);
-			expect(child.group).toBe(expected);
-			await settled(s, parent.id, `${parent.harness} done launching ${name}`, since);
-			s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, child.id)));
-		}
-	const scheduling = Date.now();
-	for (const parent of parents) {
-		const title = `${parent.harness} scheduled`;
-		const since = type(
-			s,
-			parent.id,
-			`call session_launch {"harness":"pi","briefing":"reply ${title}","title":"${title}","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
-		);
-		await settled(s, parent.id, `${parent.harness} done scheduling`, since);
-	}
-	const fired = await until(
-		() => {
-			const children = s.ls().filter((e) => e.title?.endsWith(" scheduled") && e.activity === "idle" && e.activityAt >= scheduling);
-			return children.length === 3 && children;
-		},
-		ready,
-		"the scheduled launches",
-	);
-	expect(fired.map((e) => [e.title, e.group]).sort()).toEqual([
-		["claude scheduled", "night shift"],
-		["codex scheduled", "night shift"],
-		["pi scheduled", "night shift"],
-	]);
-});
-
-test("sessions an agent starts in a worktree no harness has trusted start, and a message still reaches each after a wake, in place or moved out of the deleted worktree", async () => {
-	s = scenario("harnesses", "trust", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
-	const parent = await launched(s, "pi", "reply parent up");
-	const main = gitRepo(s, join(s.root, "repo"));
-	const wt = gitWorktree(s, main, "feat");
-	mkdirSync(join(wt, ".codex"));
-	writeFileSync(join(wt, ".codex/config.toml"), 'developer_instructions = "SWB-trusted-codex"\n');
-	const ids = {} as Record<"pi" | "claude" | "codex", string>;
-	for (const harness of ["pi", "claude", "codex"] as const) {
-		// A folder below the worktree's root, which none of the harnesses keys its trust by.
-		const dir = join(wt, harness);
-		mkdirSync(dir);
-		// Files that make pi ask whether to trust the folder.
-		if (harness === "pi") {
-			mkdirSync(join(dir, ".pi"));
-			writeFileSync(join(dir, ".pi/settings.json"), "{}\n");
-		}
-		const since = Date.now();
-		const launch = Bun.spawnSync([join(s.bin, "swb"), "launch", "--harness", harness, "--cwd", dir, "--from", parent.id], {
-			env: s.env,
-			stdin: new Blob([`reply SWB-unseen-${harness}`]),
-		});
-		expect(launch.stderr.toString()).toBe("");
-		ids[harness] = (JSON.parse(launch.stdout.toString()).output as { id: string }).id;
-		await settled(s, ids[harness], `${harness}'s first turn`, since);
-	}
-	expect(String(s.requests("codex").find((r) => String(r.context).includes("SWB-unseen-codex"))?.context)).toContain("SWB-trusted-codex");
-	// Claude Code's own key for a worktree: its main checkout, which covers the worktree and the checkout alike.
-	const claudeJson = JSON.parse(readFileSync(join(s.home, ".claude.json"), "utf8")) as { projects: Record<string, unknown> };
-	expect(claudeJson.projects[main]).toMatchObject({ hasTrustDialogAccepted: true });
-	expect(claudeJson.projects[wt]).toBeUndefined();
-
-	const wakeWith = async (harness: "pi" | "claude" | "codex", body: string) => {
-		s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, ids[harness])}`);
-		await until(() => !entry(s, ids[harness]).live, budgets.settle, `${harness} dormant`);
-		expect((await send(s, parent.id, ids[harness], body)).output.delivered).toBe(true);
-	};
-	// In place: pi's --approve covered its first run only.
-	await wakeWith("pi", "reply SWB-woken-pi");
-	// Moved: the worktree is gone, so each wakes in the main checkout, which no one has trusted for Codex.
-	git(s, main, "worktree", "remove", "--force", wt);
-	for (const harness of ["claude", "codex"] as const) {
-		await wakeWith(harness, `SWB-moved-${harness} are you there`);
-		expect(entry(s, ids[harness]).cwd).toBe(main);
-	}
-});
-
 test("Claude Code sessions an agent starts in a bare clone's worktree or a submodule are trusted at that Project's root, never above it", async () => {
-	s = scenario("harnesses", "trust-roots", { packages: [], recorder: true, harnesses: ["claude"] });
-	const parent = await launched(s, "pi", "reply parent up");
+	s = scenario("harnesses", "trust-roots", { harnesses: ["claude"] });
+	const parent = await launched(s, "claude", "reply parent up");
 	const code = join(s.root, "code");
 	const src = gitRepo(s, join(code, "src"));
 	git(s, code, "clone", "-q", "--bare", src, "proj.git");
@@ -402,8 +264,8 @@ test("Claude Code sessions an agent starts in a bare clone's worktree or a submo
 });
 
 test("on a code-mode-only model, Codex offers swb's tools directly, beside its own subagents, and its read-only ones to exec's scripts", async () => {
-	s = scenario("harnesses", "code-mode", { packages: [], recorder: true, harnesses: ["codex"] });
-	config(s, '[[presets]]\nharness = "codex"\nmodel = "gpt-6.2-sol"\n[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\n');
+	s = scenario("harnesses", "code-mode", { harnesses: ["codex", "claude"] });
+	config(s, '[[presets]]\nharness = "codex"\nmodel = "gpt-6.2-sol"\n[[presets]]\nharness = "claude"\nmodel = "sonnet"\n');
 	const parent = await launched(s, "codex", "reply up", undefined, ["--model", "gpt-6.2-sol"]);
 	const requests = () =>
 		s.requests("codex") as { model: string; texts: string[]; tools: string[]; toolOutput: string | null; context: string }[];
@@ -415,7 +277,7 @@ test("on a code-mode-only model, Codex offers swb's tools directly, beside its o
 	expect(turn?.context).toContain(
 		"mcp__swb_read__session_list(args: { [key: string]: unknown; }): Promise<CallToolResult<{ sessions: Array<",
 	);
-	const other = await launched(s, "pi", "reply other");
+	const other = await launched(s, "claude", "reply other");
 	const script =
 		"const r = await tools.mcp__swb_read__session_list({}); text(JSON.stringify(r.structuredContent.sessions.map((x) => x.id)))";
 	let since = type(s, parent.id, `call exec ${script}`);
@@ -429,20 +291,20 @@ test("on a code-mode-only model, Codex offers swb's tools directly, beside its o
 	since = type(
 		s,
 		parent.id,
-		`call session_launch {"harness":"pi","briefing":"reply from code mode","title":"from code mode","report_back":false,"cwd":"."}`,
+		`call session_launch {"harness":"claude","briefing":"reply from code mode","title":"from code mode","report_back":false,"cwd":"."}`,
 	);
 	const child = await until(
 		() => s.ls().find((e) => e.parentId === parent.id && e.title === "from code mode" && e.activity === "idle" && e.activityAt >= since),
 		ready,
 		"the child launched",
 	);
-	expect(child.harness).toBe("pi");
+	expect(child.harness).toBe("claude");
 	// A relative directory is the caller's, not that of the clock that runs its call.
 	expect(child.cwd).toBe(entry(s, parent.id).cwd);
 });
 
 test("swb declares its MCP server in Codex's config.toml once, switched off, and only swb's own Codex sessions offer its tools", async () => {
-	s = scenario("harnesses", "codex-declared", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("harnesses", "codex-declared", { harnesses: ["codex"] });
 	const path = join(s.home, ".codex/config.toml");
 	const mine = readFileSync(path, "utf8");
 	// Servers that ran swb over stdio, as an older swb declared swb's and a person might have swb_read's, inline; Codex
@@ -480,7 +342,7 @@ test("swb declares its MCP server in Codex's config.toml once, switched off, and
 });
 
 test("a clock whose port is taken serves swb's tools on another, where the Claude Code and Codex sessions it starts find them", async () => {
-	s = scenario("harnesses", "taken-port", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("harnesses", "taken-port", { harnesses: ["claude", "codex"] });
 	const taken = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
 	try {
 		const state = join(s.env.XDG_STATE_HOME as string, "agent-switchboard");
@@ -505,16 +367,16 @@ test("a clock whose port is taken serves swb's tools on another, where the Claud
 });
 
 test("on a fresh install, swb new starts the automatic shortlist's default, Claude Code, once its models are listed", async () => {
-	s = scenario("harnesses", "first-new", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("harnesses", "first-new", { harnesses: ["claude"] });
 	expect(existsSync(join(s.env.XDG_STATE_HOME as string, "agent-switchboard", "catalog.json"))).toBe(false);
 	s.swb("drive", "start", "--", "new");
-	const live = await waitState(s, "the new session live", (x) => x.staged.kind === "live", budgets.piReady);
+	const live = await waitState(s, "the new session live", (x) => x.staged.kind === "live", budgets.ready);
 	const pid = s.tmux(s.servers.sessions, "display", "-p", "-t", s.pane(live.staged.host as string), "#{pane_pid}").trim();
 	expect(Bun.spawnSync(["ps", "-o", "args=", "-p", pid]).stdout.toString()).toMatch(/^\S*claude /);
 });
 
 test("a Claude Code session's effort carries into what it launches, live or dormant, and survives a wake", async () => {
-	s = scenario("harnesses", "claude-effort", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("harnesses", "claude-effort", { harnesses: ["claude"] });
 	config(
 		s,
 		[
@@ -554,4 +416,57 @@ test("a Claude Code session's effort carries into what it launches, live or dorm
 		"the woken caller's turn",
 	);
 	expect(runs(opus.id)).toEqual({ model: expect.stringContaining("opus"), effort: "high" });
+});
+
+test("session_launch and a scheduled launch, from Claude Code or Codex, start their child in the launcher's Group, the Group named, or none", async () => {
+	s = scenario("harnesses", "launch-group", { harnesses: ["claude", "codex"] });
+	const parents = await Promise.all(
+		(["claude", "codex"] as const).map((harness) => launched(s, harness, `reply ${harness} up`, undefined, ["--group", "base"])),
+	);
+	expect(parents.map((p) => p.group)).toEqual(["base", "base"]);
+	const cases = [
+		["kept", undefined, "base"],
+		["named", "ops", "ops"],
+		["none", null, null],
+	] as const;
+	for (const parent of parents)
+		for (const [name, group, expected] of cases) {
+			const title = `${parent.harness} ${name}`;
+			const asked = group === undefined ? "" : `,"group":${JSON.stringify(group)}`;
+			const since = type(
+				s,
+				parent.id,
+				`call session_launch {"harness":"codex","briefing":"reply ${title}","title":"${title}"${asked},"report_back":false}`,
+			);
+			const child = await until(
+				() => s.ls().find((e) => e.parentId === parent.id && e.title === title && e.activity === "idle" && e.activityAt >= since),
+				ready,
+				`${title} launched`,
+			);
+			expect(child.group).toBe(expected);
+			await settled(s, parent.id, `${parent.harness} done launching ${name}`, since);
+			s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, child.id)));
+		}
+	const scheduling = Date.now();
+	for (const parent of parents) {
+		const title = `${parent.harness} scheduled`;
+		const since = type(
+			s,
+			parent.id,
+			`call session_launch {"harness":"codex","briefing":"reply ${title}","title":"${title}","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
+		);
+		await settled(s, parent.id, `${parent.harness} done scheduling`, since);
+	}
+	const fired = await until(
+		() => {
+			const children = s.ls().filter((e) => e.title?.endsWith(" scheduled") && e.activity === "idle" && e.activityAt >= scheduling);
+			return children.length === 2 && children;
+		},
+		ready,
+		"the scheduled launches",
+	);
+	expect(fired.map((e) => [e.title, e.group]).sort()).toEqual([
+		["claude scheduled", "night shift"],
+		["codex scheduled", "night shift"],
+	]);
 });

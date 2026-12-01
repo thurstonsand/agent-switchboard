@@ -1,4 +1,4 @@
-import { budgets, type LsEntry, type Scenario, until } from "./index.ts";
+import { budgets, type LsEntry, type Scenario, until } from "../harness/index.ts";
 
 type Runtime = { tmux_session: string; session_id: string; cwd: string; pid: number };
 
@@ -8,7 +8,7 @@ export const entry = (s: Scenario, id: string) => s.ls().find((e) => e.id === id
 /** `swb new` in the drive harness, waiting until pi is ready and its runtime row exists. */
 export async function startManaged(s: Scenario): Promise<Runtime> {
 	s.swb("drive", "start", "--", "new");
-	await until(() => s.screen().includes("faux-1"), budgets.piReady, "managed pi to be ready");
+	await until(() => s.screen().includes("faux-1"), budgets.ready, "managed pi to be ready");
 	return until(() => runtimes(s)[0], budgets.settle, "the runtime row");
 }
 

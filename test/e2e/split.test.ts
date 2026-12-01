@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
+import { harnessName } from "../../packages/shared/src/mailbox.ts";
 import { closeDeck, config, cursorTo, entry, seed, state, waitState } from "./harness/deck.ts";
-import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, budgets, type Scenario, scenario, until } from "./harness/index.ts";
 import { type Pane, panes, prefixKeys, savedView, started } from "./harness/views.ts";
 
 let s: Scenario;
@@ -49,7 +50,7 @@ function shells(s: Scenario): string[] {
 		.filter((line) => line.endsWith("\tshell"));
 }
 
-test("M-a v splits the Stage equally between editor and pi; M-a h and l walk all three panes; the split follows the session", async () => {
+test("M-a v splits the Stage equally between editor and the agent; M-a h and l walk all three panes; the split follows the session", async () => {
 	s = scenario("phase4", "split");
 	config(s, 'editor = "cat -v"');
 	const [other] = (await seed(s, { turns: ["other"] })) as [string];
@@ -58,14 +59,14 @@ test("M-a v splits the Stage equally between editor and pi; M-a h and l walk all
 
 	const st = await prefixKeys(s, "M-a", "v", "split", (x) => x.layout.split && x.staged.view === "split");
 	expect(st.staged.savedView).toBe("split");
-	const [roster, editor, pi] = panes(s) as [Pane, Pane, Pane];
+	const [roster, editor, agent] = panes(s) as [Pane, Pane, Pane];
 	expect(panes(s).length).toBe(3);
 	expect(roster.width).toBe(42);
-	expect(Math.abs(editor.width - pi.width)).toBeLessThanOrEqual(1);
-	// Even from pi view with the keyboard on pi, splitting means I want to look at the editor.
+	expect(Math.abs(editor.width - agent.width)).toBeLessThanOrEqual(1);
+	// Even from the agent view with the keyboard on the agent, splitting means I want to look at the editor.
 	await until(() => activePane(s) === 1, budgets.settle, "the keyboard on the editor");
 	await waitState(s, "focus on the editor", (x) => x.focus === "editor");
-	await until(() => s.screen().includes("hello"), budgets.settle, "pi redrawn at its new width");
+	await until(() => s.screen().includes("hello"), budgets.settle, "the agent redrawn at its new width");
 	s.save("split.txt", s.screen());
 
 	const walk: [string, number][] = [
@@ -84,7 +85,7 @@ test("M-a v splits the Stage equally between editor and pi; M-a h and l walk all
 	s.keys("M-a", "Tab");
 	await until(() => activePane(s) === 0, budgets.settle, "M-a Tab to the roster");
 	s.keys("M-a", "Tab");
-	await until(() => activePane(s) === 2, budgets.settle, "M-a Tab back to pi, not the editor");
+	await until(() => activePane(s) === 2, budgets.settle, "M-a Tab back to the agent, not the editor");
 	s.keys("M-a", "h", "M-a", "h");
 	await waitState(s, "roster", (x) => x.focus === "roster");
 	const hidden = await prefixKeys(s, "M-a", "z", "M-a z hides the roster", (x) => x.layout.rosterHidden && x.focus === "stage");
@@ -118,10 +119,10 @@ test("M-a v splits the Stage equally between editor and pi; M-a h and l walk all
 	s.keys("M-a", "v");
 	await waitState(s, "split from the editor, keyboard on the editor", (x) => x.layout.split && x.focus === "editor");
 	s.keys("M-a", "l", "M-a", "v");
-	const toPi = await waitState(s, "split left for pi", (x) => !x.layout.split && x.staged.view === "agent");
+	const toPi = await waitState(s, "split left for the agent", (x) => !x.layout.split && x.staged.view === "agent");
 	expect(toPi).toMatchObject({ focus: "stage", staged: { savedView: "agent" } });
-	await until(() => s.screen().includes("hello"), budgets.settle, "pi full width");
-	s.save("left-for-pi.txt", s.screen());
+	await until(() => s.screen().includes("hello"), budgets.settle, "the agent full width");
+	s.save("left-for-agent.txt", s.screen());
 });
 
 test("split's divider sits at agent_width; a drag shows a notch at its column and keeps the session's own, a release near it snaps back, and a double-click or M-a = resets it", async () => {
@@ -146,18 +147,22 @@ test("split's divider sits at agent_width; a drag shows a notch at its column an
 
 	// Held mid-drag, the notch marks agent_width's column in the Deck's top edge, in place of the agent's label, and not
 	// over the shell below it.
-	await prefixKeys(s, "M-a", "s", "the shell below pi", (x) => x.layout.shell === "below");
+	await prefixKeys(s, "M-a", "s", "the shell below the agent", (x) => x.layout.shell === "below");
 	s.swb("drive", "drag", String(home), "20", String(home - 30), "20", "--hold");
 	await until(() => top()[home] === "┰", budgets.settle, `the notch at column ${home}:\n${top()}`);
-	expect(top()).not.toMatch(/ pi /);
+	expect(top()).not.toMatch(new RegExp(` ${AGENT} `));
 	expect(top()).toMatch(/ editor /);
 	expect(s.screen().split("\n").slice(1).join("\n")).not.toContain("┰");
 	s.save("dragging.txt", s.screen());
-	// Let go a few columns past where the divider stopped, over pi rather than the border.
+	// Let go a few columns past where the divider stopped, over the agent rather than the border.
 	s.swb("drive", "release", String(home - 25), "20");
 	await until(() => dragged() === 90, budgets.settle, `the session keeps 90 columns, not ${dragged()}`);
 	expect(split().agent).toBe(90);
-	await until(() => !top().includes("┰") && / pi /.test(top()), budgets.settle, `the notch gone, the label back:\n${top()}`);
+	await until(
+		() => !top().includes("┰") && new RegExp(` ${AGENT} `).test(top()),
+		budgets.settle,
+		`the notch gone, the label back:\n${top()}`,
+	);
 	s.save("dragged.txt", s.screen());
 	await prefixKeys(s, "M-a", "s", "the shell closed", (x) => x.layout.shell === null);
 
@@ -166,7 +171,7 @@ test("split's divider sits at agent_width; a drag shows a notch at its column an
 	await waitState(s, "the roster", (x) => x.focus === "roster");
 	await cursorTo(s, other);
 	s.keys("M-a", "v");
-	await waitState(s, "the other split", (x) => x.staged.id === other && x.staged.kind === "live" && x.layout.split, budgets.piReady);
+	await waitState(s, "the other split", (x) => x.staged.id === other && x.staged.kind === "live" && x.layout.split, budgets.ready);
 	await until(() => split().agent === 60, budgets.settle, `the other at agent_width, not ${split().agent}`);
 	s.keys("M-a", "h", "M-a", "h");
 	await waitState(s, "the roster", (x) => x.focus === "roster");
@@ -219,7 +224,7 @@ test("split's divider sits at agent_width; a drag shows a notch at its column an
 	s.save("reset.txt", s.screen());
 });
 
-test("split shows pi below 160 columns and returns on widening, survives reopening the Deck, and waits for pi to be live", async () => {
+test("split shows the agent alone below 160 columns and returns on widening, survives reopening the Deck, and waits for the agent to be live", async () => {
 	s = scenario("phase4", "split-layout");
 	config(s, 'editor = "cat -v"');
 	const live = await started(s, "--size", "200x50", "--", "new");
@@ -227,7 +232,7 @@ test("split shows pi below 160 columns and returns on widening, survives reopeni
 	await prefixKeys(s, "M-a", "v", "split", (x) => x.layout.split);
 
 	s.swb("drive", "resize", "150x50");
-	const narrowed = await waitState(s, "pi alone at 150", (x) => !x.layout.split && x.layout.width === 150);
+	const narrowed = await waitState(s, "the agent alone at 150", (x) => !x.layout.split && x.layout.width === 150);
 	expect(narrowed.staged).toMatchObject({ view: "agent", savedView: "split" });
 	expect(panes(s).length).toBe(2);
 	s.save("150-cols.txt", s.screen());
@@ -247,18 +252,18 @@ test("split shows pi below 160 columns and returns on widening, survives reopeni
 	expect(panes(s).length).toBe(2);
 	s.save("dormant-split.txt", s.screen());
 	s.keys("w");
-	await waitState(s, "split once live", (x) => x.staged.kind === "live" && x.layout.split, budgets.piReady);
+	await waitState(s, "split once live", (x) => x.staged.kind === "live" && x.layout.split, budgets.ready);
 	s.save("woke-split.txt", s.screen());
 
 	s.keys("M-a", "h");
 	await waitState(s, "roster", (x) => x.focus === "roster");
 	s.swb("drive", "resize", "150x50");
-	await waitState(s, "pi alone at 150", (x) => !x.layout.split && x.layout.width === 150);
+	await waitState(s, "the agent alone at 150", (x) => !x.layout.split && x.layout.width === 150);
 	s.keys("M-a", "v", "M-a", "v");
 	const told = await waitState(
 		s,
-		"a split refusal, the keyboard on pi",
-		(x) => x.toasts.some((t) => t.text === "split needs 160 columns; showing pi") && x.focus === "stage",
+		"a split refusal, the keyboard on the agent",
+		(x) => x.toasts.some((t) => t.text === `split needs 160 columns; showing ${harnessName(AGENT)}`) && x.focus === "stage",
 	);
 	expect(told.staged).toMatchObject({ view: "agent", savedView: "split" });
 	await prefixKeys(s, "M-a", "h", "the roster focused", (x) => x.focus === "roster");
@@ -293,19 +298,19 @@ test("two M-a s before the shell is up take each other back, and neither waits f
 	await prefixKeys(s, "M-a", "s", "a third shows it", (x) => x.layout.shell !== null && x.focus === "shell");
 });
 
-test("M-a s puts the directory's shell under pi, right of the split editor; ctrl-hjkl walk the panes; M-a s and ctrl-d close it", async () => {
+test("M-a s puts the directory's shell under the agent, right of the split editor; ctrl-hjkl walk the panes; M-a s and ctrl-d close it", async () => {
 	s = scenario("phase7", "shell");
 	config(s, 'editor = "cat -v"');
 	await started(s, "--size", "200x50", "--", "new");
 	await prefixKeys(s, "M-a", "v", "split", (x) => x.layout.split && x.focus === "editor");
 	await prefixKeys(s, "M-a", "s", "the shell, with the keyboard", (x) => x.layout.shell === "below" && x.focus === "shell");
-	const [roster, editor, pi, shell] = boxes(s) as [Box, Box, Box, Box];
+	const [roster, editor, agent, shell] = boxes(s) as [Box, Box, Box, Box];
 	expect(boxes(s).length).toBe(4);
-	expect(shell.left).toBe(pi.left);
-	expect(shell.width).toBe(pi.width);
-	expect(shell.top).toBe(pi.top + pi.height + 1);
-	expect(editor.height).toBe(pi.height + shell.height + 1);
-	expect(Math.abs(pi.height - shell.height)).toBeLessThanOrEqual(1);
+	expect(shell.left).toBe(agent.left);
+	expect(shell.width).toBe(agent.width);
+	expect(shell.top).toBe(agent.top + agent.height + 1);
+	expect(editor.height).toBe(agent.height + shell.height + 1);
+	expect(Math.abs(agent.height - shell.height)).toBeLessThanOrEqual(1);
 	expect(roster.left).toBe(0);
 	s.keys("-l", "echo shell-$((6*7)) in $PWD", "Enter");
 	await until(() => s.screen().includes(`shell-42 in ${s.project}`), budgets.settle, "the shell in the session's directory");
@@ -314,14 +319,18 @@ test("M-a s puts the directory's shell under pi, right of the split editor; ctrl
 
 	// Every pane names itself on its top edge; with the prefix down, the others show the key that reaches them.
 	const [top] = s.screen().split("\n");
-	expect(top).toMatch(/swb.*editor.*pi/);
+	expect(top).toMatch(new RegExp(`swb.*editor.*${AGENT}`));
 	s.keys("M-a");
-	await until(() => /Tab +swb.*h +editor.*k +pi/.test(s.screen().split("\n")[0] ?? ""), budgets.settle, "the keys from the shell");
+	await until(
+		() => new RegExp(`Tab +swb.*h +editor.*k +${AGENT}`).test(s.screen().split("\n")[0] ?? ""),
+		budgets.settle,
+		"the keys from the shell",
+	);
 	s.save("shell-prefix.txt", s.screen());
 	s.keys("k");
-	await waitState(s, "M-a k up to pi", (x) => x.focus === "stage");
+	await waitState(s, "M-a k up to the agent", (x) => x.focus === "stage");
 	await until(
-		() => /swb.*editor.*pi/.test(s.screen().split("\n")[0] ?? "") && !/h +editor/.test(s.screen()),
+		() => new RegExp(`swb.*editor.*${AGENT}`).test(s.screen().split("\n")[0] ?? "") && !/h +editor/.test(s.screen()),
 		budgets.settle,
 		"the keys gone once the prefix is spent, the names kept",
 	);
@@ -346,20 +355,20 @@ test("M-a s puts the directory's shell under pi, right of the split editor; ctrl
 	await prefixKeys(s, "M-a", "h", "M-a h", (x) => x.focus === "editor");
 	await prefixKeys(s, "M-a", "h", "M-a h", (x) => x.focus === "roster");
 	await prefixKeys(s, "M-a", "l", "M-a l back to the editor", (x) => x.focus === "editor");
-	// Hidden and shown again, the roster still knows the pane it was left from, and says so; pi and the shell are two
+	// Hidden and shown again, the roster still knows the pane it was left from, and says so; agent and the shell are two
 	// moves away from it, so they show no key.
 	await prefixKeys(s, "M-a", "z", "the roster hidden, the editor still focused", (x) => x.layout.rosterHidden && x.focus === "editor");
 	await prefixKeys(s, "M-a", "h", "M-a h shows the roster and focuses it", (x) => !x.layout.rosterHidden && x.focus === "roster");
 	s.keys("M-a");
 	await until(() => /l +editor/.test(s.screen().split("\n")[0] ?? ""), budgets.settle, "l on the editor, the pane it was left from");
-	expect(s.screen()).not.toMatch(/(h|j|k|l|Tab) +(pi|shell)\b/);
+	expect(s.screen()).not.toMatch(new RegExp(`(h|j|k|l|Tab) +(${AGENT}|shell)\\b`));
 	s.save("rejoined-prefix.txt", s.screen());
 	s.keys("l");
 	await waitState(s, "M-a l back to the editor after the roster rejoins", (x) => x.focus === "editor");
 
 	s.keys("C-l", "C-j");
 	await waitState(s, "shell", (x) => x.focus === "shell");
-	await prefixKeys(s, "M-a", "s", "the shell hidden, the keyboard on pi", (x) => x.layout.shell === null && x.focus === "stage");
+	await prefixKeys(s, "M-a", "s", "the shell hidden, the keyboard on the agent", (x) => x.layout.shell === null && x.focus === "stage");
 	expect(boxes(s).length).toBe(3);
 	expect(shells(s).length).toBe(1);
 	await prefixKeys(s, "M-a", "s", "the same shell back", (x) => x.layout.shell === "below" && x.focus === "shell");
@@ -373,16 +382,16 @@ test("M-a s puts the directory's shell under pi, right of the split editor; ctrl
 	expect(s.screen()).not.toContain("shell-42");
 });
 
-test("the shell opens beside a wide pi and below a tall one, keeps its side while it fits, takes pi's place with room for neither, and shell_position fixes it", async () => {
+test("the shell opens beside a wide agent and below a tall one, keeps its side while it fits, takes the agent's place with room for neither, and shell_position fixes it", async () => {
 	s = scenario("phase7", "shell-position");
 	config(s, 'editor = "cat -v"');
 	await started(s, "--size", "200x50", "--", "new");
-	// pi's pane is 157 × 50: 50 rows of cells twice as tall as wide come to less than 157 columns, so beside.
-	let st = await prefixKeys(s, "M-a", "s", "the shell beside pi", (x) => x.layout.shell === "beside" && x.focus === "shell");
-	let [, pi, shell] = boxes(s) as [Box, Box, Box];
-	expect(shell.top).toBe(pi.top);
-	expect(shell.left).toBe(pi.left + pi.width + 1);
-	expect(Math.min(pi.width, shell.width)).toBeGreaterThanOrEqual(60);
+	// The agent's pane is 157 × 50: 50 rows of cells twice as tall as wide come to less than 157 columns, so beside.
+	let st = await prefixKeys(s, "M-a", "s", "the shell beside the agent", (x) => x.layout.shell === "beside" && x.focus === "shell");
+	let [, agent, shell] = boxes(s) as [Box, Box, Box];
+	expect(shell.top).toBe(agent.top);
+	expect(shell.left).toBe(agent.left + agent.width + 1);
+	expect(Math.min(agent.width, shell.width)).toBeGreaterThanOrEqual(60);
 	s.keys("-l", "echo shell-$((6*7))", "Enter");
 	await until(() => s.screen().includes("shell-42"), budgets.settle, "the shell answering");
 	s.save("beside.txt", s.screen());
@@ -397,9 +406,9 @@ test("the shell opens beside a wide pi and below a tall one, keeps its side whil
 	// 107 columns can't hold two 60-column halves, so it moves below, keeping the keyboard and its scrollback.
 	s.swb("drive", "resize", "150x50");
 	st = await waitState(s, "below at 150x50", (x) => x.layout.width === 150 && x.layout.shell === "below" && x.focus === "shell");
-	[, pi, shell] = boxes(s) as [Box, Box, Box];
-	expect(shell.left).toBe(pi.left);
-	expect(shell.top).toBe(pi.top + pi.height + 1);
+	[, agent, shell] = boxes(s) as [Box, Box, Box];
+	expect(shell.left).toBe(agent.left);
+	expect(shell.top).toBe(agent.top + agent.height + 1);
 	await until(() => s.screen().includes("shell-42"), budgets.settle, "its scrollback kept");
 	s.save("below-when-narrow.txt", s.screen());
 	s.swb("drive", "resize", "200x50");
@@ -408,33 +417,37 @@ test("the shell opens beside a wide pi and below a tall one, keeps its side whil
 	await prefixKeys(s, "M-a", "s", "the shell hidden", (x) => x.layout.shell === null && x.focus === "stage");
 	await prefixKeys(s, "M-a", "s", "beside again", (x) => x.layout.shell === "beside" && x.focus === "shell");
 
-	// 77 columns and 15 rows split neither way: the shell takes pi's pane, keyboard and all.
+	// 77 columns and 15 rows split neither way: the shell takes agent's pane, keyboard and all.
 	s.swb("drive", "resize", "120x15");
-	st = await waitState(s, "replacing pi at 120x15", (x) => x.layout.width === 120 && x.layout.shell === "replace" && x.focus === "shell");
+	st = await waitState(
+		s,
+		"replacing agent at 120x15",
+		(x) => x.layout.width === 120 && x.layout.shell === "replace" && x.focus === "shell",
+	);
 	expect(boxes(s).length).toBe(2);
 	s.keys("-l", "echo over-$((6*7))", "Enter");
-	await until(() => s.screen().includes("over-42") && !s.screen().includes("hello"), budgets.settle, "the shell in pi's place");
+	await until(() => s.screen().includes("over-42") && !s.screen().includes("hello"), budgets.settle, "the shell in the agent's place");
 	expect(s.screen().split("\n")[0]).toMatch(/swb.*shell/);
 	s.save("replace.txt", s.screen());
-	// Room again, it splits pi once more, keeping the keyboard.
+	// Room again, it splits agent once more, keeping the keyboard.
 	s.swb("drive", "resize", "200x50");
 	st = await waitState(s, "beside at 200x50", (x) => x.layout.width === 200 && x.layout.shell === "beside" && x.focus === "shell");
 	expect(boxes(s).length).toBe(3);
-	// A narrow Deck always has it replace pi, and M-a s still opens and closes it there.
+	// A narrow Deck always has it replace agent, and M-a s still opens and closes it there.
 	s.swb("drive", "resize", "90x40");
-	await waitState(s, "replacing pi when narrow", (x) => x.layout.rosterOnly && x.layout.shell === "replace" && x.focus === "shell");
+	await waitState(s, "replacing agent when narrow", (x) => x.layout.rosterOnly && x.layout.shell === "replace" && x.focus === "shell");
 	await until(() => s.screen().includes("over-42"), budgets.settle, "the shell on a narrow Deck");
-	await prefixKeys(s, "M-a", "s", "the shell hidden, pi back", (x) => x.layout.shell === null && x.focus === "stage");
-	await until(() => s.screen().includes("hello"), budgets.settle, "pi back in its pane");
-	await prefixKeys(s, "M-a", "s", "the shell replacing pi again", (x) => x.layout.shell === "replace" && x.focus === "shell");
-	// In a short split, it takes pi's half and leaves the editor.
+	await prefixKeys(s, "M-a", "s", "the shell hidden, the agent back", (x) => x.layout.shell === null && x.focus === "stage");
+	await until(() => s.screen().includes("hello"), budgets.settle, "the agent back in its pane");
+	await prefixKeys(s, "M-a", "s", "the shell replacing agent again", (x) => x.layout.shell === "replace" && x.focus === "shell");
+	// In a short split, it takes agent's half and leaves the editor.
 	s.swb("drive", "resize", "200x15");
 	await waitState(s, "beside on a wide, short Deck", (x) => x.layout.width === 200 && x.layout.shell === "beside");
 	st = await prefixKeys(
 		s,
 		"M-a",
 		"v",
-		"split, the shell replacing pi",
+		"split, the shell replacing agent",
 		(x) => x.layout.split && x.layout.shell === "replace" && x.focus === "editor",
 	);
 	expect(boxes(s).length).toBe(3);
@@ -449,20 +462,20 @@ test("the shell opens beside a wide pi and below a tall one, keeps its side whil
 	);
 	s.swb("drive", "resize", "200x50");
 	await waitState(s, "still beside at 200x50", (x) => x.layout.width === 200 && x.layout.shell === "beside");
-	// Splitting with the shell beside still halves the Stage, and the shell goes under pi.
-	st = await prefixKeys(s, "M-a", "v", "split, the shell below pi", (x) => x.layout.split && x.layout.shell === "below");
+	// Splitting with the shell beside still halves the Stage, and the shell goes under the agent.
+	st = await prefixKeys(s, "M-a", "v", "split, the shell below the agent", (x) => x.layout.split && x.layout.shell === "below");
 	await until(() => boxes(s).length === 4, budgets.settle, "four panes");
 	const [, splitEditor, splitPi, splitShell] = boxes(s) as [Box, Box, Box, Box];
 	expect(Math.abs(splitEditor.width - splitPi.width)).toBeLessThanOrEqual(1);
 	expect(splitShell.left).toBe(splitPi.left);
-	// tmux takes M-a l to whichever of pi and the shell had the keyboard last.
+	// tmux takes M-a l to whichever of the agent and the shell had the keyboard last.
 	if ((await prefixKeys(s, "M-a", "l", "M-a l off the editor", (x) => x.focus !== "editor")).focus !== "shell")
 		await prefixKeys(s, "M-a", "j", "M-a j to the shell", (x) => x.focus === "shell");
 	st = await prefixKeys(
 		s,
 		"M-a",
 		"v",
-		"split left, the shell beside pi with the keyboard",
+		"split left, the shell beside the agent with the keyboard",
 		(x) => !x.layout.split && x.layout.shell === "beside" && x.focus === "shell",
 	);
 	const [, wholePi, wholeShell] = boxes(s) as [Box, Box, Box];

@@ -1,17 +1,16 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { harnessName } from "../../../packages/shared/src/mailbox.ts";
 import { now } from "../../../packages/shared/src/trace.ts";
-import type { Scenario } from "../../e2e/harness/index.ts";
+import type { Harness, Scenario } from "../../e2e/harness/index.ts";
 import { dormant, entry, killHome, stop } from "../fleet.ts";
 import { cursorTo, exits, focusRoster, onScreen, type Probe, suite, when } from "../probe.ts";
 import { Terminal } from "../terminal.ts";
 
 // Starting and resuming sessions in each harness: through the Deck as a person does, and through `swb launch` as an
-// agent does. Each `start.*.bare` runs the same harness with the same first prompt, outside swb and without its line,
+// The agent does. Each `start.*.bare` runs the same harness with the same first prompt, outside swb and without its line,
 // so the difference from its `start.*.swb` is what swb adds.
 
-type Harness = "pi" | "claude" | "codex";
-type Ctx = { t: Terminal; resumable: string; bareAgentDir: string; shell: string };
+type Ctx = { t: Terminal; resumable: string; shell: string };
 
 /** The user's login shell, which swb starts every harness through. */
 function loginShell(): string {
@@ -21,33 +20,20 @@ function loginShell(): string {
 	return out.split(":").at(-1) || "/bin/sh";
 }
 
-/** pi's agent dir without the pi line, for a pi that swb has nothing to do with. */
-function bareAgentDir(s: Scenario): string {
-	const agent = s.env.PI_CODING_AGENT_DIR as string;
-	const bare = join(s.root, "pi-agent-bare");
-	cpSync(agent, bare, { recursive: true });
-	const settings = JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")) as { packages: string[] };
-	settings.packages = settings.packages.filter((p) => !p.endsWith("/pi"));
-	writeFileSync(join(bare, "settings.json"), JSON.stringify(settings));
-	return bare;
+/** The harness without swb's line: `<harness>-bare` where its setup provides one, else the harness itself. */
+function bareCommand(s: Scenario, harness: Harness, prompt: string): string {
+	return `exec ${existsSync(`${s.bin}/${harness}-bare`) ? `${harness}-bare` : harness} '${prompt}'`;
 }
 
-function bareCommand(harness: Harness, prompt: string, ctx: Ctx): string {
-	const quoted = `'${prompt}'`;
-	if (harness === "pi") return `PI_CODING_AGENT_DIR=${ctx.bareAgentDir} exec pi ${quoted}`;
-	return `exec ${harness} ${quoted}`;
-}
-
-const NAMES: Record<Harness, string> = { pi: "pi", claude: "Claude Code", codex: "Codex" };
-// Their TUIs keep repainting for a while after they're up: a spinner settling, a status line filling in.
-const QUIET: Record<Harness, number> = { pi: 300, claude: 500, codex: 500 };
+// TUIs keep repainting for a while after they're up: a spinner settling, a status line filling in.
+const QUIET = 500;
 
 function probes(harness: Harness): Probe<Ctx>[] {
-	const name = NAMES[harness];
+	const name = harnessName(harness);
 	return [
 		{
 			name: `session.new.${harness}`,
-			feels: `n, ${harness === "pi" ? "" : "its preset from the menu, "}Enter: until a new ${name} has the keyboard and the screen is still.`,
+			feels: `n, Enter: until a new ${name} has the keyboard and the screen is still.`,
 			primary: "settled",
 			runs: 4,
 			sample: async ({ s }, { t }) => {
@@ -71,7 +57,7 @@ function probes(harness: Harness): Probe<Ctx>[] {
 						const st = await t.state();
 						return st?.staged.kind === "live" && st.focus === "stage";
 					},
-					{ what: `the new ${name} live`, quietMs: QUIET[harness], timeoutMs: 60_000 },
+					{ what: `the new ${name} live`, quietMs: QUIET, timeoutMs: 60_000 },
 				);
 				const started = (await t.state())?.staged.host;
 				if (started) killHome(s, started);
@@ -87,7 +73,7 @@ function probes(harness: Harness): Probe<Ctx>[] {
 			sample: async ({ s }, { t, resumable }) => {
 				stop(s, resumable);
 				await cursorTo(t, resumable);
-				// Exited, when its pi was stopped while on view.
+				// Exited, when its agent was stopped while on view.
 				await t.waitState(
 					"its card on the Stage",
 					(x) => x.staged.id === resumable && (x.staged.kind === "dormant" || x.staged.kind === "exited"),
@@ -100,7 +86,7 @@ function probes(harness: Harness): Probe<Ctx>[] {
 						const st = await t.state();
 						return st?.staged.id === resumable && st.staged.kind === "live" && st.focus === "stage";
 					},
-					{ what: `${name} resumed`, quietMs: QUIET[harness], timeoutMs: 60_000 },
+					{ what: `${name} resumed`, quietMs: QUIET, timeoutMs: 60_000 },
 				);
 				stop(s, resumable);
 				await focusRoster(t);
@@ -131,7 +117,7 @@ function probes(harness: Harness): Probe<Ctx>[] {
 					s.project,
 					ctx.shell,
 					"-lic",
-					bareCommand(harness, `reply ${marker}`, ctx),
+					bareCommand(s, harness, `reply ${marker}`),
 				);
 				const replied = await when(() => onScreen(s, server, `=${name}:`, marker) >= 2, `bare ${name}'s reply`);
 				s.tmux(server, "kill-session", "-t", `=${name}`);
@@ -157,20 +143,16 @@ function probes(harness: Harness): Probe<Ctx>[] {
 	];
 }
 
-function sessions(harness: Harness) {
+export function sessions(harness: Harness) {
 	return suite<Ctx>({
 		name: `sessions-${harness}`,
-		...(harness === "pi" ? {} : { harnesses: [harness] }),
+		harnesses: [harness],
 		setup: async ({ s }) => {
 			const resumable = await dormant(s, harness, "reply hello");
 			const t = new Terminal(s);
 			await t.open();
-			return { t, resumable, bareAgentDir: bareAgentDir(s), shell: loginShell() };
+			return { t, resumable, shell: loginShell() };
 		},
 		probes: probes(harness),
 	});
 }
-
-export const sessionsPi = sessions("pi");
-export const sessionsClaude = sessions("claude");
-export const sessionsCodex = sessions("codex");

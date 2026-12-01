@@ -34,9 +34,9 @@ test("M-a e swaps the Stage to nvim in the session's directory, and back", async
 	config(s, `editor = "${NVIM} --clean"`);
 	const live = await started(s, "--", "new");
 	const id = live.staged.id as string;
-	s.save("pi.txt", s.screen());
+	s.save("the agent.txt", s.screen());
 
-	// From the roster, M-a e takes the keyboard to the editor it brings up, and back to pi.
+	// From the roster, M-a e takes the keyboard to the editor it brings up, and back to the agent.
 	await prefixKeys(s, "M-a", "h", "the roster focused", (x) => x.focus === "roster");
 	const st = await prefixKeys(s, "M-a", "e", "editor view", (x) => x.staged.view === "editor" && x.focus === "editor");
 	expect(st.staged).toMatchObject({ id, kind: "live", savedView: "editor" });
@@ -52,19 +52,19 @@ test("M-a e swaps the Stage to nvim in the session's directory, and back", async
 	s.save("editor.txt", s.screen());
 
 	await prefixKeys(s, "M-a", "h", "the roster focused", (x) => x.focus === "roster");
-	const back = await prefixKeys(s, "M-a", "e", "pi view", (x) => x.staged.view === "agent" && x.focus === "stage");
+	const back = await prefixKeys(s, "M-a", "e", "the agent view", (x) => x.staged.view === "agent" && x.focus === "stage");
 	expect(back.staged.savedView).toBe("agent");
-	await until(() => s.screen().includes("hello") && !s.screen().includes("NVIM v"), budgets.settle, "pi back on the Stage");
+	await until(() => s.screen().includes("hello") && !s.screen().includes("NVIM v"), budgets.settle, "the agent back on the Stage");
 	await until(() => savedView(s, id) === "agent", budgets.settle, "marks.view = agent");
 	expect(editors(s).length).toBe(1);
-	s.save("pi-again.txt", s.screen());
+	s.save("agent-again.txt", s.screen());
 
 	click(s, "e editor");
 	await waitState(s, "the editor tab clicked", (x) => x.staged.view === "editor");
 	s.save("editor-tab.txt", s.screen());
 	await Bun.sleep(500);
 	click(s, "e editor");
-	await waitState(s, "the pi tab clicked", (x) => x.staged.view === "agent");
+	await waitState(s, "the agent tab clicked", (x) => x.staged.view === "agent");
 });
 
 test("sessions in one directory share an editor, a worktree gets its own, and archiving the last one reaps it", async () => {
@@ -104,7 +104,7 @@ test("sessions in one directory share an editor, a worktree gets its own, and ar
 	s.save("after-archive.txt", s.tmux(s.servers.sessions, "list-sessions", "-F", "#{session_name} #{@swb_kind} #{@swb_dir}"));
 });
 
-test("an editor that won't start says so, keeps pi on the Stage, and the key still answers", async () => {
+test("an editor that won't start says so, keeps the agent on the Stage, and the key still answers", async () => {
 	s = scenario("phase4", "editor-fails");
 	config(s, 'editor = "/nonexistent/editor"');
 	const live = await started(s, "--", "new");

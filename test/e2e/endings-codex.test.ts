@@ -18,6 +18,6 @@ afterEach(async () => {
 });
 
 test("a dormant codex session's card ends where its last turn stopped: cut off, stopped, or errored; waking it continues only a cut-off turn", async () => {
-	s = scenario("harnesses", "endings-codex", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("harnesses", "endings-codex", { harnesses: ["codex"] });
 	await cardEndings(s, "codex");
 });

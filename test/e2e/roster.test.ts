@@ -8,10 +8,10 @@ import {
 	cursorTo,
 	entry,
 	headerRows,
+	hosts,
 	launched,
 	launchTry,
 	pickNew,
-	piSessions,
 	reply,
 	seed,
 	sessionRows,
@@ -45,7 +45,7 @@ test("shifted xterm keys open Deck help without treating Ctrl+A as archive", asy
 	expect(entry(s, id).open).toBe(true);
 });
 
-test("the roster holds roster_width, or a dragged width, through resizes; clicking a sleeping session's Stage or splitting it wakes pi", async () => {
+test("the roster holds roster_width, or a dragged width, through resizes; clicking a sleeping session's Stage or splitting it wakes agent", async () => {
 	s = scenario("phase4", "roster-width-wake");
 	config(s, 'editor = "cat -v"\nroster_width = "25%"');
 	const live = await started(s, "--size", "200x50", "--", "new");
@@ -64,10 +64,10 @@ test("the roster holds roster_width, or a dragged width, through resizes; clicki
 
 	await prefixKeys(s, "M-a", "h", "the roster focused", (x) => x.focus === "roster");
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(live.staged.host as string));
-	await waitState(s, "pi exited", (x) => x.staged.kind === "exited");
+	await waitState(s, "the agent exited", (x) => x.staged.kind === "exited");
 	s.save("exited.txt", s.screen());
 	s.swb("drive", "click", "120", "20");
-	await waitState(s, "woken by the click", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "woken by the click", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	s.save("clicked-awake.txt", s.screen());
 
 	await prefixKeys(s, "M-a", "h", "the roster focused", (x) => x.focus === "roster");
@@ -75,11 +75,11 @@ test("the roster holds roster_width, or a dragged width, through resizes; clicki
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(again.staged.host as string));
 	await waitState(s, "exited again", (x) => x.staged.kind === "exited" && x.staged.id === id);
 	s.keys("M-a", "v");
-	await waitState(s, "split and woken", (x) => x.staged.kind === "live" && x.layout.split, budgets.piReady);
+	await waitState(s, "split and woken", (x) => x.staged.kind === "live" && x.layout.split, budgets.ready);
 	s.save("split-awake.txt", s.screen());
 });
 
-test("by default a highlighted row starts nothing; wake_on_highlight starts pi 500 ms after the cursor lands", async () => {
+test("by default a highlighted row starts nothing; wake_on_highlight starts agent 500 ms after the cursor lands", async () => {
 	s = scenario("phase4", "wake-on-highlight");
 	const [a, b] = (await seed(s, { turns: ["a"] }, { turns: ["b"] })) as [string, string];
 	s.swb("drive", "start");
@@ -87,13 +87,13 @@ test("by default a highlighted row starts nothing; wake_on_highlight starts pi 5
 	await cursorTo(s, b);
 	await Bun.sleep(1500);
 	expect(state(s)).toMatchObject({ waking: [], staged: { id: b, kind: "dormant" } });
-	expect(piSessions(s)).toEqual([]);
+	expect(hosts(s)).toEqual([]);
 	s.swb("drive", "stop");
 
 	config(s, "wake_on_highlight = true");
 	s.swb("drive", "start");
 	await cursorTo(s, a);
-	await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
 	const t0 = Date.now();
 	await cursorTo(s, b);
 	const at = Date.now();
@@ -101,7 +101,7 @@ test("by default a highlighted row starts nothing; wake_on_highlight starts pi 5
 	const waited = Date.now() - t0;
 	expect(waited).toBeGreaterThanOrEqual(450 - (at - t0));
 	expect(waited).toBeLessThan(1500);
-	await waitState(s, "b live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "b live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.ready);
 	expect(entry(s, b).live).toBe(true);
 	s.save("eager.txt", s.screen());
 });
@@ -123,7 +123,7 @@ test("M-a M-a sends a literal M-a through to the Stage, and a rebound prefix tak
 	await waitState(s, "editor focus", (x) => x.focus === "editor");
 	s.keys("-l", "m2:", "C-b", "C-b", "M-a", "Enter");
 	await until(() => s.screen().includes("m2:^B^[a"), budgets.settle, "a literal C-b, and M-a passing straight through");
-	await prefixKeys(s, "C-b", "e", "pi view through C-b", (x) => x.staged.view === "agent");
+	await prefixKeys(s, "C-b", "e", "the agent view through C-b", (x) => x.staged.view === "agent");
 	await prefixKeys(s, "C-b", "h", "roster through C-b", (x) => x.focus === "roster");
 	s.save("rebound.txt", s.screen());
 });
@@ -230,7 +230,7 @@ test("/ ranks sessions by their conversations and titles as session_search does,
 		s,
 		"beta focused and search cleared",
 		(x) => x.filter === "" && x.mode === "roster" && x.focus === "stage" && x.cursor === lighthouse && x.staged.id === lighthouse,
-		budgets.piReady,
+		budgets.ready,
 	);
 	expect(shown(focused).toSorted()).toEqual([keeper, harbor, lighthouse].toSorted());
 });
@@ -244,7 +244,7 @@ test("f picks one lens, a Group across Projects or what needs me, by key or mous
 	const there = await launched(s, "reply there review", { cwd: other, title: "there review", group: "Review" });
 	const { out } = await launchTry(s, "fail boom", { cwd: other, title: "there broken", group: "triage-the-flaky-integration-suite" });
 	const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
-	await until(() => entry(s, broken)?.errored && entry(s, broken).activity === "idle", budgets.piReady, "the broken turn errored");
+	await until(() => entry(s, broken)?.errored && entry(s, broken).activity === "idle", budgets.ready, "the broken turn errored");
 	s.swb("drive", "start");
 	await waitState(s, "every session", (x) => x.ready && x.focus === "roster" && sessionRows(x).length === 4);
 	const ids = (x: DeckState) =>
@@ -449,9 +449,9 @@ test("m names a session's Group, n joins it; dragging moves it between Groups, a
 	await pickNew(s);
 	const joined = await waitState(
 		s,
-		"a new pi from the triage header",
+		"a new agent from the triage header",
 		(x) => x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	const n = joined.staged.id as string;
 	await waitState(s, "the provisional row in triage", (x) => groups(x).triage?.includes(n) === true);

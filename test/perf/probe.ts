@@ -1,8 +1,8 @@
 import { now } from "../../packages/shared/src/trace.ts";
-import type { PiPackage, Scenario } from "../e2e/harness/index.ts";
+import type { Harness, Scenario } from "../e2e/harness/index.ts";
 import type { Terminal } from "./terminal.ts";
 
-/** A build of swb and the pi line to measure. */
+/** A build of swb and the agent line to measure. */
 export type Variant = { label: string; dist: string };
 
 export type Env = { s: Scenario; variant: Variant };
@@ -24,8 +24,7 @@ export type Probe<C> = {
 /** Probes sharing one scenario and its setup, run in order. */
 export type Suite<C> = {
 	name: string;
-	harnesses?: ("claude" | "codex")[];
-	packages?: PiPackage[];
+	harnesses?: Harness[];
 	setup: (env: Env) => Promise<C>;
 	probes: Probe<C>[];
 };

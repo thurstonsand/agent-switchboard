@@ -173,53 +173,12 @@ test("a new prefix, pressed rather than typed, moves the open Deck to it at once
 	await waitState(s, "Settings by C-b ,", (x) => x.mode === "settings");
 });
 
-test("the shortlist is automatic until its first edit writes it out; ↺ brings the automatic one back", async () => {
-	s = scenario("settings", "shortlist");
-	config(s, "# mine\n");
-	s.swb("drive", "start", "--size", "160x40");
-	await waitState(s, "ready", (x) => x.ready);
-	s.keys(",", "]");
-	// Once pi has listed its models: until then, faux-1 shows at pi's default effort.
-	const st = await waitState(
-		s,
-		"the automatic shortlist",
-		(x) => x.settings?.section === "Harnesses" && (x.settings.items.some((i) => i.kind === "preset" && i.value?.endsWith(" off")) ?? false),
-		budgets.piReady,
-	);
-	const items = st.settings?.items ?? [];
-	// Only pi is on this PATH: Claude Code and Codex say why they can't start.
-	expect(items.filter((i) => i.kind === "harness").map((i) => [i.label, i.problem])).toEqual([
-		["claude", "not found on PATH"],
-		["codex", "not found on PATH"],
-		["pi", null],
-	]);
-	const presets = items.filter((i) => i.kind === "preset");
-	expect(presets).toEqual([expect.objectContaining({ label: "faux-1⁻³", set: false, default: true })]);
-	s.save("automatic.txt", s.screen());
-
-	// The first edit, a note, writes the list out with it. faux-1 doesn't reason, so its only effort is off.
-	// The selected harness's explanation above the shortlist isn't a list item or a mouse target.
-	await click("faux-1");
-	await waitState(s, "the preset selected below the harness explanation", (x) => x.settings?.items[x.settings.cursor]?.kind === "preset");
-	s.keys("Enter", "-l", "Scripted turns", "Enter");
-	await waitState(s, "written", (x) => x.settings?.items.find((i) => i.kind === "preset")?.set === true);
-	expect(read()).toBe(
-		'# mine\n\n[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\neffort = "off"\nuse = "Scripted turns"\ndefault = true\n',
-	);
-	s.save("written.txt", s.screen());
-
-	s.keys("r");
-	await waitState(s, "automatic again", (x) => x.settings?.items.find((i) => i.kind === "preset")?.set === false);
-	expect(read()).toBe("# mine\n");
-});
-
 const SHORTLIST = `# my shortlist
 
 [[presets]]
-harness = "pi"
-provider = "faux"
-model = "faux-1"
-effort = "off"
+harness = "codex"
+model = "gpt-5.5"
+effort = "low"
 use = "Scripted turns" # the one tests use
 default = true
 
@@ -247,7 +206,7 @@ test("starring, moving, removing, and adding presets keep every comment, each wi
 	s.keys(",", "]");
 	const on = (x: DeckState) => x.settings?.items[x.settings.cursor];
 	const presetsOf = (x: DeckState) => x.settings?.items.filter((i) => i.kind === "preset").map((i) => i.note) ?? [];
-	await waitState(s, "the written shortlist", (x) => presetsOf(x).length === 3, budgets.piReady);
+	await waitState(s, "the written shortlist", (x) => presetsOf(x).length === 3, budgets.ready);
 	const cursorTo = async (what: string, pick: (i: SettingsItem | undefined) => boolean) => {
 		for (let n = 0; n < 20 && !pick(on(state(s))); n++) {
 			s.keys("j");
@@ -267,31 +226,32 @@ test("starring, moving, removing, and adding presets keep every comment, each wi
 
 	s.keys("K");
 	await waitState(s, "opus first", (x) => presetsOf(x).join() === "Hard design,Scripted turns,Quick fixes");
-	const [mine, pi, opus, sonnet, end] = starred.split(/\n\n(?=\[\[|#)/) as [string, string, string, string, string];
-	expect(read()).toBe(`${mine}\n\n${opus}\n\n${pi}\n\n${sonnet}\n\n${end}`);
+	const [mine, scripted, opus, sonnet, end] = starred.split(/\n\n(?=\[\[|#)/) as [string, string, string, string, string];
+	expect(read()).toBe(`${mine}\n\n${opus}\n\n${scripted}\n\n${sonnet}\n\n${end}`);
 
 	// The last entry goes without the comment after it, which belongs to none.
 	await cursorTo("on sonnet", (i) => i?.kind === "preset" && i.note === "Quick fixes");
 	s.keys("x");
 	await waitState(s, "sonnet removed", (x) => presetsOf(x).join() === "Hard design,Scripted turns");
-	expect(read()).toBe(`${mine}\n\n${opus}\n\n${pi}\n\n${end}`);
+	expect(read()).toBe(`${mine}\n\n${opus}\n\n${scripted}\n\n${end}`);
 
-	await cursorTo("on pi", (i) => i?.kind === "preset" && i.note === "Scripted turns");
+	await cursorTo("on the scripted one", (i) => i?.kind === "preset" && i.note === "Scripted turns");
 	s.keys("x");
-	await waitState(s, "pi removed", (x) => presetsOf(x).join() === "Hard design");
+	await waitState(s, "the scripted one removed", (x) => presetsOf(x).join() === "Hard design");
 	expect(read()).toBe(`${mine}\n\n${opus}\n\n${end}`);
 
 	await cursorTo("on add", (i) => i?.kind === "addPreset");
-	s.keys("Enter", "-l", "faux-1");
-	await waitState(s, "faux-1 found", (x) => (x.settings?.adding?.rows.length ?? 0) > 0);
+	s.keys("Enter", "-l", "gpt-6.2-sol");
+	await waitState(s, "gpt-6.2-sol found", (x) => (x.settings?.adding?.rows.length ?? 0) > 0);
 	s.keys("Enter");
 	await waitState(s, "its effort", (x) => x.settings?.adding?.step === "effort");
 	s.keys("Enter");
 	await waitState(s, "its note", (x) => x.settings?.adding?.step === "note");
-	s.keys("-l", "Again", "Enter");
+	// The note starts as the model's own description.
+	s.keys("C-u", "-l", "Again", "Enter");
 	await waitState(s, "added", (x) => presetsOf(x).join() === "Hard design,Again");
 	expect(read()).toBe(
-		`${mine}\n\n${opus}\n\n${end}\n[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\neffort = "off"\nuse = "Again"\n`,
+		`${mine}\n\n${opus}\n\n${end}\n[[presets]]\nharness = "codex"\nmodel = "gpt-6.2-sol"\neffort = "low"\nuse = "Again"\n`,
 	);
 	s.save("reshaped.txt", s.screen());
 });
@@ -299,41 +259,17 @@ test("starring, moving, removing, and adding presets keep every comment, each wi
 test("presets written inline aren't reshaped in place: Settings says so and leaves the file alone", async () => {
 	s = scenario("settings", "shortlist-inline");
 	const inline =
-		'presets = [{ harness = "pi", provider = "faux", model = "faux-1", effort = "off", use = "Scripted" }, { harness = "claude", model = "opus", use = "Hard" }]\n';
+		'presets = [{ harness = "codex", model = "gpt-5.5", effort = "low", use = "Scripted" }, { harness = "claude", model = "opus", use = "Hard" }]\n';
 	config(s, inline);
 	s.swb("drive", "start", "--size", "160x40");
 	await waitState(s, "ready", (x) => x.ready);
 	s.keys(",", "]");
-	await waitState(s, "the written shortlist", (x) => x.settings?.items.filter((i) => i.kind === "preset").length === 2, budgets.piReady);
+	await waitState(s, "the written shortlist", (x) => x.settings?.items.filter((i) => i.kind === "preset").length === 2, budgets.ready);
 	await click("opus");
 	await waitState(s, "on opus", (x) => x.settings?.items[x.settings.cursor]?.note === "Hard");
 	s.keys("K");
 	await until(() => s.screen().includes("Settings can't edit presets as config.toml writes it"), budgets.settle, "the refusal");
 	expect(read()).toBe(inline);
-});
-
-test("a model listing that fails keeps the last list found beside the error", async () => {
-	s = scenario("settings", "listing-failed");
-	s.swb("drive", "start", "--size", "160x40");
-	await waitState(s, "ready", (x) => x.ready);
-	s.keys(",", "]");
-	const listedOff = (x: DeckState) => x.settings?.items.find((i) => i.kind === "preset")?.value?.endsWith(" off") ?? false;
-	await waitState(s, "pi's models listed", listedOff, budgets.piReady);
-
-	// pi still starts; only its listing breaks.
-	const pi = join(s.bin, "pi");
-	writeFileSync(pi, readFileSync(pi, "utf8").replace("\n", '\n[ "$1" = --list-models ] && { echo "listing broke" >&2; exit 1; }\n'));
-	const catalog = join(s.env.XDG_STATE_HOME as string, "agent-switchboard/catalog.json");
-	const listedAt = JSON.parse(readFileSync(catalog, "utf8")).listedAt.pi;
-	s.keys("R");
-	await until(() => JSON.parse(readFileSync(catalog, "utf8")).errors.pi !== null, budgets.piReady, "pi's listing failed");
-	expect(JSON.parse(readFileSync(catalog, "utf8"))).toMatchObject({
-		errors: { pi: "pi --list-models: listing broke" },
-		listedAt: { pi: listedAt },
-		models: { pi: [expect.objectContaining({ model: "faux-1" })] },
-	});
-	// faux-1 doesn't reason: the shortlist still knows its only effort is off.
-	expect(listedOff(state(s))).toBe(true);
 });
 
 test("an edit stays on its setting while the wheel scrolls the list, and a click elsewhere is done with it", async () => {
@@ -400,7 +336,7 @@ test("an Operator's instructions are written straight into Settings' Operators s
 	expect(s.screen()).toContain("56 / 16,000");
 	s.save("operator-saved.txt", s.screen());
 
-	// pi's undo, ctrl+-, reaches the editor through tmux.
+	// The agent's undo, ctrl+-, reaches the editor through tmux.
 	s.keys("-l", " Oops");
 	await until(() => text()?.endsWith(" Oops") ?? false, budgets.settle, "typed");
 	s.keys("C--");

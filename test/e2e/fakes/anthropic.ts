@@ -1,22 +1,28 @@
 // A fake Anthropic Messages API that scripts a real Claude Code TUI offline. The latest user text picks the script:
-//   reply <text>         answer "<text>"
-//   hold <name>          signal <name>.entered, wait for <name>.release through Bash, answer "released <name>"
+//   reply <text>         answer "<text>", signalling replied.<text>
+//   hold <name>          signal <name>.entered, wait for <name>.release through Bash, answer "released <name>"; a
+//                        launched child's `reply child <name>` holds as `hold child.<name>`
 //   call <tool> <json>   call the tool whose name is <tool> or ends in __<tool> with <json>, then answer "tool done"
 //   run <command>        say so, run <command> through Bash, then answer "tool done"
+//   tools [name]         signal the names of the tools offered, past any MCP prefix, as tools or tools.<name>; answer "tools listed"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   ask-both <id> <id> :: <question>  session_recall both sessions the question in one response, then answer "asked both"
 // A message from another session (its text contains 'Message from session "', which swb's MCP server's instructions only name)
-// is answered "got <its last line>".
+// is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`.
 // Requests without tools (titles) get a short reply, auto mode's classifier allows every action, and prompt suggestions none. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and
 // the conversation as sent, instructions included.
-import { appendFileSync } from "node:fs";
-import { agentStep, readerQuestion, titleOf } from "./agent.ts";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { agentStep, readerQuestion, repliedSignal, repliedTo, titleOf } from "./agent.ts";
 
 const port = Number(process.env.FAKE_PORT ?? 0);
 const log = process.env.FAKE_LOG ?? "/dev/null";
 const signals = process.env.FAKE_SIGNALS ?? "/tmp";
 let n = 0;
+
+function signal(name: string): void {
+	writeFileSync(`${signals}/${name}`, String(Date.now()));
+}
 
 type Block = { type: string; text?: string; content?: unknown; name?: string };
 type Msg = { role: string; content: string | Block[] };
@@ -101,14 +107,24 @@ const server = Bun.serve({
 			await Bun.sleep(Number(hold[1]));
 		}
 
-		const [verb, ...rest] = lastTyped.trim().split(" ");
+		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
+		const briefing = [lastTyped.trim(), lastLine(lastTyped, 'Message from session "')].find((text) => /^reply child \S+$/.test(text));
+		const [verb, ...rest] = (briefing ? briefing.replace(/^reply child /, "hold child.") : lastTyped.trim()).split(" ");
 		// Claude Code joins a prompt that failed to the next one, so only the newest paragraph can fail again.
 		if (tools.length > 0 && verb === "fail" && !lastTyped.includes("\n\n"))
 			return Response.json(
 				{ type: "error", error: { type: "invalid_request_error", message: `invalid request: ${rest.join(" ")}` } },
 				{ status: 400 },
 			);
+		if (lastTyped.trim() === "archive flaky" && toolResult && !existsSync(`${signals}/flaky.failed`)) {
+			signal("flaky.failed");
+			return Response.json({ type: "error", error: { type: "overloaded_error", message: "overloaded" } }, { status: 529 });
+		}
 		const answered = messages.findLastIndex((m) => m.role === "assistant") > messages.findLastIndex((m) => typed(m) !== undefined);
+		if (verb === "tools" && tools.length > 0 && !toolResult && !answered) {
+			const offered = tools.map((name) => name.replace(/^mcp__.*?__/, ""));
+			writeFileSync(`${signals}/${rest[0] ? `tools.${rest[0]}` : "tools"}`, JSON.stringify(offered));
+		}
 		let content: object[];
 		const step = tools.length > 0 && (toolResult || !answered) ? agentStep(lastTyped, toolResult ? toolOutput : null) : null;
 		const both = /^ask-both (\S+) (\S+) :: (.+)$/s.exec(lastTyped.trim());
@@ -159,23 +175,28 @@ const server = Bun.serve({
 		} else {
 			const header = 'Message from session "';
 			const inbound = lastText.includes(header) ? lastText : lastTyped.includes(header) ? lastTyped : "";
-			const text = inbound
-				? `got ${lastLine(inbound, header)}`
-				: lastTyped.startsWith("[SUGGESTION MODE")
-					? ""
-					: tools.length === 0 && lastTyped.startsWith("<session>")
-						? JSON.stringify({ title: title(lastTyped) })
-						: tools.length === 0 && lastTyped.includes("<transcript>")
-							? "<severity>10</severity>"
-							: tools.length === 0
-								? "ok"
-								: verb === "hold"
-									? `released ${rest.join(" ")}`
-									: verb === "reply"
-										? rest.join(" ")
-										: toolResult
-											? "tool done"
-											: `ack ${lastTyped.slice(0, 60)}`;
+			const relayed = inbound ? repliedTo(lastLine(inbound, header)) : null;
+			if (relayed) signal(repliedSignal(relayed));
+			if (!inbound && tools.length > 0 && !toolResult && verb === "reply") signal(repliedSignal(rest.join(" ")));
+			const text = relayed
+				? `got ${relayed}`
+				: inbound
+					? `got ${lastLine(inbound, header)}`
+					: lastTyped.startsWith("[SUGGESTION MODE")
+						? ""
+						: tools.length === 0 && lastTyped.startsWith("<session>")
+							? JSON.stringify({ title: title(lastTyped) })
+							: tools.length === 0 && lastTyped.includes("<transcript>")
+								? "<severity>10</severity>"
+								: tools.length === 0
+									? "ok"
+									: verb === "hold"
+										? `released ${rest.join(" ")}`
+										: verb === "reply"
+											? rest.join(" ")
+											: toolResult
+												? "tool done"
+												: `ack ${lastTyped.slice(0, 60)}`;
 			content = [{ type: "text", text }];
 		}
 		const stop = content.some((c) => (c as { type: string }).type === "tool_use") ? "tool_use" : "end_turn";

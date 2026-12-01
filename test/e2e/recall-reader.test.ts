@@ -27,19 +27,23 @@ function recall(op: "begin" | "search", id: string, args: Record<string, unknown
 	return (JSON.parse(run.stdout.toString()) as { text: string }).text;
 }
 
-/** What session_recall returned to a pi caller's model, from the faux provider's log. */
+/** What session_recall returned to an agent caller's model, from its fake model server's log. */
 async function ask(caller: string, target: string, question: string): Promise<string> {
 	const prompt = `ask-id ${target} :: ${question}`;
+	const harness = entry(s, caller).harness as "claude" | "codex";
 	const since = type(s, caller, prompt);
 	const answer = await until(
-		() =>
-			s
-				.signal("recall.jsonl")
-				.split("\n")
-				.filter(Boolean)
-				.map((line) => JSON.parse(line) as { prompt: string; role: string; text: string })
-				.find((r) => r.prompt === prompt && r.role === "toolResult")?.text,
-		budgets.piReady,
+		() => {
+			const output = s
+				.requests(harness)
+				.find((r) => (harness === "claude" ? r.prompt : (r.texts as string[]).at(-1)?.trim()) === prompt && r.toolOutput)?.toolOutput as
+				| string
+				| undefined;
+			// Codex gives its model an MCP result's structured content, after its timing; the answer is its response.
+			const wrapped = output && /\{"response":("(?:[^"\\]|\\.)*")/.exec(output)?.[1];
+			return wrapped ? (JSON.parse(wrapped) as string) : output;
+		},
+		budgets.ready,
 		"the reader's answer",
 	);
 	await settled(s, caller, "caller idle", since);
@@ -47,13 +51,13 @@ async function ask(caller: string, target: string, question: string): Promise<st
 }
 
 test("a reader's map marks a compaction, and it reads the turns from before it", async () => {
-	s = scenario("recall-reader", "compaction", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("recall-reader", "compaction", { harnesses: ["codex"] });
 	const codex = await launched(s, "codex", "reply SWB-before-compact alpha");
 	const compacting = type(s, codex.id, "/compact");
-	await until(() => recalled(s, codex.id).includes("compaction summary"), budgets.piReady, "Codex's compaction in its rollout");
+	await until(() => recalled(s, codex.id).includes("compaction summary"), budgets.ready, "Codex's compaction in its rollout");
 	await settled(s, codex.id, "Codex idle after compacting", compacting);
 	type(s, codex.id, "reply SWB-after-compact beta");
-	await until(() => recalled(s, codex.id).includes("SWB-after-compact beta\n"), budgets.piReady, "the turn after the compaction");
+	await until(() => recalled(s, codex.id).includes("SWB-after-compact beta\n"), budgets.ready, "the turn after the compaction");
 
 	const map = recall("begin", codex.id, { question: "What came before the compaction?" });
 	s.save("map.txt", map);
@@ -72,14 +76,14 @@ test("a reader's map marks a compaction, and it reads the turns from before it",
 	expect(pieces.every((at) => at >= 0)).toBe(true);
 	expect([...pieces].sort((a, b) => a - b)).toEqual(pieces);
 
-	const caller = await launched(s, "pi", "reply caller ready");
+	const caller = await launched(s, "codex", "reply caller ready");
 	expect(await ask(caller.id, codex.id, "Which markers, before and after the compaction?")).toBe(
 		"reader found: SWB-before-compact SWB-after-compact",
 	);
 });
 
 test("a Codex session rewound again and again, across a wake and an archive, reads as Codex itself sees it", async () => {
-	s = scenario("recall-reader", "revert", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("recall-reader", "revert", { harnesses: ["codex"] });
 	const codex = await launched(s, "codex", "reply SWB-rewind-alpha");
 	const socket = () => join(s.env.XDG_STATE_HOME as string, "agent-switchboard/codex", `${host(s, codex.id)}.sock`);
 	const transcript = () => s.query<{ transcript: string }>("select transcript from sessions where session_id = ?", codex.id)[0]?.transcript;
@@ -108,7 +112,7 @@ test("a Codex session rewound again and again, across a wake and an archive, rea
 		);
 	const turn = async (marker: string) => {
 		const since = type(s, codex.id, `reply ${marker}`);
-		await until(() => active().includes(`reply ${marker}`), budgets.piReady, `the turn ${marker}`);
+		await until(() => active().includes(`reply ${marker}`), budgets.ready, `the turn ${marker}`);
 		await settled(s, codex.id, `idle after ${marker}`, since);
 	};
 	/** Reverts to before the nth of the turns Codex holds, as the TUI's Esc-Esc does, and waits for swb to follow. */
@@ -147,7 +151,7 @@ test("a Codex session rewound again and again, across a wake and an archive, rea
 	s.swb("drive", "start");
 	await cursorTo(s, codex.id);
 	s.keys("w");
-	await until(() => entry(s, codex.id).live, budgets.piReady, "awake");
+	await until(() => entry(s, codex.id).live, budgets.ready, "awake");
 	await turn("SWB-rewind-foxtrot");
 	await agrees(["SWB-rewind-alpha", "SWB-rewind-echo", "SWB-rewind-foxtrot"]);
 	// Back before the first prompt.
@@ -197,7 +201,7 @@ test("a Codex session rewound again and again, across a wake and an archive, rea
 });
 
 test("a Claude Code subagent appears in the map, and its refs search and read its own conversation", async () => {
-	s = scenario("recall-reader", "subagent", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("recall-reader", "subagent", { harnesses: ["claude", "codex"] });
 	const other = await launched(s, "claude", "reply SWB-sub-beacon elsewhere");
 	const parent = await launched(s, "claude", "reply parent ready");
 	const subagent = { description: "Find the beacon", subagent_type: "general-purpose", prompt: "reply SWB-sub-beacon" };
@@ -223,7 +227,7 @@ test("a Claude Code subagent appears in the map, and its refs search and read it
 	expect(read).not.toContain("parent ready");
 	expect(recall("search", other.id, { query: "SWB-sub-beacon" })).not.toContain("sub:");
 
-	const caller = await launched(s, "pi", "reply caller ready");
+	const caller = await launched(s, "codex", "reply caller ready");
 	expect(await ask(caller.id, parent.id, "What did the subagent find?")).toContain("SWB-sub-beacon");
 });
 
@@ -248,7 +252,7 @@ function multiAgent(version: "v1" | "v2"): void {
 
 for (const version of ["v1", "v2"] as const)
 	test(`a Codex multi-agent ${version} subagent is its parent's evidence, apart from the parent's own turns, and never a Session`, async () => {
-		s = scenario("recall-reader", `codex-subagent-${version}`, { packages: [], recorder: true, harnesses: ["codex"] });
+		s = scenario("recall-reader", `codex-subagent-${version}`, { harnesses: ["codex"] });
 		multiAgent(version);
 		const parent = await launched(s, "codex", "reply parent ready");
 		// v2's message is OpenAI's encrypted token, as a real model writes it.
@@ -262,7 +266,7 @@ for (const version of ["v1", "v2"] as const)
 				const whole = version === "v1" ? / · "reply SWB-codex-child"$/m : /^- sub:[^/]+\/ · "find_beacon" · \d+ entries · /m;
 				return whole.test(now) && now;
 			},
-			budgets.piReady,
+			budgets.ready,
 			"the subagent in its parent's map",
 		);
 		s.save("map.txt", map);
@@ -278,7 +282,7 @@ for (const version of ["v1", "v2"] as const)
 				const now = recall("search", parent.id, { query: "SWB-codex-child" });
 				return now.includes(` · subagent "${line?.[2]}", `) && now.includes(" · agent · ") && now;
 			},
-			budgets.piReady,
+			budgets.ready,
 			"the subagent's reply in the index",
 		);
 		s.save("hits.txt", hits);

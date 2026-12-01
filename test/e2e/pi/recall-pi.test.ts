@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answered, host, launched, pane, ready, recalled, replied, settled, type } from "./harness/agents.ts";
-import { entry } from "./harness/deck.ts";
-import { type Scenario, scenario, until } from "./harness/index.ts";
+import { answered, host, launched, pane, ready, recalled, replied, settled, type } from "../harness/agents.ts";
+import { entry } from "../harness/deck.ts";
+import { type Scenario, until } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -51,7 +52,7 @@ async function ask(caller: string, prompt: string, answer: string): Promise<void
 }
 
 test("pi session_recall reads a live and archived pi conversation in an isolated reader on the caller's model", async () => {
-	s = scenario("recall", "pi", { packages: [], recorder: true });
+	s = piScenario("recall", "pi", {});
 	writeFileSync(join(s.home, "e2e-signals", "recall.reasoning"), "");
 	const target = await launched(s, "pi", "reply SWB-pi-history", undefined, ["--title", "Pi history"]);
 	const caller = await launched(s, "pi", "reply caller");
@@ -104,7 +105,7 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 });
 
 test("pi session_recall reads a Claude Code conversation across harnesses", async () => {
-	s = scenario("recall", "pi-claude", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = piScenario("recall", "pi-claude", { harnesses: ["claude"] });
 	const target = await launched(s, "claude", "reply SWB-claude-history", undefined, ["--title", "Claude history"]);
 	const caller = await launched(s, "pi", "reply caller");
 	// Claude flushes its transcript behind the idle event.
@@ -116,7 +117,7 @@ test("pi session_recall reads a Claude Code conversation across harnesses", asyn
 });
 
 test("Esc aborts pi's in-process reader and leaves a stopped caller with no new session or transcript", async () => {
-	s = scenario("recall", "pi-abort", { packages: [], recorder: true });
+	s = piScenario("recall", "pi-abort", {});
 	const target = await launched(s, "pi", "reply SWB-cancel-target");
 	const caller = await launched(s, "pi", "reply caller");
 	const before = snapshot();

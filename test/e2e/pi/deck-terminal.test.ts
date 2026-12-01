@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { closeDeck, cursorTo, entry, reply, seed, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
+import { closeDeck, cursorTo, entry, reply, seed, waitState } from "../harness/deck.ts";
+import { budgets, release, type Scenario, until } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
 
 let s: Scenario;
 
@@ -64,14 +65,9 @@ function renderedMessageBg(): string {
 }
 
 test("a pi follows theme changes even in copy mode, and dims only on the Deck when another pane has the keyboard", async () => {
-	s = scenario("phase2", "theme-repaint");
+	s = piScenario("phase2", "theme-repaint");
 	s.swb("drive", "start", "--", "new");
-	const st = await waitState(
-		s,
-		"the new pi live with the keyboard",
-		(x) => x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
-	);
+	const st = await waitState(s, "the new pi live with the keyboard", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	const host = st.staged.host as string;
 	await reply(s, "one");
 	await until(() => userMessageBg(host) === "219;229;229", budgets.settle, "pi's light user message");
@@ -116,13 +112,14 @@ test("a pi follows theme changes even in copy mode, and dims only on the Deck wh
 	await waitState(s, "the roster shown and focused", (x) => !x.layout.rosterHidden && x.focus === "roster");
 	await until(() => renderedMessageBg() === "186;194;194", budgets.settle, "15% dimming survives hiding and showing the roster");
 });
+
 test("a pi woken with w and never viewed reports the terminal's background and palette, and re-themes while still unviewed, even between two dark themes", async () => {
-	s = scenario("phase2", "unviewed-theme");
+	s = piScenario("phase2", "unviewed-theme");
 	const [a, b] = (await seed(s, { turns: ["a"] }, { turns: ["b"] })) as [string, string];
 	s.swb("drive", "start");
 	await cursorTo(s, a);
 	s.keys("w");
-	await until(() => entry(s, a).live, budgets.piReady, "a live");
+	await until(() => entry(s, a).live, budgets.ready, "a live");
 	await cursorTo(s, b);
 	await waitState(s, "b on view, dormant", (x) => x.staged.id === b && x.staged.kind === "dormant");
 	const [{ tmux_session: host }] = s.query<{ tmux_session: string }>("SELECT tmux_session FROM runtimes WHERE session_id = ?", a) as [
@@ -149,7 +146,7 @@ test("a pi woken with w and never viewed reports the terminal's background and p
 	// still gets the Deck's last palette, which its pane was created with.
 	closeDeck(s);
 	s.swb("wake", b);
-	await until(() => entry(s, b).live, budgets.piReady, "b live");
+	await until(() => entry(s, b).live, budgets.ready, "b live");
 	const [{ tmux_session: other }] = s.query<{ tmux_session: string }>("SELECT tmux_session FROM runtimes WHERE session_id = ?", b) as [
 		{ tmux_session: string },
 	];
@@ -157,9 +154,9 @@ test("a pi woken with w and never viewed reports the terminal's background and p
 });
 
 test("a working session's frames reach the terminal synchronized through both tmux layers, the cursor shown only inside one", async () => {
-	s = scenario("phase2", "synchronized");
+	s = piScenario("phase2", "synchronized");
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the new pi live with the keyboard", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "the new pi live with the keyboard", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	// What the Deck writes to the terminal, while pi's spinner redraws through both tmux servers.
 	const stream = join(s.root, "terminal.bin");
 	s.tmux(s.servers.drive, "pipe-pane", "-O", "-t", "=drive:", `cat > ${stream}`);
@@ -185,9 +182,9 @@ test("a working session's frames reach the terminal synchronized through both tm
 });
 
 test("a drag in regular-mode pi reaches drive clipboard through both tmux layers", async () => {
-	s = scenario("phase2", "clipboard");
+	s = piScenario("phase2", "clipboard");
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the new pi live", (x) => x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "the new pi live", (x) => x.staged.kind === "live", budgets.ready);
 	await reply(s, "copy-me-please");
 	// The reply signals when pi asks for it, and pi draws a turn typed during startup only once startup ends.
 	const rows = await until(

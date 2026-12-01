@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { SCHEMA_VERSION } from "../../packages/shared/src/index.ts";
-import { settled } from "./harness/agents.ts";
-import { config, waitState } from "./harness/deck.ts";
-import { budgets, release, repo, type Scenario, scenario, until, which } from "./harness/index.ts";
-import { entry, prompt, runtimes, startManaged, waitFor } from "./harness/recorder.ts";
+import { SCHEMA_VERSION } from "../../../packages/shared/src/index.ts";
+import { settled } from "../harness/agents.ts";
+import { config, waitState } from "../harness/deck.ts";
+import { budgets, release, repo, type Scenario, until, which } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
+import { entry, prompt, runtimes, startManaged, waitFor } from "./recorder.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -46,7 +47,7 @@ async function firstTurn(): Promise<void> {
 }
 
 test("the dist:pi bundle, packed and installed with pi install as npm publishes it, records the first turn", async () => {
-	s = scenario("phase7", "installed-bundle", { packages: [], recorder: false });
+	s = piScenario("phase7", "installed-bundle", { packages: [], recorder: false });
 	// pi install shells out to npm, which the scenario's PATH leaves out; node's own bin dir carries both.
 	const nodeBin = dirname(which("node"));
 	const withNode = { ...s.env, PATH: `${nodeBin}:${s.env.PATH}` };
@@ -74,7 +75,7 @@ test("the dist:pi bundle, packed and installed with pi install as npm publishes 
 });
 
 test("Pi discovers twelve tools in the switchboard namespace and calls session_list by its original name", async () => {
-	s = scenario("phase1", "tool-namespace");
+	s = piScenario("phase1", "tool-namespace");
 	const file = join(s.home, ".pi/agent/settings.json");
 	const settings = JSON.parse(readFileSync(file, "utf8"));
 	writeFileSync(file, JSON.stringify({ ...settings, defaultTools: ["+codemode"] }));
@@ -111,7 +112,7 @@ text(await tools.session_list({}));`;
 });
 
 test("blocked during an attention span, working after it, idle only once the turn settles", async () => {
-	s = scenario("phase1", "attention");
+	s = piScenario("phase1", "attention");
 	const runtime = await startManaged(s);
 	await prompt(s, "attention gate");
 	await waitFor(s, "gate.entered");
@@ -126,7 +127,7 @@ test("blocked during an attention span, working after it, idle only once the tur
 });
 
 test("blocked while pi's own dialog waits on me mid-turn, idle once answered and settled", async () => {
-	s = scenario("phase1", "dialog");
+	s = piScenario("phase1", "dialog");
 	const runtime = await startManaged(s);
 	await prompt(s, "confirm deploy");
 	await waitFor(s, "deploy.entered");
@@ -140,7 +141,7 @@ test("blocked while pi's own dialog waits on me mid-turn, idle once answered and
 });
 
 test("a dialog inside a Glimpse span: still blocked after the dialog closes, until the span resolves", async () => {
-	s = scenario("phase1", "dialog-and-attention");
+	s = piScenario("phase1", "dialog-and-attention");
 	const runtime = await startManaged(s);
 	await prompt(s, "both gate");
 	await waitFor(s, "gate.entered");
@@ -157,7 +158,7 @@ test("a dialog inside a Glimpse span: still blocked after the dialog closes, unt
 });
 
 test("/reload keeps recording, /new moves the runtime row to a new id and leaves the old session dormant", async () => {
-	s = scenario("phase1", "reload-new");
+	s = piScenario("phase1", "reload-new");
 	const runtime = await startManaged(s);
 	await settled(s, runtime.session_id, "first turn", await prompt(s, "reply before"));
 	await prompt(s, "/reload");
@@ -175,7 +176,7 @@ test("/reload keeps recording, /new moves the runtime row to a new id and leaves
 });
 
 test("a migration under a running recorder turns its footer red at the next write, and it stays red through /reload", async () => {
-	s = scenario("phase1", "version-mismatch");
+	s = piScenario("phase1", "version-mismatch");
 	config(s, 'editor = "cat -v"\n[keys]\nprefix = "C-b"\n');
 	const runtime = await startManaged(s);
 	s.swb("drive", "resize", "175x40");
@@ -215,7 +216,7 @@ test("a migration under a running recorder turns its footer red at the next writ
 });
 
 test("swb refuses a db newer than itself, and a recorder started against a mismatched db goes red at once", async () => {
-	s = scenario("phase1", "mismatch-at-start");
+	s = piScenario("phase1", "mismatch-at-start");
 	s.swb("migrate");
 	const conn = s.db();
 	conn.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
@@ -260,7 +261,7 @@ test("swb refuses a db newer than itself, and a recorder started against a misma
 				) && text
 			);
 		},
-		budgets.piReady,
+		budgets.ready,
 		"the red footer",
 	);
 	s.save("screen.txt", screen);
@@ -268,13 +269,13 @@ test("swb refuses a db newer than itself, and a recorder started against a misma
 });
 
 test("kill-server leaves an idle session dormant and a mid-turn one cut off", async () => {
-	s = scenario("phase1", "kill-server");
+	s = piScenario("phase1", "kill-server");
 	const first = await startManaged(s);
 	await settled(s, first.session_id, "first idle", await prompt(s, "reply idle one"));
 	s.swb("drive", "stop");
 	s.swb("drive", "start", "--", "new");
-	const second = await until(() => runtimes(s).find((r) => r.tmux_session !== first.tmux_session), budgets.piReady, "second runtime");
-	await until(() => s.screen().includes("faux-1"), budgets.piReady, "second pi ready");
+	const second = await until(() => runtimes(s).find((r) => r.tmux_session !== first.tmux_session), budgets.ready, "second runtime");
+	await until(() => s.screen().includes("faux-1"), budgets.ready, "second pi ready");
 	await prompt(s, "hold forever");
 	await waitFor(s, "forever.entered");
 	s.tmux(s.servers.sessions, "kill-server");
@@ -286,12 +287,12 @@ test("kill-server leaves an idle session dormant and a mid-turn one cut off", as
 });
 
 test("bare pi, without the token, writes nothing", async () => {
-	s = scenario("phase1", "bare-pi");
+	s = piScenario("phase1", "bare-pi");
 	s.swb("migrate");
 	const server = `bare-${s.instance}`;
 	s.tmux(server, "-f", "/dev/null", "new-session", "-d", "-s", "pi", "-x", "120", "-y", "40", "-c", s.project, `${s.bin}/pi`);
 	const capture = () => s.tmux(server, "capture-pane", "-p", "-t", "pi");
-	await until(() => capture().includes("faux-1"), budgets.piReady, "bare pi");
+	await until(() => capture().includes("faux-1"), budgets.ready, "bare pi");
 	s.tmux(server, "send-keys", "-t", "pi", "-l", "reply bare");
 	s.tmux(server, "send-keys", "-t", "pi", "Enter");
 	await until(() => capture().split("bare").length > 2, budgets.settle, "the reply");

@@ -94,7 +94,7 @@ test("n picks a directory, ranked as typed; M-a d removes a repository with its 
 	const highlighted = (st: DeckState) => picker(st).rows[picker(st).choice]?.name;
 
 	s.swb("drive", "start", "--", "new", "--cwd", feature);
-	await waitState(s, "pi live in the worktree", (x) => x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "the agent live in the worktree", (x) => x.staged.kind === "live", budgets.ready);
 	await reply(s, "in the worktree");
 	s.keys("M-a", "n");
 	let st = await waitState(s, "the picker on the worktree, keyboard in it", (x) => x.picker?.rows.length === 6 && x.focus === "roster");
@@ -143,7 +143,7 @@ test("n picks a directory, ranked as typed; M-a d removes a repository with its 
 	st = await waitState(s, "add mode", (x) => x.picker?.mode === "add" && x.picker.input === "p");
 	expect(names(st)).toEqual(["~pin-notes/", "plain/"]);
 	s.keys("Down", "Enter");
-	st = await waitState(s, "pi up in plain", (x) => x.mode === "roster" && x.staged.kind === "live", budgets.piReady);
+	st = await waitState(s, "the agent up in plain", (x) => x.mode === "roster" && x.staged.kind === "live", budgets.ready);
 	expect(dirs(s).map((d) => d.path)).toContain(join(code, "plain"));
 	// Quit before a prompt: no Session, so only the add remembers plain, and a deleted directory is forgotten.
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(st.staged.host as string));

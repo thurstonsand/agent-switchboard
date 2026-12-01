@@ -1,5 +1,5 @@
 import { config } from "../../e2e/harness/deck.ts";
-import { type Scenario, which } from "../../e2e/harness/index.ts";
+import { AGENT, type Scenario, which } from "../../e2e/harness/index.ts";
 import { dormant, fleet, killHome, launched, say, stop } from "../fleet.ts";
 import { cursorTo, focusRoster, onScreen, rowOf, suite, when } from "../probe.ts";
 import { Terminal } from "../terminal.ts";
@@ -28,7 +28,7 @@ function alive(pid: number): boolean {
 }
 
 async function heavyRoster(s: Scenario, longTurns: number) {
-	const template = await dormant(s, "pi", "reply template");
+	const template = await dormant(s, AGENT, "reply template");
 	return { template, ...fleet(s, template, { sessions: 200, projects: 20, longTurns }) };
 }
 
@@ -72,7 +72,7 @@ export const deckOpen = suite({
 		},
 		{
 			name: "deck.continue",
-			feels: "`swb -c` on a dormant most-recent session: until its pi has the keyboard and the screen is still.",
+			feels: "`swb -c` on a dormant most-recent session: until its agent has the keyboard and the screen is still.",
 			primary: "settled",
 			runs: 5,
 			sample: async ({ s }, { t, template }) => {
@@ -87,7 +87,7 @@ export const deckOpen = suite({
 						const st = await t.state();
 						return st?.staged.id === template && st.staged.kind === "live" && st.focus === "stage";
 					},
-					{ what: "pi live with the keyboard", quietMs: 300 },
+					{ what: "the agent live with the keyboard", quietMs: 300 },
 				);
 				await t.quit();
 				return { t0, metrics: { settled: last - t0, live: doneAt - t0 } };
@@ -212,7 +212,7 @@ export const deckNav = suite({
 					{ what: "nvim on the Stage" },
 				);
 				await t.press("M-a", "e");
-				await t.waitState("agent view again", (x) => x.staged.view === "agent");
+				await t.waitState("the agent view again", (x) => x.staged.view === "agent");
 				return { t0, metrics: { settled: last - t0, drawn: doneAt - t0 } };
 			},
 		},
@@ -222,8 +222,8 @@ export const deckNav = suite({
 export const deckLive = suite({
 	name: "deck-live",
 	setup: async ({ s }) => {
-		const a = await launched(s, "pi", "reply a");
-		const b = await launched(s, "pi", "reply b");
+		const a = await launched(s, AGENT, "reply a");
+		const b = await launched(s, AGENT, "reply b");
 		const t = new Terminal(s);
 		await t.open();
 		return { a, b, t };
@@ -231,13 +231,13 @@ export const deckLive = suite({
 	probes: [
 		{
 			name: "deck.switch.live",
-			feels: "j or k between two live pi sessions: until the other pi is on the Stage and still.",
+			feels: "j or k between two live agent sessions: until the other agent is on the Stage and still.",
 			primary: "settled",
 			runs: 12,
 			sample: async (_env, { t, a, b }, i) => {
 				const [from, to] = i % 2 === 0 ? [a, b] : [b, a];
 				await cursorTo(t, from);
-				await t.waitState("the first pi on the Stage", (x) => x.staged.id === from && x.staged.kind === "live");
+				await t.waitState("the first agent on the Stage", (x) => x.staged.id === from && x.staged.kind === "live");
 				const step = (await rowOf(t, to)) - (await rowOf(t, from));
 				if (Math.abs(step) !== 1) throw new Error(`the two live sessions aren't adjacent: ${step} rows apart`);
 				await Bun.sleep(300);
@@ -248,21 +248,21 @@ export const deckLive = suite({
 						const st = await t.state();
 						return st?.staged.id === to && st.staged.kind === "live";
 					},
-					{ what: "the other pi on the Stage" },
+					{ what: "the other agent on the Stage" },
 				);
 				const st = await t.waitState("a Deck", () => true);
 				return { t0, metrics: { settled: last - t0, first: first - t0, switch: st.perf.keyToSwitch.lastMs } };
 			},
 		},
 		{
-			name: "session.turn.pi",
-			feels: "Enter on a prompt in a live pi: until the reply is on screen, and when the line recorded the turn.",
+			name: "session.turn.agent",
+			feels: "Enter on a prompt in a live agent: until the reply is on screen, and when the line recorded the turn.",
 			primary: "replied",
 			runs: 8,
 			sample: async ({ s }, { t, a }, i) => {
 				await cursorTo(t, a);
 				await t.press("Enter");
-				await t.waitState("pi with the keyboard", (x) => x.focus === "stage" && x.staged.id === a && x.staged.kind === "live");
+				await t.waitState("the agent with the keyboard", (x) => x.focus === "stage" && x.staged.id === a && x.staged.kind === "live");
 				const answer = `answer-${i}-${crypto.randomUUID().slice(0, 4)}`;
 				await t.type(`reply ${answer}`);
 				await Bun.sleep(300);

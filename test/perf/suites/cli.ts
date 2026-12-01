@@ -1,3 +1,4 @@
+import { AGENT } from "../../e2e/harness/index.ts";
 import { dormant, fleet } from "../fleet.ts";
 import { exits, suite } from "../probe.ts";
 
@@ -6,7 +7,7 @@ import { exits, suite } from "../probe.ts";
 export const cli = suite({
 	name: "cli",
 	setup: async ({ s }) => {
-		const template = await dormant(s, "pi", "reply template");
+		const template = await dormant(s, AGENT, "reply template");
 		fleet(s, template, { sessions: 200, projects: 20, longTurns: 0 });
 		return { from: template };
 	},

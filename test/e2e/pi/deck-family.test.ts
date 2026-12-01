@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DeckState } from "../../packages/cli/src/deck/protocol.ts";
-import { click, config, cursorTo, entry, launched, launchTry, reply, seed, sessionRows, state, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
+import type { DeckState } from "../../../packages/cli/src/deck/protocol.ts";
+import { click, config, cursorTo, entry, launched, launchTry, reply, seed, sessionRows, state, waitState } from "../harness/deck.ts";
+import { budgets, release, type Scenario, until } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
 
 let s: Scenario;
 
@@ -15,12 +16,29 @@ afterEach(async () => {
 	await s.cleanup();
 });
 
+/** Each session row as its family places it: indented by level, marked by who started it when not nested, and what a fold hides. */
+function lineage(st: DeckState): string[] {
+	return sessionRows(st).map(
+		(r) =>
+			`${"  ".repeat(r.level)}${r.origin === "operator" ? "⌁ " : r.origin === "session" ? "↳ " : ""}${r.title}${r.folded ? ` +${r.hidden}` : ""}`,
+	);
+}
+
+/** The roster's line that shows `text`, the Stage beside it cut off. */
+function rosterLine(text: string): string | undefined {
+	return s
+		.screen()
+		.split("\n")
+		.map((line) => line.slice(0, 42))
+		.find((line) => line.includes(text));
+}
+
 test("swb_update_session groups and retitles in one call, pi takes the title as its own name, a rename in pi wins, and swb_show_session opens the view asked for", async () => {
-	s = scenario("phase2", "update-show");
+	s = piScenario("phase2", "update-show");
 	config(s, 'editor = "cat -v"');
 	const [a] = (await seed(s, { turns: ["alpha"], title: "alpha" })) as [string];
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the caller live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "the caller live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await reply(s, "caller");
 	const caller = state(s).staged.id as string;
 	const row = (st: DeckState, id: string) => sessionRows(st).find((r) => r.id === id);
@@ -46,33 +64,16 @@ test("swb_update_session groups and retitles in one call, pi takes the title as 
 		s,
 		"alpha focused in its editor",
 		(x) => x.staged.id === a && x.staged.view === "editor" && x.focus === "editor",
-		budgets.piReady,
+		budgets.ready,
 	);
 	expect(shown).toMatchObject({ cursor: a, focus: "editor", staged: { savedView: "editor" } });
-	await until(() => own(a) === "Auth rewrite", budgets.piReady, "alpha's pi taking its title as it starts");
+	await until(() => own(a) === "Auth rewrite", budgets.ready, "alpha's pi taking its title as it starts");
 	expect(s.query("SELECT title FROM marks WHERE session_id = ?", a)).toEqual([{ title: null }]);
 	s.save("shown-editor.txt", s.screen());
 });
 
-/** Each session row as its family places it: indented by level, marked by who started it when not nested, and what a fold hides. */
-function lineage(st: DeckState): string[] {
-	return sessionRows(st).map(
-		(r) =>
-			`${"  ".repeat(r.level)}${r.origin === "operator" ? "⌁ " : r.origin === "session" ? "↳ " : ""}${r.title}${r.folded ? ` +${r.hidden}` : ""}`,
-	);
-}
-
-/** The roster's line that shows `text`, the Stage beside it cut off. */
-function rosterLine(text: string): string | undefined {
-	return s
-		.screen()
-		.split("\n")
-		.map((line) => line.slice(0, 42))
-		.find((line) => line.includes(text));
-}
-
 test("a session an agent started nests under it; its Peek's Parent action and p go to the parent; h folds a family; a child starts in its parent's Group, or the one its launch names, then keeps its own; an Operator can't start another", async () => {
-	s = scenario("phase8", "lineage");
+	s = piScenario("phase8", "lineage");
 	const other = join(s.root, "other");
 	const operatorDir = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard/operator");
 	mkdirSync(other);
@@ -179,7 +180,7 @@ test("a session an agent started nests under it; its Peek's Parent action and p 
 	const sent = Bun.spawn([`${s.bin}/swb`, "send", "--from", c1, "--to", g1], { env: s.env, stdin: new Blob(["reply again"]) });
 	expect(await sent.exited).toBe(0);
 	const resorted = ["op", "↳ port", "root", "  c1", "    g1", "  c2", "⌁ bump"];
-	await waitState(s, "g1's line first", (x) => Bun.deepEquals(lineage(x), resorted), budgets.piReady);
+	await waitState(s, "g1's line first", (x) => Bun.deepEquals(lineage(x), resorted), budgets.ready);
 	s.save("resorted.txt", s.screen());
 
 	// A Group is a session's own: root's children stay under the Project, marked, until one is dragged after it.
@@ -224,7 +225,7 @@ test("a session an agent started nests under it; its Peek's Parent action and p 
 		launchTry(s, "reply loose", { from: root, title: "loose", group: null }),
 		launchTry(s, "reply carried", { from: root, cwd: other, title: "carried", group: "lab" }),
 	];
-	st = await waitState(s, "every child provisional", (x) => sessionRows(x).filter((r) => r.provisional).length === 4, budgets.piReady);
+	st = await waitState(s, "every child provisional", (x) => sessionRows(x).filter((r) => r.provisional).length === 4, budgets.ready);
 	/** Each held row's place: its Project's header, its Group, and how it nests. */
 	const placed = (x: DeckState) => {
 		let project = "";

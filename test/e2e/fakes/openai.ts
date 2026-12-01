@@ -1,18 +1,21 @@
 // A fake OpenAI Responses API that scripts a real Codex TUI offline. The latest user text picks the script:
-//   reply <text>         answer "<text>"
-//   hold <name>          signal <name>.entered, wait for <name>.release through the shell, answer "released <name>"
+//   reply <text>         answer "<text>", signalling replied.<text>
+//   hold <name>          signal <name>.entered, wait for <name>.release through the shell, answer "released <name>";
+//                        a launched child's `reply child <name>` holds as `hold child.<name>`
 //   call <tool> <json>   call the tool whose name ends in <tool> with <json>, then answer "tool done"; after a multi-agent
 //                        v2 spawn_agent, wait for the subagent first, as a model does, so `codex exec` doesn't end it;
 //                        code mode's exec takes JavaScript in place of the JSON
 //   run <command>        run <command> through the shell, then answer "ran <command>"
+//   tools [name]         signal the names of the tools offered as tools or tools.<name>; answer "tools listed"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   hold-compact <name>  the next /compact signals <name>.entered and waits for <name>.release before it summarizes
-// A message from another session (it starts "Message from session") is answered "got <its last line>", a multi-agent
+// A message from another session (it starts "Message from session") is answered "got <its last line>", or "got <n>" when
+// that line is `reply <n>` or `wake-reply <n>`, signalling replied.<n>; a multi-agent
 // v2 subagent's task is its prompt, and session_recall's reader follows readerStep.
 // Every request is appended to $FAKE_LOG as one JSON line: the user texts it saw, the tools it was offered, and its
 // whole input, instructions included.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
-import { agentStep, readerQuestion, titleOf } from "./agent.ts";
+import { agentStep, readerQuestion, repliedSignal, repliedTo, titleOf } from "./agent.ts";
 
 const port = Number(process.env.FAKE_PORT ?? 0);
 const log = process.env.FAKE_LOG ?? "/dev/null";
@@ -118,7 +121,10 @@ const server = Bun.serve({
 		const prompt = (texts.at(-1) ?? "").trim();
 		const answering = last?.type === "message";
 		let output: object;
-		const [verb, ...rest] = prompt.split(" ");
+		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
+		const briefing = [prompt, prompt.split("\n").filter(Boolean).at(-1) ?? ""].find((text) => /^reply child \S+$/.test(text));
+		const [verb, ...rest] = (briefing ? briefing.replace(/^reply child /, "hold child.") : prompt).split(" ");
+		if (verb === "tools" && answering) writeFileSync(`${signals}/${rest[0] ? `tools.${rest[0]}` : "tools"}`, JSON.stringify(names));
 		const compactHold = prompt.startsWith("You are performing a CONTEXT CHECKPOINT COMPACTION")
 			? texts.map((text) => /^hold-compact (\S+)/.exec(text)?.[1]).find(Boolean)
 			: undefined;
@@ -131,6 +137,10 @@ const server = Bun.serve({
 				{ error: { type: "invalid_request_error", code: null, param: null, message: `invalid request: ${rest.join(" ")}` } },
 				{ status: 400 },
 			);
+		if (prompt === "archive flaky" && last?.type === "function_call_output" && !existsSync(`${signals}/flaky.failed`)) {
+			writeFileSync(`${signals}/flaky.failed`, String(Date.now()));
+			return Response.json({ error: { type: "server_error", code: null, param: null, message: "unavailable" } }, { status: 500 });
+		}
 		const readerProbe = /^reader-(hold|shell|exec)(?: (.+))?$/.exec(readerQuestion(prompt) ?? "");
 		const toolOutput = answering ? null : outputText(last);
 		const step = answering || last?.type === "function_call_output" ? agentStep(prompt, toolOutput) : null;
@@ -186,19 +196,26 @@ const server = Bun.serve({
 			output = { type: "function_call", call_id: `call_${n}`, ...found, arguments: JSON.stringify({ timeout_ms: 30_000 }) };
 		} else {
 			const titled = /^Generate a concise, single-line task title[\s\S]*?User prompt:\n([\s\S]+)/.exec(prompt)?.[1];
+			const inbound = prompt.startsWith("Message from session") ? (prompt.split("\n").filter(Boolean).at(-1) ?? "") : null;
+			const relayed = inbound === null ? null : repliedTo(inbound);
+			if (relayed) writeFileSync(`${signals}/${repliedSignal(relayed)}`, String(Date.now()));
+			if (!titled && inbound === null && answering && verb === "reply")
+				writeFileSync(`${signals}/${repliedSignal(rest.join(" "))}`, String(Date.now()));
 			const text = titled
 				? JSON.stringify({ title: titleOf(titled) })
-				: prompt.startsWith("Message from session")
-					? `got ${prompt.split("\n").filter(Boolean).at(-1)}`
+				: inbound !== null
+					? `got ${relayed ?? inbound}`
 					: verb === "hold"
 						? `released ${rest.join(" ")}`
 						: verb === "reply"
 							? rest.join(" ")
-							: verb === "call"
-								? "tool done"
-								: verb === "run"
-									? `ran ${rest.join(" ")}`
-									: `ack ${prompt.slice(0, 60)}`;
+							: verb === "tools"
+								? "tools listed"
+								: verb === "call"
+									? "tool done"
+									: verb === "run"
+										? `ran ${rest.join(" ")}`
+										: `ack ${prompt.slice(0, 60)}`;
 			output = { type: "message", role: "assistant", id: `msg_${n}`, content: [{ type: "output_text", text }] };
 		}
 		const usage = { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 };

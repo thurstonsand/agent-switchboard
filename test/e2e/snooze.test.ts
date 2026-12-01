@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { replied, settled } from "./harness/agents.ts";
+import { replied } from "./harness/agents.ts";
 import { closeDeck, config, cursorTo, entry, reply, sessionRows, state, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
-import { host, launched, scheduled, snoozeOf, swbIn, type } from "./harness/schedules.ts";
+import { AGENT, budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { launched, scheduled, snoozeOf } from "./harness/schedules.ts";
 
 // Schedules and snooze: real sessions, swb's clock in the sessions server, and the Deck's Snoozed section.
 
@@ -20,90 +20,15 @@ afterEach(async () => {
 	await s.cleanup();
 });
 
-test("a timed snooze holds through a conversation and shows while blocked or cut off; next_message ends at the next message or prompt", async () => {
-	s = scenario("schedules", "snooze-rules");
-	const [pi, other] = await Promise.all([launched(s, "pi", "reply one"), launched(s, "pi", "reply other")]);
-
-	s.swb("snooze", pi.id, "one_hour");
-	expect(snoozeOf(s, pi.id)).toMatchObject({ snoozed: true, snoozedUntil: expect.any(Number) });
-	expect((snoozeOf(s, pi.id).snoozedUntil as number) - Date.now()).toBeGreaterThan(3_500_000);
-
-	// A message and its whole turn leave a timed snooze alone, and the finished turn isn't Unseen while it holds.
-	let since = Date.now();
-	expect((await swbIn(s, "reply talked", "send", "--from", other.id, "--to", pi.id)).code).toBe(0);
-	await replied(s, pi.id, "talked", "the message answered", since);
-	expect(snoozeOf(s, pi.id)).toMatchObject({ snoozed: true, unseen: false });
-
-	// Blocked on me, it shows; released, it's back in Snoozed.
-	since = Date.now();
-	type(s, pi.id, "attention a1");
-	await until(() => entry(s, pi.id).activity === "blocked", budgets.settle, "blocked");
-	expect(snoozeOf(s, pi.id).snoozed).toBe(false);
-	release(s, "a1");
-	await settled(s, pi.id, "idle again", since);
-	expect(snoozeOf(s, pi.id).snoozed).toBe(true);
-
-	// Unsnoozed by hand, what it did meanwhile is Unseen.
-	expect(s.swb("snooze", pi.id, "off").trim()).toBe(`Unsnoozed "${entry(s, pi.id).title ?? pi.id}".`);
-	expect(snoozeOf(s, pi.id)).toMatchObject({ snoozed: false, unseen: true });
-
-	s.swb("snooze", pi.id, "next_message");
-	expect(snoozeOf(s, pi.id)).toMatchObject({ snoozed: true, snoozedUntil: null });
-	// A message scheduled for later is no message yet.
-	const later = await scheduled(s, "reply later", "--from", other.id, "--to", pi.id, "--at", "PT1H", "--schedule-label", "in an hour");
-	const due = s.query("select next_at from schedules where id = ?", later.output.id);
-	expect(snoozeOf(s, pi.id).snoozed).toBe(true);
-	since = Date.now();
-	expect((await swbIn(s, "reply two", "send", "--from", other.id, "--to", pi.id)).code).toBe(0);
-	expect(snoozeOf(s, pi.id).snoozed).toBe(false);
-	await replied(s, pi.id, "two", "the second message answered", since);
-	expect(s.query("select next_at from schedules where id = ?", later.output.id)).toEqual(due);
-
-	// A prompt typed into it ends next_message's snooze too.
-	s.swb("snooze", pi.id, "next_message");
-	expect(snoozeOf(s, pi.id).snoozed).toBe(true);
-	since = Date.now();
-	type(s, pi.id, "reply typed");
-	await replied(s, pi.id, "typed", "the typed prompt answered", since);
-	expect(snoozeOf(s, pi.id).snoozed).toBe(false);
-
-	// Killed mid-turn, a snoozed session is Interrupted, and that shows.
-	s.swb("snooze", other.id, "one_hour");
-	type(s, other.id, "hold i1");
-	await until(() => s.signal("i1.entered") !== "", budgets.settle, "the held turn");
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, other.id)));
-	await until(() => !entry(s, other.id).live, budgets.settle, "dormant");
-	expect(snoozeOf(s, other.id).cutOff).not.toBeNull();
-	expect(snoozeOf(s, other.id).snoozed).toBe(false);
-
-	// Archiving cancels what was coming and the snooze with it; unarchiving brings neither back.
-	// Monday is 9 AM on the next one, never today's.
-	s.swb("snooze", pi.id, "monday");
-	const monday = new Date(snoozeOf(s, pi.id).snoozedUntil as number);
-	expect([monday.getDay(), monday.getHours(), monday.getMinutes()]).toEqual([1, 9, 0]);
-	const today = new Date();
-	const days = Math.round((new Date(monday).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86_400_000);
-	expect(days).toBe(today.getDay() === 1 ? 7 : (8 - today.getDay()) % 7);
-	s.swb("archive", "--yes", pi.id);
-	s.swb("unarchive", pi.id);
-	expect(
-		s.query<{ cancelled: number }>("select cancelled_at is not null as cancelled from schedules where id = ?", later.output.id),
-	).toEqual([{ cancelled: 1 }]);
-	expect(snoozeOf(s, pi.id)).toMatchObject({ open: true, snoozed: false });
-
-	const refused = s.swbTry("snooze", pi.id, "2020-01-01T09:00:00-05:00");
-	expect(refused.err.trim()).toBe("swb: snooze until: 2020-01-01T09:00:00-05:00 has passed");
-});
-
 test("a timed snooze that runs out with no turn comes back Unseen, and stays out of Inactive until inactive_after past my visit", async () => {
 	s = scenario("schedules", "snooze-ends");
 	config(s, 'inactive_after = "3s"\n');
 	s.swb("drive", "start", "--", "new");
 	const st = await waitState(
 		s,
-		"the new pi live with the keyboard",
+		"the new agent live with the keyboard",
 		(x) => x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	await reply(s, "one");
 	const id = st.staged.id as string;
@@ -137,9 +62,9 @@ test("the Deck's Snoozed section: s snoozes from the roster, the row says when i
 	s.swb("drive", "start", "--", "new");
 	const st = await waitState(
 		s,
-		"the new pi live with the keyboard",
+		"the new agent live with the keyboard",
 		(x) => x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	await reply(s, "one");
 	const id = st.staged.id as string;
@@ -205,7 +130,7 @@ test("the Deck's Snoozed section: s snoozes from the roster, the row says when i
 	expect(ran.peek?.lines.find((l) => l.includes("✓ SWB soon"))).toMatch(/✓ SWB soon · ran just now/);
 
 	// Snoozed by its agent under the cursor, it isn't where the Deck starts over, though another session is.
-	const other = await launched(s, "pi", "reply other");
+	const other = await launched(s, AGENT, "reply other");
 	s.swb("snooze", id, "one_hour");
 	await waitState(
 		s,
