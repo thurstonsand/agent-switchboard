@@ -370,6 +370,15 @@ export class StagePanes {
 							";",
 							...join,
 							";",
+							// The status line, which a hidden roster leaves on, goes first: on screen with it, the window would lose a
+							// row and get it back once the status line followed, a round trip that cuts the bottom row of a harness too
+							// busy to read its size in between.
+							"set",
+							"-t",
+							deck,
+							"status",
+							"off",
+							";",
 							"select-window",
 							"-t",
 							rosterPane,
@@ -468,13 +477,25 @@ export class StagePanes {
 		if (!held) throw new Error(`the Stage has no ${slot.name} slot`);
 		if (!wanted) return false;
 		if (wanted.pane !== held.pane) {
-			const commands = [`swap-pane -d -Z -s ${wanted.pane} -t ${held.pane}`, `set -p -t ${wanted.pane} @swb_slot ${slot.name}`];
-			if (wanted.session === DECK) commands.push(`set -p -t ${held.pane} @swb_slot ${wanted.slot}`);
-			else if (held.home) {
+			const claim = `set -p -t ${wanted.pane} @swb_slot ${slot.name}`;
+			let commands: string[];
+			if (wanted.session === DECK || !held.home) {
+				commands = [`swap-pane -d -Z -s ${wanted.pane} -t ${held.pane}`, claim];
+				if (wanted.session === DECK) commands.push(`set -p -t ${held.pane} @swb_slot ${wanted.slot}`);
+			} else {
 				const home = quote(`=${held.home}:`);
-				// First, so a home that closed meanwhile fails the list before anything moves.
-				commands.unshift(`resize-window -t ${home} -x ${held.width} -y ${held.height}`);
-				commands.push(`swap-pane -d -s ${held.pane} -t ${home}`);
+				const standIn = panes.find((p) => p.session === held.home)?.pane;
+				if (!standIn) throw new Error(`${held.home} has no pane to stand in for ${held.pane}`);
+				commands = [
+					// First, so a home that closed meanwhile fails the list before anything moves.
+					`resize-window -t ${home} -x ${held.width} -y ${held.height}`,
+					// What leaves goes straight home, at the size it has, and the stand-in holds the slot for the target. Passing
+					// through the target's home instead resizes it to that window and back: tmux cuts the rows below its cursor and
+					// gives them back blank, and a harness too busy to read the size in between never redraws them.
+					`swap-pane -d -Z -s ${standIn} -t ${held.pane}`,
+					`swap-pane -d -Z -s ${wanted.pane} -t ${standIn}`,
+					claim,
+				];
 			}
 			try {
 				await this.host.ctl.run(commands.join(" ; "));

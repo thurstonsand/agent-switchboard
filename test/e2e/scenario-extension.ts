@@ -42,6 +42,7 @@ import { agentStep, readerQuestion } from "./fakes/agent.ts";
 // pi-sessions' handoff extraction is answered with a fixed briefing.
 // `archive flaky` fails its post-tool reply once with a retryable provider error.
 // `/e2e-kick <prompt>` starts a turn with a custom message, the way a pi-sessions handoff child kicks off.
+// `/e2e-busy <ms>` blocks pi's event loop that long, as a heavy render does: signals that land meanwhile wait.
 // Raw terminal input is appended to input.log as JSON lines; `/e2e-bg` asks the terminal for its background (OSC 11) and palette color 9 (OSC 4).
 // Signals live in $HOME/e2e-signals because HOME survives the sessions server's scrubbed environment.
 
@@ -337,6 +338,14 @@ export default function (pi: ExtensionAPI) {
 		description: "Start a turn with a custom message",
 		handler: async (args) => {
 			pi.sendMessage({ customType: "e2e-kick", content: args, display: true }, { triggerTurn: true });
+		},
+	});
+
+	pi.registerCommand("e2e-busy", {
+		description: "Block pi's event loop for the given milliseconds",
+		handler: async (args) => {
+			const until = Date.now() + Number(args);
+			while (Date.now() < until) {}
 		},
 	});
 

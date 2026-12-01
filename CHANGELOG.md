@@ -23,6 +23,7 @@ Schema v17: update swb and the pi line together.
 ### Fixed
 
 - A session reloading itself, or reloaded from another session or `swb reload`, keeps the keyboard on the Stage while it restarts, instead of handing it to the roster.
+- A session switched off the Stage, or left there as the hidden roster comes back, no longer loses its bottom rows, such as pi's input box border or footer, until it next redraws. swb resized its pane to another size and back, and a harness busy at that moment never redrew what the round trip cut.
 
 ## [0.18.1] - 2026-11-23
 
