@@ -26,7 +26,7 @@ export type Preset = {
 };
 
 export type Config = {
-	/** The cursor resting 500 ms on a dormant session starts its pi in the background. */
+	/** The cursor resting 500 ms on a dormant session starts its agent in the background. */
 	wakeOnHighlight: boolean;
 	editor: string;
 	inactiveAfterMs: number;

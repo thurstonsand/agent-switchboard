@@ -71,7 +71,7 @@ let profile: TerminalProfile | null = null;
 /** The server this Deck last mirrored its terminal's background into, by pid: a new one is mirrored again. */
 let mirroredServer = "";
 const transcripts = new Map<string, { mtimeMs: number; transcript: Transcript }>();
-/** Hosts this Deck launched whose pi hasn't registered yet. */
+/** Hosts this Deck launched whose agent hasn't registered yet. */
 const launched = new Set<string>();
 /** Syncs the roster asked for, each answered by the first tick after it that sends what it read. */
 const syncs: number[] = [];
@@ -388,7 +388,7 @@ function quietKill(signal: "TERM" | "KILL", pid: number): string {
 }
 
 /**
- * An idle live pi the Deck's Stage doesn't show stops after reap_after, whether or not a terminal is on the Deck. A
+ * An idle live agent the Deck's Stage doesn't show stops after reap_after, whether or not a terminal is on the Deck. A
  * freshly started one counts from its start, so a background wake isn't reaped on the spot. The Stage check runs inside
  * tmux, so a pane the Stage took since this poll keeps it.
  *

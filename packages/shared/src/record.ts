@@ -28,7 +28,7 @@ const FLUSH_MS = 10_000;
 export class Recorder {
 	readonly #queue: (() => void)[] = [];
 	#retry: ReturnType<typeof setTimeout> | undefined;
-	// A write can set off another: a message handed to pi can start its turn on the spot.
+	// A write can set off another: a message handed to the agent can start its turn on the spot.
 	#draining = false;
 
 	constructor(

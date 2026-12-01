@@ -11,17 +11,17 @@ export const LS_HELP = `swb ls [--json]
 Lists every Session, open and archived, with its derived state.
 
 --json prints an array of objects with these fields:
-  id           pi session id
+  id           its harness's session id
   harness      ${wordList(HARNESS_VALUES, "or")}
   parentId     id of the session that started it, or null
-  title        pi session name, or null
+  title        its harness's name for it, or null
   project      project root: the parent of the git common dir, else the cwd
   cwd          current working directory
   branch       git branch (or short HEAD), or null outside git
   group        its Group, or null
   operator     its cwd is the Operator folder
   open         not archived
-  live         its pi process is running in this boot
+  live         its agent process is running in this boot
   activity     "working", "blocked", or "idle" (always "idle" when not live)
   unseen       open, not snoozed, and its agent finished a turn, or its snooze ran out, after my last Visit, or markedUnseen
   markedUnseen open, not snoozed, and I marked it Unseen after my last Visit

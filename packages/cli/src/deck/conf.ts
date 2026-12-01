@@ -8,7 +8,7 @@ export const PLACEHOLDER = "placeholder";
 
 const deckCmd = (what: string) => notify(`__deck ${what}`);
 const roster = (what: string) => deckCmd(`roster ${what}`);
-/** From the roster: the pane the keyboard last left, or the session's pi when that pane is gone. */
+/** From the roster: the pane the keyboard last left, or the session's agent when that pane is gone. */
 const backToStage = `if -F '#{P:#{?pane_last,1,}}' { last-pane } { ${deckCmd("stage")} }`;
 
 /**

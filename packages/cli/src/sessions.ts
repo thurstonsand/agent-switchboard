@@ -153,7 +153,7 @@ function stopIdlePis(): void {
 }
 
 /**
- * Closing a pane hangs pi up on a dead terminal, and it exits before its shutdown hooks run; SIGTERM lets the
+ * Closing a pane hangs the agent up on a dead terminal, and it exits before its shutdown hooks run; SIGTERM lets the
  * recorder save the draft and clear its runtime. One that ignores it has its pane closed after STOP_GRACE_MS.
  */
 export function stopPis(stopping: RuntimeRow[]): void {
@@ -486,7 +486,7 @@ export function launch(db: Db, spec: LaunchSpec): string {
 		`=${name}:`,
 		"@swb_starting",
 		"1",
-		// Kept until pi registers, so a pi that dies on startup leaves its last words for the Deck to show.
+		// Kept until the agent registers, so one that dies on startup leaves its last words for the Deck to show.
 		";",
 		"set",
 		"-p",
@@ -720,8 +720,8 @@ end
 }
 
 /**
- * The tmux session hosting a session, starting pi on it if nothing does. Two Decks waking one session at once
- * serialize on the db's write lock, so only one pi ever starts: the second finds the first's live runtime, or its
+ * The tmux session hosting a session, starting its agent on it if nothing does. Two Decks waking one session at once
+ * serialize on the db's write lock, so only one agent ever starts: the second finds the first's live runtime, or its
  * launch still in flight (tagged with the id, no runtime row yet). Unlike a tmux wait-for lock, the kernel releases
  * it when a waker dies mid-launch.
  */
@@ -784,7 +784,7 @@ export function wake(db: Db, id: string, then: Wake): string {
 	return db.tx(() => {
 		const listed = listHosts("#{pane_dead}");
 		const resuming = new Set(db.all("SELECT tmux_session FROM launches WHERE resume_id = ?", id).map((row) => row.tmux_session as string));
-		// A pi that died before it registered leaves a dead pane behind its launch.
+		// An agent that died before it registered leaves a dead pane behind its launch.
 		for (const [name, dead] of listed) {
 			if (resuming.has(name as string) && dead === "1") killHome(name as string);
 		}
@@ -978,7 +978,7 @@ export function restart(db: Db, id: string, then: ReloadMode): string {
 	return wake(db, id, then);
 }
 
-/** The tmux session a live pi hosts this session in, if any. */
+/** The tmux session a live agent hosts this session in, if any. */
 function liveHost(db: Db, id: string, hosts: Set<string>): string | null {
 	return liveRuntime(db, id, hosts)?.tmux_session ?? null;
 }
@@ -1135,7 +1135,7 @@ export function archive(db: Db, ids: string[]): { refused: SwbError | null; stop
 	return { refused: new SwbError(why), stopped };
 }
 
-/** Stops a live idle pi, keeping its session open to wake later; refuses mid-turn, as archive does. */
+/** Stops a live idle agent, keeping its session open to wake later; refuses mid-turn, as archive does. */
 export function stop(db: Db, id: string): void {
 	const hosts = new Set(listHosts().map(([host]) => host as string));
 	const session = db.get("SELECT phase FROM sessions WHERE session_id = ?", id);

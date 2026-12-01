@@ -3,7 +3,7 @@ import { SwbError, UsageError } from "../errors.ts";
 import { wake as start } from "../sessions.ts";
 import { openStore } from "../store.ts";
 
-/** pi-sessions' swb host: starts a dormant session's pi in the background, unless one already hosts it. */
+/** pi-sessions' swb host: starts a dormant session's agent in the background, unless one already hosts it. */
 export function wake(args: string[]): void {
 	const id = args[0];
 	if (!id) throw new UsageError("wake: a session id is required");

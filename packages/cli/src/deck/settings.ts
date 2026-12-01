@@ -279,7 +279,7 @@ function tidy(text: string): string {
 	return text.replace(/^\s*\n/, "").trimEnd();
 }
 
-/** A paste's printable text, as pi's own paste keeps it, cut to `room` without splitting a character. */
+/** A paste's printable text, as pi-tui's Editor keeps it, cut to `room` without splitting a character. */
 function pasteable(text: string, room: number): string {
 	let out = "";
 	for (const c of text.replace(/\r\n?/g, "\n")) {
@@ -706,7 +706,7 @@ export class SettingsPane {
 		return this.proseShown() !== null && this.area === "list" && !this.searching;
 	}
 
-	/** pi's own prompt editor on the setting, from a draft a failed save left, else the saved text. */
+	/** pi-tui's Editor on the setting, from a draft a failed save left, else the saved text. */
 	proseFor(s: Setting): Prose {
 		if (this.prose?.s === s) return this.prose;
 		if (s.control.kind !== "prose") throw new Error(`${s.key.join(".")} isn't prose`);
@@ -748,7 +748,7 @@ export class SettingsPane {
 		const typed = paste
 			? undefined
 			: (decodePrintableKey(data) ?? (!data.startsWith("\x1b") && data.charCodeAt(0) >= 32 && data !== "\x7f" ? data : undefined));
-		// Writing wants new lines more than it wants to submit, and a paste in full, not pi's [paste #1] marker.
+		// Writing wants new lines more than it wants to submit, and a paste in full, not pi-tui's [paste #1] marker.
 		if (matchesKey(data, "enter") || matchesKey(data, "shift+enter")) {
 			if (room > 0) editor.handleInput("\n");
 		} else if (paste) editor.insertTextAtCursor(pasteable(data.slice(6, -6), room));
@@ -1003,7 +1003,7 @@ export class SettingsPane {
 		if (prose)
 			return [
 				bind(["tab", "shift+tab"], "⇥", this.narrow ? null : "sections", { kind: "area", to: "rail" }),
-				// pi's editor binds it; the legend's button types it.
+				// pi-tui's Editor binds it; the legend's button types it.
 				bind([], "C--", "undo", { kind: "type", data: "\x1f" }),
 				bind(["escape"], "esc", "sessions", CLOSE),
 				// Once writing starts, [ and ] are part of it.
