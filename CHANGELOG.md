@@ -23,11 +23,13 @@ Schema v17: update swb and the pi line together.
 - A reload completes only once the restarted session is back up. A restart that dies before then leaves the reload waiting, and the clock starts it again under the same three tries. A reload soon after another no longer waits out the clock's backoff.
 - `swb_show_file` works while the Deck shows another session, or no Deck is open. The file opens in the session's Editor, and the session's view changes to show it, beside the agent where the Deck is wide enough, so it's waiting there when you come back. Before, the agent was refused and told to say where the file is instead.
 
+- pi's `PI_IMAGE_PROTOCOL`, `PI_HYPERLINKS`, and `PI_CLIPBOARD_OSC52` are set only in pi's panes, not in Claude Code's and Codex's.
 - Settings writes config.toml with its own editor instead of toml-patch. A comment just above a `[[presets]]` entry moves and goes with that entry, other entries keep their lines as written, and a comment after the last entry stays. A key written in a form Settings doesn't write (a dotted key, an inline table, inline presets, or a list with comments between its entries) is left alone with a message to edit it by hand, instead of crashing the Deck or losing those comments.
 
 ### Fixed
 
 - The Deck recognizes printable keys reported by xterm's `modifyOtherKeys`, including shifted shortcuts such as `?`. Ctrl-modified keys still don't run plain-letter shortcuts.
+- A titled `session_launch` or `swb launch` on Codex keeps its title. Codex titled the thread itself from its first message and could overwrite the name swb set; swb now names the thread before its first turn starts, so Codex never generates one.
 - A session reloading itself, or reloaded from another session or `swb reload`, keeps the keyboard on the Stage while it restarts, instead of handing it to the roster.
 - A session switched off the Stage, or left there as the hidden roster comes back, no longer loses its bottom rows, such as pi's input box border or footer, until it next redraws. swb resized its pane to another size and back, and a harness busy at that moment never redrew what the round trip cut.
 - ctrl-h on the roster no longer pulls the keyboard back to it after the next key moved it away, as a quick ctrl-h then ctrl-l did.

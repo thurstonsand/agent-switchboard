@@ -106,6 +106,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			model: { type: "string" },
 			effort: { type: "string" },
 			prompt: { type: "string" },
+			title: { type: "string" },
 			continue: { type: "boolean" },
 			trust: { type: "boolean" },
 			operator: { type: "boolean" },
@@ -203,7 +204,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			...operator,
 			...(values.model ? ["--model", values.model] : []),
 			...(values.effort ? ["-c", `model_reasoning_effort="${values.effort}"`] : []),
-			...(values.prompt ? [values.prompt] : []),
+			...(values.prompt && !values.title ? [values.prompt] : []),
 		],
 		{ stdin: "inherit", stdout: "inherit", stderr: "inherit" },
 	);
@@ -218,7 +219,8 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	process.on("SIGHUP", stopTui);
 	process.on("SIGTERM", stopTui);
 
-	const line = new CodexLine(db, client, host, values.continue ? (values.resume ?? null) : null, stopTui);
+	const naming = values.title ? { title: values.title, prompt: values.prompt ?? null } : null;
+	const line = new CodexLine(db, client, host, values.continue ? (values.resume ?? null) : null, naming, stopTui);
 	client.onNotification((note) => line.notify(note));
 	const timer = setInterval(() => void line.poll(), POLL_MS);
 	const doorbell = listen(db, (id) => {
@@ -234,6 +236,8 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 		stopTui();
 		await tui.exited;
 	} else line.end();
+	// Said once the TUI has left the screen, so it stays in the pane for the launcher to report.
+	if (line.failed) console.error(`swb: the thread didn't start as "${naming?.title}": ${line.failed.message}`);
 	line.recorder.flush();
 	client.close();
 	server.stdin.end();
@@ -253,7 +257,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 		codexVersion() !== `codex-cli ${client.serverVersion}`
 	)
 		return codexHost(args, true);
-	process.exit(code ?? 1);
+	process.exit(line.failed ? 1 : (code ?? 1));
 }
 
 function codexVersion(): string {
@@ -282,6 +286,8 @@ class CodexLine {
 	polling = false;
 	/** When reading the shown thread first failed, while it still does. */
 	unreadSince: number | null = null;
+	/** Why a titled launch's thread couldn't be named or given its first prompt. */
+	failed: Error | null = null;
 
 	constructor(
 		readonly db: Db,
@@ -289,6 +295,12 @@ class CodexLine {
 		readonly host: string,
 		/** A resumed thread whose cut-off turn picks back up once the TUI shows it. */
 		public continuing: string | null,
+		/**
+		 * A titled launch's name, and its first prompt, which this host hands over once the name is the thread's. The TUI
+		 * titles a thread from its first prompt unless it already knows the thread's name, and writes that title over any
+		 * name set while it generated it.
+		 */
+		public naming: { title: string; prompt: string | null } | null,
 		readonly stop: () => void,
 	) {}
 
@@ -302,6 +314,10 @@ class CodexLine {
 				this.statuses.delete(thread.id);
 				if (thread.threadSource === READER_SOURCE) this.readers.set(thread.id, status?.type === "active");
 				this.reap();
+			} else if (this.naming && !thread.parentThreadId) {
+				const { title, prompt } = this.naming;
+				this.naming = null;
+				void this.name(thread.id, title, prompt);
 			}
 		}
 		const threadId = params.threadId as string | undefined;
@@ -350,6 +366,16 @@ class CodexLine {
 			// Codex's own /archive: archived in swb too, and the TUI stops before it moves to another conversation.
 			this.stopping = true;
 			this.guard(() => recordTx(this.db, () => markArchived(this.db, bound)));
+			this.stop();
+		}
+	}
+
+	async name(threadId: string, title: string, prompt: string | null): Promise<void> {
+		try {
+			await this.client.request("thread/name/set", { threadId, name: title });
+			if (prompt !== null) await this.client.request("turn/start", { threadId, input: [{ type: "text", text: prompt }] });
+		} catch (error) {
+			this.failed = error as Error;
 			this.stop();
 		}
 	}
