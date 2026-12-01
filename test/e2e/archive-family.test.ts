@@ -57,7 +57,7 @@ test("a on a session that started others still open asks first: esc keeps them, 
 
 	await cursorTo(s, root);
 	s.keys("Enter");
-	await waitState(s, "root's pi focused", (x) => x.focus === "stage" && x.staged.id === root && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "root's agent focused", (x) => x.focus === "stage" && x.staged.id === root && x.staged.kind === "live", budgets.ready);
 	s.keys("M-a", "a");
 	await waitState(s, "the prompt, with the keyboard", (x) => x.mode === "archive" && x.focus === "roster");
 	click(s, "A Archive family (4)");
@@ -231,7 +231,7 @@ test("swb_update_session archives a whole family; one member mid-turn refuses th
 	const one = await launched(s, "reply one", { from: root, title: "One" });
 	const grand = await launched(s, "reply grand", { from: one, title: "Grand" });
 	const held = launchTry(s, "reply child fam", { from: root, title: "Held" });
-	await until(() => s.signal("child.fam.entered") !== "", budgets.piReady, "Held's turn running");
+	await until(() => s.signal("child.fam.entered") !== "", budgets.ready, "Held's turn running");
 	const heldId = (JSON.parse((await held).out) as { output: { id: string } }).output.id;
 	const family = [root, one, grand, heldId];
 	const { id: caller } = await liveSession(s, "caller");

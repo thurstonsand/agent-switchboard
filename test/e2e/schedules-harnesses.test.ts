@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 test("Claude Code and Codex schedule and snooze through swb's tools, and Claude Code's own scheduler is off", async () => {
-	s = scenario("schedules", "harnesses", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("schedules", "harnesses", { harnesses: ["claude", "codex"] });
 	const [claude, codex] = await Promise.all([launched(s, "claude", "reply claude up"), launched(s, "codex", "reply codex up")]);
 	const tools = s.requests("claude").flatMap((r) => r.tools as string[]);
 	expect(tools).toContain("mcp__plugin_swb_swb__session_schedule");

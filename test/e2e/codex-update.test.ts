@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launched, settled, type } from "./harness/agents.ts";
 import { waitState } from "./harness/deck.ts";
-import { type Scenario, scenario, until } from "./harness/index.ts";
+import { harnessBinary, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -18,7 +18,7 @@ afterEach(async () => {
 /** The real Codex updater and TUI, with only the package manager and its installed version faked. */
 function offerUpdate(result: "success" | "failed" | "unchanged" | "repeat"): void {
 	const codex = join(s.bin, "codex");
-	const native = readlinkSync(codex);
+	const native = harnessBinary("codex");
 	const marker = join(s.root, "installed-version");
 	const cache = join(s.home, ".codex/version.json");
 	writeFileSync(cache, JSON.stringify({ latest_version: "999.0.0", last_checked_at: new Date().toISOString() }));
@@ -58,7 +58,7 @@ async function acceptUpdate(): Promise<void> {
 
 for (const resume of [false, true])
 	test(`a Codex startup update continues ${resume ? "the resumed conversation" : "the new session"}, and quitting still exits`, async () => {
-		s = scenario("codex-update", resume ? "resume" : "new", { packages: [], recorder: true, harnesses: ["codex"] });
+		s = scenario("codex-update", resume ? "resume" : "new", { harnesses: ["codex"] });
 		const previous = resume ? await launched(s, "codex", "reply before the update") : null;
 		if (previous) s.swb("quit");
 		offerUpdate("success");
@@ -85,7 +85,7 @@ for (const resume of [false, true])
 	});
 
 test("quitting an established Codex conversation stays quit even if another process updated Codex", async () => {
-	s = scenario("codex-update", "external-update", { packages: [], recorder: true, harnesses: ["codex"] });
+	s = scenario("codex-update", "external-update", { harnesses: ["codex"] });
 	const session = await launched(s, "codex", "reply already running");
 	offerUpdate("success");
 	writeFileSync(join(s.root, "installed-version"), "codex-cli externally-updated\n");
@@ -99,7 +99,7 @@ test("quitting an established Codex conversation stays quit even if another proc
 
 for (const result of ["failed", "unchanged", "repeat"] as const)
 	test(`a ${result} Codex update does not restart indefinitely`, async () => {
-		s = scenario("codex-update", result, { packages: [], recorder: true, harnesses: ["codex"] });
+		s = scenario("codex-update", result, { harnesses: ["codex"] });
 		offerUpdate(result);
 		s.swb("drive", "start", "--", "new", "--harness", "codex");
 		await acceptUpdate();

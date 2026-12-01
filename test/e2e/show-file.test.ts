@@ -42,7 +42,7 @@ function call(s: Scenario, args: Record<string, unknown>): void {
 	s.keys("-l", `call swb_show_file ${JSON.stringify(args)}`, "Enter");
 }
 
-const banner = (s: Scenario, where: string) => s.screen().split(`pi opened ${where}`).length - 1;
+const banner = (s: Scenario, where: string) => s.screen().split(` opened ${where}`).length - 1;
 
 test("swb_show_file opens the file at its line in nvim, splits the Stage onto it with the keyboard there, and leaves a diff tab alone", async () => {
 	s = scenario("show-file", "nvim");
@@ -61,7 +61,7 @@ test("swb_show_file opens the file at its line in nvim, splits the Stage onto it
 	await until(() => banner(s, "a.ts:120") === 1, budgets.settle, "the banner, once");
 	await until(() => s.ls().find((e) => e.id === id)?.activity === "idle", budgets.settle, "the call's turn over");
 	s.save("opened.txt", s.screen());
-	saveAgent(s, id, "pi.ansi");
+	saveAgent(s, id, "the agent.ansi");
 
 	// I open a diff in a tab of its own and leave nvim mid-insert there.
 	s.keys("-l", ":tabedit b.ts", "Enter");
@@ -69,7 +69,7 @@ test("swb_show_file opens the file at its line in nvim, splits the Stage onto it
 	await until(() => nvimShows(s).startsWith("a.ts:") && nvimShows(s).includes("tab 2/2"), budgets.settle, "the diff tab");
 	s.keys("i");
 	await until(() => nvimShows(s).endsWith(" i"), budgets.settle, "nvim in insert mode");
-	await prefixKeys(s, "M-a", "l", "the keyboard back on pi", (x) => x.focus === "stage");
+	await prefixKeys(s, "M-a", "l", "the keyboard back on the agent", (x) => x.focus === "stage");
 
 	// a.ts is in the diff too, but its own tab gets it; the view stays split and the keyboard goes back to the Editor.
 	call(s, { path: "a.ts", line: 30 });
@@ -78,17 +78,17 @@ test("swb_show_file opens the file at its line in nvim, splits the Stage onto it
 	await until(() => banner(s, "a.ts:30") === 1, budgets.settle, "the new banner");
 
 	// b.ts is open only in the diff, so it gets a tab of its own beside the one it came from, and the diff stays as it was.
-	await prefixKeys(s, "M-a", "l", "the keyboard back on pi", (x) => x.focus === "stage");
+	await prefixKeys(s, "M-a", "l", "the keyboard back on the agent", (x) => x.focus === "stage");
 	call(s, { path: `${s.project}/b.ts`, line: 7 });
 	await until(() => nvimShows(s) === "b.ts:7 tab 2/3 n", budgets.settle, `b.ts:7 in a new tab, not ${nvimShows(s)}`);
 	s.save("new-tab.txt", s.screen());
 
 	// A file that isn't there is the agent's to hear about; the view stays where it is.
-	await prefixKeys(s, "M-a", "l", "the keyboard back on pi", (x) => x.focus === "stage");
+	await prefixKeys(s, "M-a", "l", "the keyboard back on the agent", (x) => x.focus === "stage");
 	call(s, { path: "missing.ts" });
-	await until(() => s.screen().includes(`no file ${s.project}/missing.ts`), budgets.settle, "the refusal in pi");
+	await until(() => s.screen().includes(`no file ${s.project}/missing.ts`), budgets.settle, "the refusal in the agent");
 	await until(() => s.ls().find((e) => e.id === id)?.activity === "idle", budgets.settle, "the refused turn over");
-	saveAgent(s, id, "pi-refused.ansi");
+	saveAgent(s, id, "agent-refused.ansi");
 	expect(state(s).staged.view).toBe("split");
 	expect(nvimShows(s)).toBe("b.ts:7 tab 2/3 n");
 });
@@ -126,7 +126,7 @@ test("an Editor not yet running starts on the Stage first, so its startup prompt
 	expect(state(s).staged.view).toBe("editor");
 
 	// An Editor running without a socket, which `editor` once set to another program, or an older swb, started: the
-	// agent hears why at once, rather than waiting on a socket that never comes.
+	// The agent hears why at once, rather than waiting on a socket that never comes.
 	const [pane] = s
 		.tmux(s.servers.sessions, "list-panes", "-a", "-F", "#{pane_id}\t#{@swb_role}")
 		.split("\n")
@@ -157,13 +157,13 @@ test("only an nvim Editor gives agents swb_show_file, and one still running as a
 	const live = await started(s, "--", "new");
 	const since = Date.now();
 	call(s, { path: "a.ts", line: 3 });
-	await until(() => s.screen().includes("isn't one swb can open files in"), budgets.settle, "the refusal in pi");
+	await until(() => s.screen().includes("isn't one swb can open files in"), budgets.settle, "the refusal in the agent");
 	expect(Date.now() - since).toBeLessThan(5_000);
 	expect(state(s).staged).toMatchObject({ id: live.staged.id, view: "agent" });
 });
 
 test("Claude Code and Codex open a file through swb's MCP server, which waits on their view while no Deck shows them", async () => {
-	s = scenario("show-file", "harnesses", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("show-file", "harnesses", { harnesses: ["claude", "codex"] });
 	config(s, `editor = "${NVIM} --clean"`);
 	numbered(s, "a.ts");
 	const sessions = await Promise.all([launched(s, "claude", "reply claude up"), launched(s, "codex", "reply codex up")]);

@@ -12,6 +12,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { Harness } from "../../../packages/shared/src/index.ts";
+
+export type { Harness };
 
 export const repo = resolve(import.meta.dir, "../../..");
 
@@ -47,25 +50,26 @@ const tools = (() => {
 	const node = which("node");
 	const tmux = which("tmux");
 	const wt = which("wt");
-	const piCli = process.env.SWB_E2E_PI_CLI ?? join(repo, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
 	const claude = join(native("@anthropic-ai/claude-code"), "claude");
 	const codexPackage = native("@openai/codex");
 	const codex = [...new Bun.Glob("vendor/*/bin/codex").scanSync({ cwd: codexPackage, absolute: true })][0];
 	if (!codex) throw new Error(`no codex binary in ${codexPackage}; run mise run bootstrap`);
-	return { node, tmux, wt, piCli, claude, codex, bun: process.execPath };
+	return { node, tmux, wt, claude, codex, bun: process.execPath };
 })();
 
-export type PiPackage = "pi-sessions" | "@thurstonsand/pi-wt";
-const overrides: Record<PiPackage, string> = { "pi-sessions": "SWB_E2E_PI_SESSIONS", "@thurstonsand/pi-wt": "SWB_E2E_PI_WT" };
-
-/** A pi package at the version bun.lock pins, or the checkout its override names. */
-function piPackage(name: PiPackage): string {
-	return process.env[overrides[name]] || join(repo, "node_modules", name);
+/** The binary a scenario's PATH runs for Claude Code or Codex, as bun.lock pins it. */
+export function harnessBinary(harness: "claude" | "codex"): string {
+	return tools[harness];
 }
+
+/** What a harness outside this directory needs in a scenario before swb starts there: its binary, home, and env. */
+export type HarnessSetup = (at: { root: string; home: string; bin: string; env: Record<string, string>; dist: string }) => void;
+
+const scripted = (h: Harness): h is "claude" | "codex" => h === "claude" || h === "codex";
 
 export type LsEntry = {
 	id: string;
-	harness: "pi" | "claude" | "codex";
+	harness: Harness;
 	parentId: string | null;
 	title: string | null;
 	project: string;
@@ -125,17 +129,14 @@ export type Scenario = {
 const servers = new Set<string>();
 
 /**
- * `packages` installs those pi packages, at the versions bun.lock pins.
- * Without `recorder`, pi starts with no recorder until the scenario installs one.
- * `dist` is the build of swb and the pi line to run, this checkout's by default.
+ * `harnesses` puts those on PATH, Codex alone by default: Claude Code and Codex with their fake model servers, any
+ * other through the setup its test/e2e/<harness>/harness.ts exports, which `setups` can replace. `dist` is the build of swb and its lines to run, this
+ * checkout's by default.
  */
 export function scenario(
 	phase: string,
 	name: string,
-	options: { packages: PiPackage[]; recorder: boolean; harnesses?: ("claude" | "codex")[]; dist?: string } = {
-		packages: [],
-		recorder: true,
-	},
+	options: { harnesses?: Harness[]; setups?: Partial<Record<Harness, HarnessSetup>>; dist?: string } = {},
 ): Scenario {
 	// Not tmpdir(): macOS's /var/folders/... pushes tmux sockets under root past the 104-byte sun_path limit.
 	// Resolved because /tmp is a symlink there, and swb records the real cwd.
@@ -145,18 +146,15 @@ export function scenario(
 	const project = join(root, "project");
 	const instance = `e2e-${root.slice(-6).toLowerCase()}`;
 	const artifacts = join(repo, "test/e2e/artifacts", phase, name);
-	const agentDir = join(home, ".pi/agent");
 	const dist = options.dist ?? join(repo, "dist");
 	rmSync(artifacts, { recursive: true, force: true });
-	for (const dir of [home, bin, project, agentDir, join(root, "tmux"), artifacts]) mkdirSync(dir, { recursive: true });
+	for (const dir of [home, bin, project, join(root, "tmux"), artifacts]) mkdirSync(dir, { recursive: true });
 
-	writeFileSync(join(bin, "pi"), `#!/bin/sh\nPI_OFFLINE=1 exec ${tools.node} ${tools.piCli} "$@"\n`);
-	chmodSync(join(bin, "pi"), 0o755);
 	symlinkSync(tools.tmux, join(bin, "tmux"));
 	symlinkSync(join(dist, "swb"), join(bin, "swb"));
 	symlinkSync(tools.wt, join(bin, "wt"));
-	const harnesses = options.harnesses ?? [];
-	for (const harness of harnesses) symlinkSync(tools[harness], join(bin, harness));
+	const harnesses = options.harnesses ?? [AGENT];
+	for (const harness of harnesses.filter(scripted)) harnessBin(bin, harness, `exec -a "$0" "${tools[harness]}" "$@"`);
 
 	const path = `${bin}:/usr/local/bin:/usr/bin:/bin`;
 	const profile = `export PATH=${path}\n`;
@@ -171,27 +169,6 @@ export function scenario(
 	// macOS's /etc/zshrc sets its own prompt after .zprofile.
 	writeFileSync(join(home, ".zshrc"), prompt);
 	writeFileSync(join(home, ".profile"), profile);
-	// pi 1.0.4 marks a freshly registered native provider usable at startup only if it has a stored
-	// credential; otherwise initial model selection races an async auth check and intermittently finds no model.
-	writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ faux: { type: "api_key", key: "faux" } }));
-	writeFileSync(
-		join(agentDir, "settings.json"),
-		JSON.stringify({
-			// The pi line last, as `pi install` leaves it when added after pi-sessions: its handlers then run after theirs.
-			packages: [...options.packages.map(piPackage), ...(options.recorder ? [join(dist, "pi")] : [])],
-			...(options.packages.includes("pi-sessions")
-				? // Only what subagents and handoffs need: the rest would spend faux turns on titles and indexing.
-					{ sessions: { autoTitle: { enable: false }, ask: { enable: false }, search: { enable: false } } }
-				: {}),
-			extensions: [join(repo, "test/e2e/scenario-extension.ts")],
-			defaultProvider: "faux",
-			defaultModel: "faux-1",
-			quietStartup: true,
-			tuiMode: "regular",
-			theme: "system",
-		}),
-	);
-
 	const env: Record<string, string> = {
 		PATH: path,
 		HOME: home,
@@ -203,15 +180,23 @@ export function scenario(
 		XDG_CONFIG_HOME: join(home, ".config"),
 		XDG_STATE_HOME: join(home, ".local/state"),
 		XDG_CACHE_HOME: join(home, ".cache"),
-		PI_CODING_AGENT_DIR: agentDir,
 		TMUX_TMPDIR: join(root, "tmux"),
 		SWB_INSTANCE: instance,
 		// No session bus here: without an address, every Claude Code and Codex start autolaunches a dbus-daemon that
 		// outlives the scenario. One that doesn't exist makes them go without.
 		DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(root, "no-session-bus")}`,
 	};
-	const fakes = startFakes(root, home, harnesses, env);
-	const trust = (dir: string) => trustHarnesses(home, harnesses, dir);
+	for (const harness of harnesses.filter((h): boolean => !scripted(h))) {
+		// Loaded when first asked for, not at import: its harness.ts imports this module.
+		const setup =
+			options.setups?.[harness] ?? (require(join(import.meta.dir, "..", harness, "harness.ts")) as { setup?: HarnessSetup }).setup;
+		if (!setup) throw new Error(`no setup for ${harness}: test/e2e/${harness}/harness.ts exports none`);
+		setup({ root, home, bin, env, dist });
+	}
+	const fakes = harnesses.filter(scripted);
+	for (const harness of fakes) unmanaged(harness);
+	const fakeServers = startFakes(root, home, fakes, env);
+	const trust = (dir: string) => trustHarnesses(home, fakes, dir);
 	trust(project);
 
 	const tmux = (server: string, ...args: string[]) => {
@@ -309,10 +294,33 @@ export function scenario(
 			for (const held of existsSync(signals) ? readdirSync(signals).filter((f) => f.endsWith(".entered")) : [])
 				writeFileSync(join(signals, held.replace(/\.entered$/, ".release")), "");
 			await until(() => !Bun.spawnSync(["ps", "-eo", "args="]).stdout.toString().includes(signals), 5000, "the held commands to finish");
-			for (const fake of fakes) fake.kill();
+			for (const fake of fakeServers) fake.kill();
 			rmSync(root, { recursive: true, force: true });
 		},
 	};
+}
+
+/**
+ * A harness on the scenario's PATH: `command` execs it, so a pane's pid is the harness itself, named as on PATH. Starting
+ * a session from the user's login shell, it signals login-shell. While start.hold exists, it signals start.entered and
+ * waits for start.release first, then keeps what was typed at it meanwhile as start.input. swb's own probes of it, its
+ * version, model list, and app-server, do none of this.
+ */
+export function harnessBin(bin: string, name: string, command: string): void {
+	const hold = [
+		'signals="$HOME/e2e-signals"',
+		'case "$1" in --version|--list-models|-p|app-server) ;; *)',
+		'	[ -n "$SWB_E2E_LOGIN_SHELL" ] && date +%s > "$signals/login-shell"',
+		'	if [ -e "$signals/start.hold" ]; then',
+		'		date +%s > "$signals/start.entered"',
+		'		until [ -e "$signals/start.release" ]; do sleep 0.05; done',
+		// read gives up on the time limit with what arrived by then, and fails, so the write doesn't wait on its success.
+		'		IFS= read -r -s -t 0.3 -n 64 typed; printf %s "$typed" > "$signals/start.input"',
+		"	fi ;;",
+		"esac",
+	];
+	writeFileSync(join(bin, name), `#!/bin/bash\n${hold.join("\n")}\n${command}\n`);
+	chmodSync(join(bin, name), 0o755);
 }
 
 export function alive(pid: number): boolean {
@@ -363,7 +371,10 @@ export function gitWorktree(s: Scenario, main: string, branch: string, path = `$
 	return path;
 }
 
-export const budgets = { piReady: 30_000, settle: 10_000, deckReady: 5_000 };
+/** The harness a scenario starts sessions on unless it names its harnesses, as the Deck labels it. */
+export const AGENT = "codex";
+
+export const budgets = { ready: 30_000, settle: 10_000, deckReady: 5_000 };
 
 /** A port nothing listens on, from the kernel. */
 function freePort(): number {
@@ -407,6 +418,8 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 					'model = "gpt-5.5"',
 					'model_provider = "fake"',
 					'approval_policy = "never"',
+					// The scenario types into the TUI faster than a person: as a paste burst, Codex would hold the Enter.
+					"disable_paste_burst = true",
 					'sandbox_mode = "danger-full-access"',
 					"",
 					"[model_providers.fake]",
@@ -430,6 +443,27 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 		}
 		return fake;
 	});
+}
+
+/**
+ * Fails when this machine's managed settings point a harness at a model of their own: they outrank every config a
+ * scenario writes, so the harness would never reach its fake.
+ */
+function unmanaged(harness: "claude" | "codex"): void {
+	const [path, overridden] =
+		harness === "claude"
+			? [
+					process.platform === "darwin"
+						? "/Library/Application Support/ClaudeCode/managed-settings.json"
+						: "/etc/claude-code/managed-settings.json",
+					(text: string) => (JSON.parse(text) as { env?: Record<string, string> }).env?.ANTHROPIC_BASE_URL !== undefined,
+				]
+			: [
+					"/etc/codex/managed_config.toml",
+					(text: string) => (Bun.TOML.parse(text) as { model_provider?: string }).model_provider !== undefined,
+				];
+	if (existsSync(path) && overridden(readFileSync(path, "utf8")))
+		throw new Error(`${path} sends ${harness} to its own model provider, past any fake; run the e2e suite on a machine without it`);
 }
 
 const CLAUDE_KEY = "sk-ant-api03-e2e-fake-key-0000000000000000";

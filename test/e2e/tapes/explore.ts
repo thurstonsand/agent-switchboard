@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pixiBin, scenario, which } from "../harness/index.ts";
-import { directors } from "./directors.ts";
+import { directors } from "./registry.ts";
 
 const tapes = import.meta.dir;
 const dir = "/tmp/swb-explore";
@@ -30,7 +30,8 @@ function run(cmd: string[], env: Record<string, string>, cwd = tapes): string {
 
 async function hold(): Promise<void> {
 	const director = directors.gallery ?? {};
-	const s = scenario("phase6", "explore", { packages: director.packages ?? [], recorder: true, harnesses: director.harnesses ?? [] });
+	const s =
+		director.scenario?.("phase6", "explore") ?? scenario("phase6", "explore", director.harnesses ? { harnesses: director.harnesses } : {});
 	const stop = async () => {
 		rmSync(dir, { recursive: true, force: true });
 		await s.cleanup();
@@ -79,7 +80,7 @@ function shot(file: string): void {
 	console.log(out);
 }
 
-// The Deck and pi ask for colors again only when a light/dark report flips the scheme, so the report goes both ways,
+// The Deck and the agent ask for colors again only when a light/dark report flips the scheme, so the report goes both ways,
 // as from a fresh terminal.
 async function theme(name: string): Promise<void> {
 	const { env, drive } = held();

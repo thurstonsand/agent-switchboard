@@ -40,30 +40,30 @@ function evaluate(...args: string[]): string {
 type Example = { harness: string; query: string; target: string; rank: number | null; shownAt: number | null };
 
 test("the search eval replays each recorded session_search as it stood then, scored by the session the agent picked", async () => {
-	s = scenario("eval", "search", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
-	const alpha = await launched(s, "pi", "reply SWB-eval-alpha lantern");
-	const beta = await launched(s, "pi", "reply SWB-eval-beta lantern harbor");
-	const echo = await launched(s, "pi", "reply SWB-eval-echo");
-	const pi = await launched(s, "pi", "reply searcher ready");
+	s = scenario("eval", "search", { harnesses: ["claude", "codex"] });
+	const alpha = await launched(s, "codex", "reply SWB-eval-alpha lantern");
+	const beta = await launched(s, "codex", "reply SWB-eval-beta lantern harbor");
+	const echo = await launched(s, "codex", "reply SWB-eval-echo");
+	const searcher = await launched(s, "codex", "reply searcher ready");
 	const claude = await launched(s, "claude", "reply claude ready");
 	const codex = await launched(s, "codex", "reply codex ready");
 
 	// Found first, and picked: a hit.
-	await turn(pi.id, "search lantern harbor");
-	await turn(pi.id, `ask-id ${beta.id} :: Which marker?`);
+	await turn(searcher.id, "search lantern harbor");
+	await turn(searcher.id, `ask-id ${beta.id} :: Which marker?`);
 	// Nothing matched, and the agent went to a session anyway: a miss.
-	await turn(pi.id, "search zeppelin");
-	await turn(pi.id, `ask-id ${alpha.id} :: Which marker?`);
+	await turn(searcher.id, "search zeppelin");
+	await turn(searcher.id, `ask-id ${alpha.id} :: Which marker?`);
 	// Searched again before picking anything: no label.
-	await turn(pi.id, "search lantern");
+	await turn(searcher.id, "search lantern");
 	// The session only says the word after the search; replayed as it stood then, it can't be found.
-	await turn(pi.id, "search quokka");
+	await turn(searcher.id, "search quokka");
 	await turn(echo.id, "reply quokka");
-	await turn(pi.id, `ask-id ${echo.id} :: Which marker?`);
+	await turn(searcher.id, `ask-id ${echo.id} :: Which marker?`);
 	// The session it picked didn't exist when it searched: no label.
-	await turn(pi.id, "search wombat");
-	const later = await launched(s, "pi", "reply wombat");
-	await turn(pi.id, `ask-id ${later.id} :: Which marker?`);
+	await turn(searcher.id, "search wombat");
+	const later = await launched(s, "codex", "reply wombat");
+	await turn(searcher.id, `ask-id ${later.id} :: Which marker?`);
 	// Claude Code's and Codex's searches, through their own MCP tool names.
 	await turn(claude.id, "search SWB-eval-beta");
 	await turn(claude.id, `ask-id ${beta.id} :: Which marker?`);
@@ -87,11 +87,11 @@ test("the search eval replays each recorded session_search as it stood then, sco
 		.map(({ harness, query, target, rank, shownAt }) => ({ harness, query, target, rank, shownAt }))
 		.sort((a, b) => a.query.localeCompare(b.query));
 	expect(scored).toEqual([
-		{ harness: "pi", query: "lantern harbor", target: beta.id, rank: 1, shownAt: 1 },
-		{ harness: "pi", query: "quokka", target: echo.id, rank: null, shownAt: null },
+		{ harness: "codex", query: "lantern harbor", target: beta.id, rank: 1, shownAt: 1 },
+		{ harness: "codex", query: "quokka", target: echo.id, rank: null, shownAt: null },
 		{ harness: "codex", query: "SWB-eval-alpha", target: alpha.id, rank: 1, shownAt: 1 },
 		{ harness: "claude", query: "SWB-eval-beta", target: beta.id, rank: 1, shownAt: 1 },
-		{ harness: "pi", query: "zeppelin", target: alpha.id, rank: null, shownAt: null },
+		{ harness: "codex", query: "zeppelin", target: alpha.id, rank: null, shownAt: null },
 	]);
 	expect(results.tune.examples + results.holdout.examples).toBe(5);
 	expect(results.tune.top1 + results.holdout.top1).toBe(3);

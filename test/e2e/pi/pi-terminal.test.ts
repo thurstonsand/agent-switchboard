@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { settled } from "./harness/agents.ts";
-import { closeDeck, waitState } from "./harness/deck.ts";
-import { budgets, repo, type Scenario, scenario, until } from "./harness/index.ts";
-import { prompt, runtimes, startManaged, waitFor } from "./harness/recorder.ts";
+import { settled } from "../harness/agents.ts";
+import { closeDeck, waitState } from "../harness/deck.ts";
+import { budgets, repo, type Scenario, until } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
+import { prompt, runtimes, startManaged, waitFor } from "./recorder.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -16,7 +17,7 @@ afterEach(async () => {
 });
 
 test("a session on the Stage outlives a Deck that starts over, and comes back to its Stage", async () => {
-	s = scenario("phase1", "deck-over");
+	s = piScenario("phase1", "deck-over");
 	const blank = await startManaged(s);
 	const pane = s.pane(blank.tmux_session);
 	closeDeck(s);
@@ -27,7 +28,7 @@ test("a session on the Stage outlives a Deck that starts over, and comes back to
 });
 
 test("re-running swb against a server started with an older embedded config re-sources it, and the hooks call the new path", async () => {
-	s = scenario("phase1", "config-resource");
+	s = piScenario("phase1", "config-resource");
 	await startManaged(s);
 	s.tmux(s.servers.sessions, "set", "-g", "@swb_conf_version", "stale");
 	s.tmux(s.servers.sessions, "set-hook", "-gu", "client-detached");
@@ -48,14 +49,14 @@ test("re-running swb against a server started with an older embedded config re-s
 });
 
 test("Alt+Enter arrives as CSI-u and Shift+Enter still works", async () => {
-	s = scenario("phase1", "alt-enter");
+	s = piScenario("phase1", "alt-enter");
 	await startManaged(s);
 	expect(await typed("M-Enter")).toEqual(["\x1b[13;3u"]);
 	expect(await typed("S-Enter")).toEqual(["\x1b[13;2u"]);
 });
 
 test("clicking a link in fullscreen pi opens it, though pi started with no client to ask whether tmux forwards hyperlinks", async () => {
-	s = scenario("phase1", "links");
+	s = piScenario("phase1", "links");
 	const settings = join(s.env.PI_CODING_AGENT_DIR as string, "settings.json");
 	writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), tuiMode: "fullscreen" }));
 	const opened = join(s.home, "opened");
@@ -80,7 +81,7 @@ test("clicking a link in fullscreen pi opens it, though pi started with no clien
 });
 
 test("a user tmux.conf binding M-z and setting window-style changes nothing inside pi", async () => {
-	s = scenario("phase1", "user-tmux-conf");
+	s = piScenario("phase1", "user-tmux-conf");
 	const conf = "bind -n M-z display-message hijacked\nset -g window-style bg=red\n";
 	writeFileSync(`${s.home}/.tmux.conf`, conf);
 	mkdirSync(`${s.home}/.config/tmux`, { recursive: true });
@@ -92,13 +93,13 @@ test("a user tmux.conf binding M-z and setting window-style changes nothing insi
 });
 
 test("a session live in one managed pi cannot be opened in another", async () => {
-	s = scenario("phase1", "single-host");
+	s = piScenario("phase1", "single-host");
 	const first = await startManaged(s);
 	await prompt(s, "/name Only here");
 	await settled(s, first.session_id, "the first turn", await prompt(s, "reply once"));
 
 	const second = launchBeside("second", "");
-	await until(() => second().includes("faux-1"), budgets.piReady, "the second pi");
+	await until(() => second().includes("faux-1"), budgets.ready, "the second pi");
 	s.tmux(s.servers.sessions, "send-keys", "-t", "second", "-l", "/resume");
 	s.tmux(s.servers.sessions, "send-keys", "-t", "second", "Enter");
 	await until(() => second().includes("Only here"), budgets.settle, "the picker");
@@ -111,7 +112,7 @@ test("a session live in one managed pi cannot be opened in another", async () =>
 	const red = await until(
 		() =>
 			third().includes(`swb: not recording · roster: R reload · transcript saved · session ${first.session_id} is already open`) && third(),
-		budgets.piReady,
+		budgets.ready,
 		"the red footer",
 	);
 	s.save("session-id-refused.txt", red);

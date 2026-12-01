@@ -1,8 +1,9 @@
 import { expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { repliedSignal } from "../fakes/agent.ts";
 import { cursorTo, entry, waitState } from "./deck.ts";
-import { budgets, type LsEntry, release, type Scenario, until } from "./index.ts";
+import { budgets, type Harness, type LsEntry, release, type Scenario, until } from "./index.ts";
 
 export const ready = 60_000;
 
@@ -22,7 +23,7 @@ export function claudeAutoMode(s: Scenario): void {
 /** Starts a session in a harness the way session_launch does, and returns its row once its first turn has settled. */
 export async function launched(
 	s: Scenario,
-	harness: "pi" | "claude" | "codex" | null,
+	harness: Harness | null,
 	briefing: string,
 	from?: string,
 	flags: string[] = [],
@@ -84,9 +85,9 @@ export async function answered(s: Scenario, id: string, text: string, what: stri
 	await settled(s, id, `${what}, its turn over`, since);
 }
 
-/** As answered, for a pi turn the faux provider answers, which it signals as `replied.<marker>`. */
+/** As answered, for a scripted `reply <marker>` turn, which its fake signals by repliedSignal. */
 export async function replied(s: Scenario, id: string, marker: string, what: string, since: number): Promise<void> {
-	await until(() => s.signal(`replied.${marker}`) !== "", ready, what);
+	await until(() => s.signal(repliedSignal(marker)) !== "", ready, what);
 	await settled(s, id, `${what}, its turn over`, since);
 }
 
@@ -142,7 +143,7 @@ export function type(s: Scenario, id: string, text: string): number {
 	return at;
 }
 
-export async function cardEndings(s: Scenario, harness: "pi" | "claude" | "codex"): Promise<void> {
+export async function cardEndings(s: Scenario, harness: Harness): Promise<void> {
 	const [cut, quit, stopped, failed] = (await Promise.all(
 		["cut", "quit", "stopped", "failed"].map((name) => launched(s, harness, `reply ${name}`)),
 	)) as [LsEntry, LsEntry, LsEntry, LsEntry];
@@ -283,3 +284,37 @@ export async function subagentDone(s: Scenario, parent: string, description: str
 		`subagent "${description}" finished, and its parent's turn after it`,
 	);
 }
+
+/** Appends a turn to a dormant session's transcript as its harness, resumed outside swb, would write one. */
+export function outsideTurn(s: Scenario, id: string, prompt: string, reply: string): void {
+	const [row] = s.query<{ transcript: string; harness: string }>("select transcript, harness from sessions where session_id = ?", id);
+	if (!row) throw new Error(`no session ${id}`);
+	if (row.harness !== "codex") throw new Error(`outsideTurn writes only Codex rollouts, not ${row.harness}'s transcript`);
+	const timestamp = new Date().toISOString();
+	const message = (role: string, type: string, text: string) =>
+		JSON.stringify({ timestamp, type: "response_item", payload: { type: "message", role, content: [{ type, text }] } });
+	appendFileSync(row.transcript, `${message("user", "input_text", prompt)}\n${message("assistant", "output_text", reply)}\n`);
+}
+
+export type Hit = { id: string; matches: { subagent?: string }[] };
+
+/**
+ * The sessions a search found, as its caller's model read them: the JSON Claude Code and Codex hand theirs, which Codex
+ * prefixes with its timing, or the text pi hands its own.
+ */
+export function hits(output: string): Hit[] {
+	if (output === "No sessions match.") return [];
+	if (output.startsWith("Sessions (")) {
+		const found: Hit[] = [];
+		for (const line of output.split("\n")) {
+			const session = /^- (\S+) · /.exec(line)?.[1];
+			if (session) found.push({ id: session, matches: [] });
+			else if (line.startsWith("  - ")) found.at(-1)?.matches.push({ subagent: /, in subagent "([^"]+)"/.exec(line)?.[1] });
+		}
+		return found;
+	}
+	return (JSON.parse(output.slice(output.indexOf("{"))) as { sessions: Hit[] }).sessions;
+}
+
+/** The ids of the sessions a search found, in its order. */
+export const idsOf = (output: string): string[] => hits(output).map((hit) => hit.id);

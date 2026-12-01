@@ -1,20 +1,23 @@
 // What a scripted agent does with swb's tools, the same in every harness's fake model:
-//   tell <pi|claude|codex> <message>   find that harness's session with session_list, then message it
-//   flood <pi|claude|codex> <n>        tell it a message of <n> characters
-//   launch <pi|claude|codex> <title>   start a session there with session_launch, whose briefing is the title
+//   tell <harness> <message>      find that harness's session with session_list, then message it
+//   flood <harness> <n>                tell it a message of <n> characters
+//   launch <harness> <title>      start a session there with session_launch, whose briefing is the title
 //   show <title>                       find the session with that title with session_list, then swb_show_session it
 //   update <title> <json>              find it the same way, then swb_update_session it with those arguments
 //   ask <title> :: <question>          find it the same way, then session_recall it the question; answers "asked: <result>"
 //   ask-id <id> :: <question>          session_recall that session directly, archived or not
 //   search <query>                     session_search the query; answers "searched"
 //   question <text>                    swb_ask_user, then answers "<text>", then a paragraph of context
+//   archive <text>                     swb_update_session itself archived, then answers "tool done <text>"; a fake
+//                                      fails its reply to `archive flaky`'s tool result once, retryably
 // session_recall's reader, whose first message is "Question about session <id>:", the question, then a map, searches the
 // session for SWB with recall_search, reads it with recall_read from before its first hit, and answers
 // "reader found: <every SWB- marker it read>", or "reader found nothing".
 // Each call gets the prompt and the output of the tool it called last (null for a fresh turn), and answers the next
 // tool call, or the final text, or null when the prompt isn't one of these.
 
-const NAMES: Record<string, string> = { pi: "pi", claude: "Claude Code", codex: "Codex" };
+import { HARNESSES, type Harness } from "../../../packages/shared/src/index.ts";
+import { harnessName } from "../../../packages/shared/src/mailbox.ts";
 
 /** A title for a session from its first prompt, the way a model would shorten it; a message's title is its body's. */
 export function titleOf(prompt: string): string {
@@ -22,6 +25,16 @@ export function titleOf(prompt: string): string {
 	const first = (body.split("\n")[0] ?? "").replace(/^(reply|hold|call|tell \S+|launch \S+)\s+/, "").trim() || "Session";
 	const short = first.length > 40 ? `${first.slice(0, 40).trim()}…` : first;
 	return short.charAt(0).toUpperCase() + short.slice(1);
+}
+
+/** The signal a scripted reply raises, named for its text: a `/` in it would name a directory instead. */
+export function repliedSignal(text: string): string {
+	return `replied.${text.replaceAll("/", "%2F")}`;
+}
+
+/** The marker a message's body asks to be replied with, as `reply <n> …` or `wake-reply <n> …`; null for any other body. */
+export function repliedTo(body: string): string | null {
+	return /^(?:wake-)?reply (\S+)/.exec(body.trim())?.[1] ?? null;
 }
 
 export type Step = { tool: string; args: Record<string, unknown> } | { text: string } | null;
@@ -43,7 +56,7 @@ type Listed = { id: string; harness: string; title: string };
 function listing(toolOutput: string): Listed[] | null {
 	if (toolOutput.startsWith("No other open sessions")) return [];
 	if (toolOutput.startsWith("Open sessions")) {
-		const harnesses = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [name, key]));
+		const harnesses = Object.fromEntries(HARNESSES.map((h) => [harnessName(h), h]));
 		return [...toolOutput.matchAll(/^- (\S+) · (.+?) · ("(?:[^"\\]|\\.)*") · /gm)].map(([, id, name, title]) => ({
 			id: id as string,
 			harness: harnesses[name as string] as string,
@@ -79,6 +92,9 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 		const markers = [...new Set([...toolOutput.matchAll(/SWB-[A-Za-z0-9-]+/g)].map((m) => m[0]))];
 		return { text: markers.length > 0 ? `reader found: ${markers.join(" ")}` : "reader found nothing" };
 	}
+	const archiving = /^archive (.+)$/.exec(prompt.trim());
+	if (archiving)
+		return toolOutput === null ? { tool: "swb_update_session", args: { archived: true } } : { text: `tool done ${archiving[1]}` };
 	const question = /^question (.+)$/s.exec(prompt.trim());
 	if (question)
 		return toolOutput === null
@@ -108,7 +124,7 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 		return { tool: "swb_update_session", args: { ...JSON.parse(json ?? "{}"), session: id } };
 	}
 	const [verb, harness, ...rest] = prompt.trim().split(" ");
-	const name = NAMES[harness ?? ""];
+	const name = HARNESSES.includes(harness as Harness) ? harnessName(harness as Harness) : undefined;
 	if (!name || (verb !== "tell" && verb !== "launch" && verb !== "flood")) return null;
 	const words = verb === "flood" ? "x".repeat(Number(rest[0])) : rest.join(" ");
 	if (verb === "launch") {

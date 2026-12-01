@@ -1,4 +1,5 @@
 import type { Scenario } from "../../e2e/harness/index.ts";
+import { AGENT } from "../../e2e/harness/index.ts";
 import { dormant, host, launched, stop } from "../fleet.ts";
 import { exits, onScreen, type Probe, suite, when } from "../probe.ts";
 
@@ -33,20 +34,20 @@ function send(name: string, feels: string, target: (ctx: Ctx) => string, before:
 export const tools = suite<Ctx>({
 	name: "tools",
 	setup: async ({ s }) => ({
-		from: await dormant(s, "pi", "reply sender"),
-		live: await launched(s, "pi", "reply live"),
-		asleep: await dormant(s, "pi", "reply asleep"),
+		from: await dormant(s, AGENT, "reply sender"),
+		live: await launched(s, AGENT, "reply live"),
+		asleep: await dormant(s, AGENT, "reply asleep"),
 	}),
 	probes: [
 		send(
 			"tool.send.live",
-			"session_send_message to an idle live pi: until the tool returns, the line delivers it, and pi answers.",
+			"session_send_message to an idle live agent: until the tool returns, the line delivers it, and the agent answers.",
 			(ctx) => ctx.live,
 			() => {},
 		),
 		send(
 			"tool.send.dormant",
-			"session_send_message to a dormant pi: until the tool returns, pi wakes and takes it, and answers.",
+			"session_send_message to a dormant agent: until the tool returns, the agent wakes and takes it, and answers.",
 			(ctx) => ctx.asleep,
 			(s, ctx) => stop(s, ctx.asleep),
 		),

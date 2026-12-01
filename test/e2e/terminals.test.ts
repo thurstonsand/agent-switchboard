@@ -1,9 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { DeckState } from "../../packages/cli/src/deck/protocol.ts";
 import { replied } from "./harness/agents.ts";
-import { config, cursorTo, reply, seed, state, terminal, waitState } from "./harness/deck.ts";
+import { config, cursorTo, seed, state, terminal, waitState } from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -23,8 +21,8 @@ test("a Deck started inside another tmux works as in a bare terminal, M-a passin
 			const st = outer.state();
 			return st.staged.kind === "live" && st.focus === "stage";
 		},
-		budgets.piReady,
-		"pi live in the nested Deck",
+		budgets.ready,
+		"the agent live in the nested Deck",
 	);
 	const id = outer.state().staged.id as string;
 	const since = Date.now();
@@ -34,7 +32,7 @@ test("a Deck started inside another tmux works as in a bare terminal, M-a passin
 	await until(() => outer.state().focus === "roster", budgets.settle, "the roster focused through the outer tmux");
 	outer.keys("M-a", "z");
 	await until(() => outer.state().layout.rosterHidden, budgets.settle, "the roster hidden");
-	await until(() => outer.screen().includes("nested"), budgets.settle, "pi on screen");
+	await until(() => outer.screen().includes("nested"), budgets.settle, "the agent on screen");
 	s.save("nested.txt", outer.screen());
 	outer.keys("M-a", "z", "M-a", "h");
 	await until(
@@ -55,7 +53,7 @@ test("a Deck started inside another tmux works as in a bare terminal, M-a passin
 	expect(s.ls()[0]?.live).toBe(true);
 });
 
-test("a narrow terminal shows one pane at a time: Enter shows pi, M-a h returns to the roster", async () => {
+test("a narrow terminal shows one pane at a time: Enter shows the agent, M-a h returns to the roster", async () => {
 	s = scenario("phase5", "narrow");
 	const [a] = (await seed(s, { turns: ["narrow-one"] })) as [string];
 	s.swb("drive", "start", "--size", "60x20");
@@ -63,15 +61,15 @@ test("a narrow terminal shows one pane at a time: Enter shows pi, M-a h returns 
 	await cursorTo(s, a);
 	s.save("roster.txt", s.screen());
 	s.keys("Enter");
-	await waitState(s, "pi zoomed and focused", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
-	await until(() => s.screen().includes("narrow-one"), budgets.settle, "pi filling the terminal");
-	s.save("pi.txt", s.screen());
+	await waitState(s, "the agent zoomed and focused", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
+	await until(() => s.screen().includes("narrow-one"), budgets.settle, "the agent filling the terminal");
+	s.save("the agent.txt", s.screen());
 	s.keys("M-a", "h");
 	await waitState(s, "roster again", (x) => x.focus === "roster");
 	await until(() => !s.screen().includes("narrow-one"), budgets.settle, "only the roster");
 	s.save("back.txt", s.screen());
 	s.keys("Enter");
-	await waitState(s, "pi again", (x) => x.focus === "stage");
+	await waitState(s, "the agent again", (x) => x.focus === "stage");
 	s.keys("M-a", "z");
 	await waitState(s, "M-a z back to the roster", (x) => x.focus === "roster");
 	await until(() => !s.screen().includes("narrow-one"), budgets.settle, "only the roster after M-a z");
@@ -81,46 +79,8 @@ test("a narrow terminal shows one pane at a time: Enter shows pi, M-a h returns 
 	s.save("40-cols.txt", s.screen());
 	s.swb("drive", "resize", "140x40");
 	await waitState(s, "both panes again", (x) => !x.layout.rosterOnly && !x.layout.rosterHidden);
-	await until(() => s.screen().includes("narrow-one") && s.screen().includes(" swb "), budgets.settle, "roster and pi side by side");
+	await until(() => s.screen().includes("narrow-one") && s.screen().includes(" swb "), budgets.settle, "roster and the agent side by side");
 	s.save("widened.txt", s.screen());
-});
-
-test("a pi too busy to redraw as it leaves the Stage comes back whole, though the terminal changed size since the next session left", async () => {
-	s = scenario("phase5", "busy-leaves");
-	const settings = join(s.env.PI_CODING_AGENT_DIR as string, "settings.json");
-	writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), tuiMode: "fullscreen" }));
-	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the first pi", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
-	await reply(s, "leaving");
-	const busy = state(s).staged;
-	const other = join(s.root, "other");
-	mkdirSync(other);
-	s.swb("drive", "start", "--", "new", "--cwd", other);
-	await waitState(s, "the second pi", (x) => x.staged.kind === "live" && x.staged.id !== busy.id, budgets.piReady);
-	const next = state(s).staged.id as string;
-	s.keys("M-a", "h");
-	await waitState(s, "the roster", (x) => x.focus === "roster");
-	await cursorTo(s, busy.id as string);
-	await waitState(s, "the first pi back", (x) => x.staged.id === busy.id && x.staged.kind === "live");
-	// A row taller than the Stage the second pi left, whose window keeps that size while it's home.
-	s.swb("drive", "resize", "140x41");
-	const pane = s.pane(busy.host as string);
-	const lastRow = () => {
-		const height = Number(s.tmux(s.servers.sessions, "display", "-p", "-t", pane, "#{pane_height}"));
-		return s.tmux(s.servers.sessions, "capture-pane", "-p", "-t", pane, "-S", `${height - 1}`);
-	};
-	await until(() => lastRow().includes("faux-1"), budgets.settle, "the footer on the taller Stage's last row");
-	s.tmux(s.servers.sessions, "send-keys", "-t", pane, "-l", "/e2e-busy 2000");
-	s.tmux(s.servers.sessions, "send-keys", "-t", pane, "Enter");
-	await Bun.sleep(300);
-	await cursorTo(s, next);
-	await waitState(s, "the second pi staged", (x) => x.staged.id === next);
-	await Bun.sleep(2500);
-	await cursorTo(s, busy.id as string);
-	await waitState(s, "the first pi staged again", (x) => x.staged.id === busy.id);
-	await Bun.sleep(1000);
-	s.save("returned.txt", s.tmux(s.servers.sessions, "capture-pane", "-p", "-t", pane));
-	expect(lastRow()).toContain("faux-1");
 });
 
 test("expanded details survive resizing an editor and split Deck through its narrow threshold", async () => {
@@ -135,7 +95,7 @@ test("expanded details survive resizing an editor and split Deck through its nar
 		s.swb("drive", "resize", "175x48");
 		await waitState(s, "wide Deck", (x) => !x.layout.rosterOnly);
 		s.keys("Enter");
-		await waitState(s, "session focused", (x) => x.focus !== "roster" && x.staged.kind === "live", budgets.piReady);
+		await waitState(s, "session focused", (x) => x.focus !== "roster" && x.staged.kind === "live", budgets.ready);
 		s.keys("M-a", view);
 		await waitState(s, "editor focused", (x) => x.focus === "editor");
 		s.keys("M-a", "h");
@@ -178,7 +138,7 @@ test("every swb attaches its terminal to the one Deck: swb open in one moves it 
 		s,
 		"b live, from terminal two",
 		(x) => x.staged.id === b && x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	const since = Date.now();
 	three.keys("-l", "reply typed from three", "Enter");

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, hostname, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { HARNESSES } from "../../packages/shared/src/index.ts";
 import { repo, type Scenario, scenario, which } from "../e2e/harness/index.ts";
 import { buildRef, sha } from "./build.ts";
 import { html } from "./html.ts";
@@ -9,11 +10,11 @@ import type { Measured, Suite, Variant } from "./probe.ts";
 import { type Meta, type ProbeResult, type Results, slowest, spans, stats, type TraceEvent, table } from "./report.ts";
 import { cli } from "./suites/cli.ts";
 import { deckLive, deckNav, deckOpen } from "./suites/deck.ts";
-import { sessionsClaude, sessionsCodex, sessionsPi } from "./suites/sessions.ts";
+import { sessions } from "./suites/sessions.ts";
 import { tools } from "./suites/tools.ts";
 import type { Terminal } from "./terminal.ts";
 
-const SUITES: Suite<unknown>[] = [cli, deckOpen, deckNav, deckLive, sessionsPi, sessionsClaude, sessionsCodex, tools];
+const SUITES: Suite<unknown>[] = [cli, deckOpen, deckNav, deckLive, ...HARNESSES.map(sessions), tools];
 
 const USAGE = `mise run perf [-- OPTIONS]        measure what a person waits for in swb, on real harnesses
 mise run perf:compare BASE.json OTHER.json
@@ -106,8 +107,6 @@ async function runSuite(suite: Suite<unknown>, probes: Suite<unknown>["probes"],
 		let s: Scenario | null = null;
 		try {
 			s = scenario("perf", `${suite.name}-${index}`, {
-				packages: suite.packages ?? [],
-				recorder: true,
 				...(suite.harnesses ? { harnesses: suite.harnesses } : {}),
 				dist: variant.dist,
 			});

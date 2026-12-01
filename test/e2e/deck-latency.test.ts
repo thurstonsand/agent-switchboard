@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState } from "../../packages/cli/src/deck/protocol.ts";
 import { cursorTo, entry, seed, state, waitState, whileHeld } from "./harness/deck.ts";
@@ -43,25 +43,12 @@ test("with the db writer lock held and a 50 MB transcript being parsed, the curs
 	const [{ transcript }] = s.query<{ transcript: string }>("SELECT transcript FROM sessions WHERE session_id = ?", b) as [
 		{ transcript: string },
 	];
-	const lines = readFileSync(transcript, "utf8").split("\n").filter(Boolean);
-	let parent = (JSON.parse(lines.at(-1) as string) as { id: string }).id;
+	// A thousand tool results of 50 kB each, as Codex writes them in its rollout, then the reply after them.
+	const timestamp = new Date().toISOString();
+	const item = (payload: Record<string, unknown>) => JSON.stringify({ timestamp, type: "response_item", payload });
 	const blob = "x".repeat(50_000);
-	const extra: string[] = [];
-	for (let i = 0; i < 1000; i++) {
-		const id = `bulk${i}`;
-		extra.push(
-			JSON.stringify({ type: "message", id, parentId: parent, message: { role: "toolResult", content: [{ type: "text", text: blob }] } }),
-		);
-		parent = id;
-	}
-	extra.push(
-		JSON.stringify({
-			type: "message",
-			id: "bulk-end",
-			parentId: parent,
-			message: { role: "assistant", content: [{ type: "text", text: "after-the-bulk" }] },
-		}),
-	);
+	const extra = Array.from({ length: 1000 }, (_, i) => item({ type: "function_call_output", call_id: `bulk${i}`, output: blob }));
+	extra.push(item({ type: "message", role: "assistant", content: [{ type: "output_text", text: "after-the-bulk" }] }));
 	appendFileSync(transcript, `${extra.join("\n")}\n`);
 	expect(statSync(transcript).size).toBeGreaterThan(50_000_000);
 
@@ -103,7 +90,7 @@ test("with the db writer lock held and a 50 MB transcript being parsed, the curs
 	}
 });
 
-test("the cursor keeps moving within 100 ms while a pi is loading", async () => {
+test("the cursor keeps moving within 100 ms while an agent is loading", async () => {
 	s = scenario("phase2", "loading-latency");
 	const [a, b] = (await seed(s, { turns: ["a"] }, { turns: ["b"] })) as [string, string];
 	s.swb("drive", "start");
@@ -114,7 +101,7 @@ test("the cursor keeps moving within 100 ms while a pi is loading", async () => 
 	const during = await latencies(6);
 	s.save("latencies.json", JSON.stringify({ during, stillLoading: state(s).waking }, null, 2));
 	expect(Math.max(...during)).toBeLessThan(100);
-	await until(() => entry(s, a).live, budgets.piReady, "a live");
+	await until(() => entry(s, a).live, budgets.ready, "a live");
 });
 
 test("switching between two live sessions takes at most 150 ms", async () => {
@@ -124,7 +111,7 @@ test("switching between two live sessions takes at most 150 ms", async () => {
 	for (const id of [a, b]) {
 		await cursorTo(s, id);
 		s.keys("w");
-		await waitState(s, `${id} live`, (x) => x.staged.id === id && x.staged.kind === "live", budgets.piReady);
+		await waitState(s, `${id} live`, (x) => x.staged.id === id && x.staged.kind === "live", budgets.ready);
 	}
 	const switches: number[] = [];
 	for (const id of [a, b, a, b, a, b]) {

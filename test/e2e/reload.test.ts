@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answered, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
-import { cursorTo, entry, state, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
+import { answered, launched, ready, settled, type } from "./harness/agents.ts";
+import { entry } from "./harness/deck.ts";
+import { AGENT, budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 // A reload restarts a session's harness on the same conversation, so it reads what it reads only at startup afresh.
 
@@ -29,67 +29,8 @@ async function restarted(id: string, before: number, what: string): Promise<void
 	await until(() => entry(s, id).live && entry(s, id).activity === "idle" && pid(id) !== before, ready, what);
 }
 
-test("pi reloading itself restarts when its turn ends and carries on with the AGENTS.md written since; R does it at once, and a dormant one starts", async () => {
-	s = scenario("reload", "pi", { packages: [], recorder: true });
-	const pi = await launched(s, "pi", "reply up");
-	const first = pid(pi.id) as number;
-	writeFileSync(join(s.project, "AGENTS.md"), "SWB-RELOAD-PI\n");
-	s.swb("drive", "start", "--size", "160x40");
-	await waitState(s, "ready", (x) => x.ready);
-	await cursorTo(s, pi.id);
-	await waitState(s, "the Stage on pi", (x) => x.staged.id === pi.id && x.staged.kind === "live");
-	s.keys("Enter");
-	await waitState(s, "the keyboard on pi", (x) => x.focus === "stage");
-
-	type(s, pi.id, `call swb_update_session {"reload":"continue"}`);
-	// The pi it replaced started before AGENTS.md was written.
-	await until(() => s.signal("reloaded.system").includes("SWB-RELOAD-PI"), ready, "the reloaded pi carrying on, on the new AGENTS.md");
-	await restarted(pi.id, first, "pi restarted on its own conversation");
-	expect(pane(s, pi.id)).toContain("This session restarts when this turn ends: end it now");
-	expect(entry(s, pi.id).reload).toBeNull();
-	// The Stage watching it follows it back with the keyboard still on it, rather than handing it to the roster while pi was down.
-	await waitState(s, "the Stage back on the self-reloaded pi", (x) => x.staged.id === pi.id && x.staged.kind === "live");
-	expect(state(s).focus).toBe("stage");
-	s.save("self-reload.txt", pane(s, pi.id));
-
-	// Restarted at once from elsewhere, it keeps the keyboard too.
-	const reloaded = pid(pi.id) as number;
-	expect(s.swb("reload", pi.id)).toContain("Restarted");
-	await restarted(pi.id, reloaded, "pi restarted from the CLI");
-	await waitState(s, "the Stage back on the pi restarted from the CLI", (x) => x.staged.id === pi.id && x.staged.kind === "live");
-	expect(state(s).focus).toBe("stage");
-
-	// R in the Deck restarts it at once, and it carries on from idle too.
-	const second = pid(pi.id) as number;
-	rmSync(join(s.home, "e2e-signals", "reloaded.system"));
-	s.keys("M-a", "Tab");
-	await waitState(s, "the keyboard back on the roster", (x) => x.focus === "roster");
-	s.keys("R");
-	await until(() => s.signal("reloaded.system") !== "", ready, "R's reload carrying on");
-	await restarted(pi.id, second, "pi restarted by R");
-	await waitState(s, "the Stage back on the restarted pi", (x) => x.staged.id === pi.id && x.staged.kind === "live");
-
-	// Dormant, idle has nothing to restart; continue starts it to carry on. Archived, it's refused.
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, pi.id)));
-	await until(() => !entry(s, pi.id).live, budgets.settle, "pi dormant");
-	expect(s.swb("reload", pi.id, "--idle")).toContain("reads its configuration afresh when its next turn starts");
-	rmSync(join(s.home, "e2e-signals", "reloaded.system"));
-	// A pi just started records idle before its carry-on turn starts, so idle alone can come before that turn.
-	const prompted = () =>
-		(s.query<{ at: number }>("select last_prompt_at as at from sessions where session_id = ?", pi.id)[0] as { at: number }).at;
-	const before = prompted();
-	expect(s.swb("reload", pi.id)).toContain("Restarted");
-	await until(
-		() => s.signal("reloaded.system") !== "" && prompted() > before && entry(s, pi.id).activity === "idle",
-		ready,
-		"the dormant pi's carry-on turn done",
-	);
-	s.swb("archive", pi.id);
-	expect(s.swbTry("reload", pi.id)).toMatchObject({ code: 1, err: expect.stringContaining("archived") });
-});
-
 test("Claude Code and Codex told to continue restart mid-turn and pick it back up; told to wait, they restart once the turn ends, idle", async () => {
-	s = scenario("reload", "claude-codex", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("reload", "claude-codex", { harnesses: ["claude", "codex"] });
 	const [claude, codex] = await Promise.all([launched(s, "claude", "reply claude up"), launched(s, "codex", "reply codex up")]);
 
 	type(s, claude.id, "hold c1");
@@ -167,34 +108,34 @@ test("Claude Code and Codex told to continue restart mid-turn and pick it back u
 });
 
 test("a reload completes only once the session is back up: a restart that dies gets the clock's three tries, then shows failed to start until a start comes up", async () => {
-	s = scenario("reload", "follow-through", { packages: [], recorder: true });
-	const pi = await launched(s, "pi", "reply up");
-	const bin = join(s.bin, "pi");
+	s = scenario("reload", "follow-through");
+	const agent = await launched(s, AGENT, "reply up");
+	const bin = join(s.bin, AGENT);
 	const script = readFileSync(bin, "utf8");
-	writeFileSync(bin, "#!/bin/sh\necho 'pi: broken on purpose' >&2\nexit 1\n");
+	writeFileSync(bin, `#!/bin/sh\necho '${AGENT}: broken on purpose' >&2\nexit 1\n`);
 
-	expect(s.swb("reload", pi.id)).toContain("Restarted");
+	expect(s.swb("reload", agent.id)).toContain("Restarted");
 	const marks = () =>
 		s.query<{ n: number | null; started: number | null }>(
 			"select wake_attempts as n, reload_started_at as started from marks where session_id = ?",
-			pi.id,
+			agent.id,
 		)[0];
 	// The restart died before it registered, so the reload is still owed: the clock starts it again.
 	await until(() => marks()?.n === 1, 30_000, "the clock's first try");
-	expect(entry(s, pi.id)).toMatchObject({ live: false, reload: "continue" });
-	const pastBackoff = () => s.query("update marks set woken_at = 0 where session_id = ?", pi.id);
+	expect(entry(s, agent.id)).toMatchObject({ live: false, reload: "continue" });
+	const pastBackoff = () => s.query("update marks set woken_at = 0 where session_id = ?", agent.id);
 	for (const n of [2, 3]) {
 		pastBackoff();
 		await until(() => marks()?.n === n, 30_000, `the clock's try ${n}`);
 	}
 	pastBackoff();
-	await until(() => entry(s, pi.id).failedToStart !== null, 30_000, "failed to start");
-	expect(entry(s, pi.id)).toMatchObject({ failedToStart: "it stopped before it came back up", reload: "continue" });
+	await until(() => entry(s, agent.id).failedToStart !== null, 30_000, "failed to start");
+	expect(entry(s, agent.id)).toMatchObject({ failedToStart: "it stopped before it came back up", reload: "continue" });
 
 	// Fixed and woken, it comes back up, which completes the reload and starts its tries over.
 	writeFileSync(bin, script);
-	s.swb("wake", pi.id);
-	await until(() => entry(s, pi.id).live, ready, "pi back up");
-	await until(() => entry(s, pi.id).reload === null && marks()?.started == null, budgets.settle, "the reload done");
-	await until(() => marks()?.n == null && entry(s, pi.id).failedToStart === null, 30_000, "its tries started over");
+	s.swb("wake", agent.id);
+	await until(() => entry(s, agent.id).live, ready, "the agent back up");
+	await until(() => entry(s, agent.id).reload === null && marks()?.started == null, budgets.settle, "the reload done");
+	await until(() => marks()?.n == null && entry(s, agent.id).failedToStart === null, 30_000, "its tries started over");
 });

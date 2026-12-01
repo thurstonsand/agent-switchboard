@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answered, claudeAutoMode, host, launched, pane, ready, recalled, settled, type } from "./harness/agents.ts";
+import { answered, claudeAutoMode, host, launched, pane, recalled, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
 import { type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -75,112 +75,7 @@ afterEach(async () => {
 	}
 });
 
-/** Every Claude transcript in the scenario: path under ~/.claude/projects, and its text. */
-function transcripts(): { path: string; text: string }[] {
-	const dir = join(s.home, ".claude/projects");
-	return [...new Bun.Glob("**/*.{jsonl,json}").scanSync({ cwd: dir })].map((path) => ({
-		path,
-		text: readFileSync(join(dir, path), "utf8"),
-	}));
-}
-
 const readerRequests = () => s.requests("claude").filter((r) => String(r.prompt).startsWith("Question about session"));
-
-test("Claude's native reader answers about live, archived, and pi conversations without adding a Session", async () => {
-	s = scenario("recall-claude", "answers", { packages: [], recorder: true, harnesses: ["claude"] });
-	const { id: targetId } = await launched(s, "claude", "reply SWB-target-secret");
-	// Claude Code titles a session with a request of its own, which can land after its first turn settles; the ask names it by title.
-	const target = await until(() => s.ls().find((e) => e.id === targetId && e.title !== null), ready, "the target's title");
-	const pi = await launched(s, "pi", "reply SWB-pi-target");
-	const caller = await launched(s, "claude", "reply caller ready");
-	// Claude flushes its transcript asynchronously.
-	await until(() => recalled(s, target.id).includes("SWB-target-secret"), 15000, "target transcript on disk");
-	const start = Date.now();
-	let since = type(s, caller.id, `ask ${target.title} :: What markers did it mention?`);
-	// The pane alone first, for the latency, then the turn's end as answered waits for it.
-	await until(() => pane(s, caller.id).includes("asked: reader found: SWB-target-secret"), 30000, "reader answer in caller TUI");
-	s.save("latency.json", JSON.stringify({ elapsedMs: Date.now() - start }));
-	await settled(s, caller.id, "live answer settled", since);
-	since = type(s, caller.id, `ask-id ${pi.id} :: What markers did the pi session mention?`);
-	await answered(s, caller.id, "asked: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
-	s.swb("archive", target.id);
-	since = type(s, caller.id, `ask-id ${target.id} :: What markers were in the archived session?`);
-	await until(
-		() =>
-			s
-				.requests("claude")
-				.some(
-					(r) =>
-						String(r.prompt).startsWith(`ask-id ${target.id} :: What markers were in the archived session?`) &&
-						String(r.toolOutput).includes("reader found: SWB-target-secret"),
-				),
-		30000,
-		"archived reader result",
-	);
-	await settled(s, caller.id, "archived answer settled", since);
-	expect(
-		s
-			.ls()
-			.map((row) => row.id)
-			.sort(),
-	).toEqual([caller.id, pi.id, target.id].sort());
-	expect(s.query("select session_id from sessions")).toHaveLength(3);
-	// Each reader searches, reads, then answers.
-	expect(readerRequests()).toHaveLength(9);
-	// Claude Code 2.1.312 adds a non-callable placeholder; check the reader's usable tools.
-	for (const r of readerRequests()) {
-		expect((r.tools as string[]).filter((name) => name !== "DeferredToolPlaceholder").toSorted()).toEqual([
-			"Glob",
-			"Grep",
-			"Read",
-			"mcp__swb__recall_read",
-			"mcp__swb__recall_search",
-		]);
-		expect(r.model).toBe("claude-opus-5-5");
-	}
-	const main = s.requests("claude").find((r) => String(r.prompt).startsWith("ask "));
-	expect(String(main?.tools)).not.toMatch(/__recall_(search|read)\b/);
-	expect(main?.tools).toContain("DeferredToolPlaceholder");
-	expect(JSON.stringify(main?.toolSpecs)).not.toContain("swb:reader");
-	expect(String(main?.context)).not.toContain("swb:reader");
-	// Readers are filed as the caller's subagents; the caller's own transcript holds only its answers.
-	const files = transcripts();
-	const metas = files.filter((f) => f.path.endsWith(".meta.json"));
-	expect(metas.map((f) => f.path.split("/").slice(-3, -1).join("/"))).toEqual(Array(3).fill(`${caller.id}/subagents`));
-	for (const meta of metas) expect(JSON.parse(meta.text).agentType).toBe("swb:reader");
-	const own = files.find((f) => f.path.endsWith(`/${caller.id}.jsonl`))?.text ?? "";
-	expect(own).toContain("reader found: SWB-pi-target");
-	expect(own).not.toContain("Question about session");
-	await screenshot(caller.id);
-	since = type(s, caller.id, `call mcp__swb__recall_read {"ref":"1"}`);
-	await until(
-		() =>
-			s
-				.requests("claude")
-				.some(
-					(r) =>
-						String(r.prompt).startsWith("call mcp__swb__recall_read") &&
-						String(r.toolOutput).includes("No such tool available: mcp__swb__recall_read"),
-				),
-		10000,
-		"reader-only tool refused in main loop",
-	);
-	await settled(s, caller.id, "main-loop denial settled", since);
-	const subagent = {
-		description: "Read a session",
-		subagent_type: "general-purpose",
-		prompt: `call mcp__swb__recall_read {"ref":"1"}`,
-	};
-	type(s, caller.id, `call Agent ${JSON.stringify(subagent)}`);
-	await until(
-		() =>
-			s
-				.requests("claude")
-				.some((r) => r.prompt === subagent.prompt && String(r.toolOutput).includes("No such tool available: mcp__swb__recall_read")),
-		30000,
-		"reader-only tool denied to another subagent",
-	);
-});
 
 /** The caller's last request to its model: its whole conversation as the model reads it. */
 const callerContext = () =>
@@ -204,8 +99,8 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 const readerNotified = () => s.requests("claude").some((r) => String(r.context).includes("<task-notification>"));
 
 test("session_recall holds the caller's turn until its reader answers, and returns the answer once", async () => {
-	s = scenario("recall-claude", "blocking", { packages: [], recorder: true, harnesses: ["claude"] });
-	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-slow-target"), launched(s, "claude", "reply caller ready")]);
+	s = scenario("recall-claude", "blocking", { harnesses: ["claude"] });
+	const [target, caller] = await Promise.all([launched(s, "claude", "reply SWB-slow-target"), launched(s, "claude", "reply caller ready")]);
 	const since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
 	await until(() => readerRequests().length > 0, 10000, "the reader started");
 	await Bun.sleep(2000);
@@ -222,8 +117,11 @@ test("session_recall holds the caller's turn until its reader answers, and retur
 });
 
 test("Esc in the caller stops its reader: no more reader requests, and the caller carries on", async () => {
-	s = scenario("recall-claude", "escape", { packages: [], recorder: true, harnesses: ["claude"] });
-	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-escaped-target"), launched(s, "claude", "reply caller ready")]);
+	s = scenario("recall-claude", "escape", { harnesses: ["claude"] });
+	const [target, caller] = await Promise.all([
+		launched(s, "claude", "reply SWB-escaped-target"),
+		launched(s, "claude", "reply caller ready"),
+	]);
 	let since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
 	await until(() => readerRequests().length > 0, 10000, "the reader started");
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, caller.id)), "Escape");
@@ -239,9 +137,9 @@ test("Esc in the caller stops its reader: no more reader requests, and the calle
 });
 
 test("in auto mode, the reader answers the call, not through a hand-back the caller would read as a message", async () => {
-	s = scenario("recall-claude", "auto", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("recall-claude", "auto", { harnesses: ["claude"] });
 	claudeAutoMode(s);
-	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-auto-target"), launched(s, "claude", "reply caller ready")]);
+	const [target, caller] = await Promise.all([launched(s, "claude", "reply SWB-auto-target"), launched(s, "claude", "reply caller ready")]);
 	let since = type(s, caller.id, `ask-id ${target.id} :: What markers?`);
 	await answered(s, caller.id, "asked: reader found: SWB-auto-target", "the answer returned", since);
 	since = type(s, caller.id, "reply after the ask");
@@ -259,7 +157,7 @@ test("in auto mode, the reader answers the call, not through a hand-back the cal
 });
 
 test("an Operator's session_recall starts its reader, though its model can't start a subagent", async () => {
-	s = scenario("recall-claude", "operator", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("recall-claude", "operator", { harnesses: ["claude"] });
 	const operator = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
 	mkdirSync(operator, { recursive: true });
 	const claudeJson = join(s.home, ".claude.json");
@@ -292,7 +190,7 @@ test("an Operator's session_recall starts its reader, though its model can't sta
 });
 
 test("two session_recalls in one response run their readers at once", async () => {
-	s = scenario("recall-claude", "parallel", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("recall-claude", "parallel", { harnesses: ["claude"] });
 	const [a, b, caller] = await Promise.all([
 		launched(s, "claude", "reply SWB-parallel-a"),
 		launched(s, "claude", "reply SWB-parallel-b"),

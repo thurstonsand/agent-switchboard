@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { replied, settled } from "./harness/agents.ts";
-import { config, entry, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
-import { host, launched, pane, ready, scheduled, snoozeOf, swbIn, type } from "./harness/schedules.ts";
+import { replied, settled } from "../harness/agents.ts";
+import { config, entry, waitState } from "../harness/deck.ts";
+import { budgets, release, type Scenario, until } from "../harness/index.ts";
+import { host, launched, pane, ready, scheduled, snoozeOf, swbIn, type } from "../harness/schedules.ts";
+import { piScenario } from "./harness.ts";
 
 // Schedules and snooze: real sessions, swb's clock in the sessions server, and the Deck's Snoozed section.
 
@@ -29,7 +30,7 @@ function transcript(id: string): string {
 }
 
 test("a session schedules itself a message and snoozes until then; the clock wakes it dormant, and it comes back Unseen", async () => {
-	s = scenario("schedules", "self");
+	s = piScenario("schedules", "self");
 	const pi = await launched(s, "pi", "reply up");
 	let since = Date.now();
 	type(s, pi.id, `call session_schedule {"message":"reply fired","at":"PT8S","schedule_label":"in 8 seconds","snooze":true}`);
@@ -64,7 +65,7 @@ test("a session schedules itself a message and snoozes until then; the clock wak
 });
 
 test("a recurring schedule that missed runs while the machine slept fires once, saying when it was due", async () => {
-	s = scenario("schedules", "catch-up");
+	s = piScenario("schedules", "catch-up");
 	const pi = await launched(s, "pi", "reply up");
 	const since = Date.now();
 	const { output: details } = await scheduled(
@@ -95,7 +96,7 @@ test("a recurring schedule that missed runs while the machine slept fires once, 
 });
 
 test("an invalid saved recurrence is cancelled and reported without blocking another due schedule", async () => {
-	s = scenario("schedules", "invalid-recurrence");
+	s = piScenario("schedules", "invalid-recurrence");
 	const pi = await launched(s, "pi", "reply up");
 	const recipient = await launched(s, "pi", "reply recipient");
 	const add = (body: string, label: string, target: string) =>
@@ -128,7 +129,7 @@ test("an invalid saved recurrence is cancelled and reported without blocking ano
 });
 
 test("a schedule launches a new session, refuses what can't work, unschedules, and a retried call schedules once", async () => {
-	s = scenario("schedules", "launch");
+	s = piScenario("schedules", "launch");
 	const pi = await launched(s, "pi", "reply up");
 	let since = Date.now();
 	const launching = await swbIn(
@@ -236,7 +237,7 @@ test("a schedule launches a new session, refuses what can't work, unschedules, a
 });
 
 test("an invalid config.toml doesn't stop the clock: it says why, and wakes the session with mail once the file is fixed", async () => {
-	s = scenario("schedules", "bad-config");
+	s = piScenario("schedules", "bad-config");
 	const pi = await launched(s, "pi", "reply up");
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, pi.id)));
 	await until(() => !entry(s, pi.id).live, budgets.settle, "dormant");
@@ -258,7 +259,7 @@ test("an invalid config.toml doesn't stop the clock: it says why, and wakes the 
 });
 
 test("swb quit refuses a running turn, then stops everything, leaving sessions open; any swb restarts a dead clock, with or without a locale", async () => {
-	s = scenario("schedules", "quit");
+	s = piScenario("schedules", "quit");
 	const pi = await launched(s, "pi", "reply up");
 	s.swb("drive", "start");
 	await waitState(s, "the Deck up", (x) => x.ready);

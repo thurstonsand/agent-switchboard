@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 test("Claude Code waiting on a permission prompt reads as blocked, and an upgrade's stop keeps its unsent draft", async () => {
-	s = scenario("harnesses", "claude-blocked", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("harnesses", "claude-blocked", { harnesses: ["claude"] });
 	const claude = await launched(s, "claude", "reply claude up");
 	const note = `${s.project}/note.txt`;
 	const since = type(s, claude.id, `call Write {"file_path":"${note}","content":"hi"}`);
@@ -58,7 +58,7 @@ test("Claude Code waiting on a permission prompt reads as blocked, and an upgrad
 });
 
 test("Claude Code in auto mode reads working while its classifier answers an ask, and blocked on a question for the person", async () => {
-	s = scenario("harnesses", "claude-auto", { packages: [], recorder: true, harnesses: ["claude"] });
+	s = scenario("harnesses", "claude-auto", { harnesses: ["claude"] });
 	claudeAutoMode(s);
 	const claude = await launched(s, "claude", "reply claude up");
 
@@ -93,8 +93,8 @@ test("Claude Code in auto mode reads working while its classifier answers an ask
 	s.save("question.txt", pane(s, claude.id));
 });
 
-test("an idle Codex session nobody is viewing is reaped after reap_after, as pi and Claude Code are", async () => {
-	s = scenario("harnesses", "codex-reap", { packages: [], recorder: true, harnesses: ["codex"] });
+test("an idle Codex session nobody is viewing is reaped after reap_after", async () => {
+	s = scenario("harnesses", "codex-reap", { harnesses: ["codex"] });
 	const [other] = (await seed(s, { turns: ["first"] })) as [string];
 	const codex = await launched(s, "codex", "reply codex up");
 	const hostName = host(s, codex.id);
@@ -113,7 +113,7 @@ test("an idle Codex session nobody is viewing is reaped after reap_after, as pi 
 });
 
 test("Codex's own /archive archives in swb, and a Claude session archiving itself quits when its turn ends", async () => {
-	s = scenario("harnesses", "archive", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	s = scenario("harnesses", "archive", { harnesses: ["claude", "codex"] });
 	const [claude, codex] = await Promise.all([launched(s, "claude", "reply claude up"), launched(s, "codex", "reply codex up")]);
 
 	type(s, codex.id, "/archive");
@@ -140,10 +140,4 @@ test("Codex's own /archive archives in swb, and a Claude session archiving itsel
 	type(s, claude.id, `call swb_update_session {"archived":true}`);
 	await until(() => !entry(s, claude.id).open && !entry(s, claude.id).live, ready, "Claude archived and quit");
 	expect(entry(s, claude.id).cutOff).toBeNull();
-
-	// pi archiving itself from its shell, not its tool, quits when the turn ends too.
-	const pi = await launched(s, "pi", "reply pi up");
-	type(s, pi.id, `call bash {"command":"${s.bin}/swb archive ${pi.id} --from ${pi.id}"}`);
-	await until(() => !entry(s, pi.id).open && !entry(s, pi.id).live, ready, "pi archived and quit");
-	expect(entry(s, pi.id).cutOff).toBeNull();
 });

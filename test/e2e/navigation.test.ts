@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, HeaderStateRow } from "../../packages/cli/src/deck/protocol.ts";
-import { click, cursorTo, entry, headerRows, pickNew, reply, seed, sessionRows, state, waitState } from "./harness/deck.ts";
+import { click, cursorTo, entry, headerRows, pickNew, reply, rowLabel, seed, sessionRows, state, waitState } from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -38,7 +38,7 @@ test("roster navigation: h l space and a header click fold projects; g G jump; M
 	const other = join(s.root, "other");
 	mkdirSync(other);
 	s.swb("drive", "start", "--", "new", "--cwd", other);
-	await waitState(s, "other live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "other live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await reply(s, "there");
 	s.keys("M-a", "h");
 	await waitState(s, "roster focus", (x) => x.focus === "roster");
@@ -81,23 +81,23 @@ test("roster navigation: h l space and a header click fold projects; g G jump; M
 
 	await cursorTo(s, b);
 	await waitState(s, "b live on the Stage", (x) => x.staged.id === b && x.staged.kind === "live");
-	click(s, b.slice(0, 8), [6, otherLine + 1]);
-	await waitState(s, "one click on b focuses its pi", (x) => x.focus === "stage" && x.staged.id === b);
+	click(s, rowLabel(s, b), [6, otherLine + 1]);
+	await waitState(s, "one click on b focuses its agent", (x) => x.focus === "stage" && x.staged.id === b);
 	await Bun.sleep(500);
 	s.keys("M-a", "h");
 	await waitState(s, "back to the roster", (x) => x.focus === "roster");
 	s.keys("M-a", "Tab");
-	await waitState(s, "Tab to pi", (x) => x.focus === "stage");
+	await waitState(s, "Tab to the agent", (x) => x.focus === "stage");
 	s.keys("M-a", "Tab");
 	await waitState(s, "Tab back", (x) => x.focus === "roster");
 	s.keys("M-a", "z");
-	await waitState(s, "the roster hidden from the list, pi focused", (x) => x.layout.rosterHidden && x.focus === "stage");
+	await waitState(s, "the roster hidden from the list, the agent focused", (x) => x.layout.rosterHidden && x.focus === "stage");
 	s.keys("M-a", "z");
-	await waitState(s, "the roster back, pi still focused", (x) => !x.layout.rosterHidden && x.focus === "stage");
+	await waitState(s, "the roster back, the agent still focused", (x) => !x.layout.rosterHidden && x.focus === "stage");
 	s.keys("M-a", "J");
 	await waitState(
 		s,
-		"M-a J stages here, below b, keys stay on pi",
+		"M-a J stages here, below b, keys stay on the agent",
 		(x) => x.cursor === here && x.staged.id === here && x.focus === "stage",
 	);
 	s.keys("M-a", "K");
@@ -110,7 +110,7 @@ test("roster navigation: h l space and a header click fold projects; g G jump; M
 	s.keys("M-a", "k");
 	await waitState(s, "M-a k in the roster stages b again", (x) => x.cursor === b && x.staged.id === b && x.focus === "roster");
 	s.keys("M-a", "l");
-	await waitState(s, "pi again", (x) => x.focus === "stage");
+	await waitState(s, "the agent again", (x) => x.focus === "stage");
 	const lines = s.screen().split("\n");
 	const hint = lines.findIndex((line) => line.includes("hide"));
 	expect(hint).toBeGreaterThan(-1);
@@ -222,7 +222,7 @@ test("[ and ] step back and forward through the sessions I visited, from the ros
 	s.keys("]");
 	await waitState(s, "nothing after b: archived d is passed over", (x) => noLater(x) && x.cursor === b);
 
-	// Resting on c from the roster isn't a Visit; focusing its pi for a second is.
+	// Resting on c from the roster isn't a Visit; focusing its agent for a second is.
 	await cursorTo(s, c);
 	await Bun.sleep(1500);
 	s.keys("[");
@@ -233,7 +233,7 @@ test("[ and ] step back and forward through the sessions I visited, from the ros
 		s,
 		"c live with the keyboard",
 		(x) => x.staged.id === c && x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	await until(() => !entry(s, c).unseen, 3000, "c visited");
 
@@ -242,7 +242,7 @@ test("[ and ] step back and forward through the sessions I visited, from the ros
 		s,
 		"M-a [ from the Stage wakes b and keeps the keyboard",
 		(x) => x.staged.id === b && x.staged.kind === "live" && x.focus === "stage",
-		budgets.piReady,
+		budgets.ready,
 	);
 	expect(state(s).cursor).toBe(b);
 	const screen = s.screen().split("\n");
@@ -269,7 +269,7 @@ test("[ and ] step back and forward through the sessions I visited, from the ros
 	s.keys("M-a", "]");
 	await waitState(s, "nothing after b now", (x) => noLater(x) && x.staged.id === b);
 	s.keys("M-a", "[");
-	await waitState(s, "M-a [ back to a", (x) => x.staged.id === a && x.focus === "stage", budgets.piReady);
+	await waitState(s, "M-a [ back to a", (x) => x.staged.id === a && x.focus === "stage", budgets.ready);
 });
 
 test("the new-session picker hides a dormant transcript, restores it on cancel, and leaves a live harness untouched", async () => {
@@ -287,10 +287,10 @@ test("the new-session picker hides a dormant transcript, restores it on cancel, 
 	await until(() => s.screen().includes("the old conversation is still here"), budgets.settle, "the card restored");
 	expect(entry(s, id).live).toBe(false);
 	s.keys("Enter");
-	await waitState(s, "the live session", (x) => x.focus === "stage" && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "the live session", (x) => x.focus === "stage" && x.staged.kind === "live", budgets.ready);
 	await reply(s, "the live harness stays visible");
 	s.keys("M-a", "n");
-	await waitState(s, "the picker over pi", (x) => x.mode === "picker");
+	await waitState(s, "the picker over the agent", (x) => x.mode === "picker");
 	expect(s.screen()).toContain("the live harness stays visible");
 	expect(entry(s, id).live).toBe(true);
 });
@@ -301,13 +301,13 @@ test("n and M-a n open the picker on the highlighted session's directory, before
 	const elsewhere = join(s.home, "elsewhere");
 	mkdirSync(elsewhere);
 	s.swb("drive", "start", "--", "new", "--cwd", elsewhere);
-	const away = await waitState(s, "a pi elsewhere", (x) => x.staged.kind === "live" && x.staged.id !== null, budgets.piReady);
+	const away = await waitState(s, "an agent elsewhere", (x) => x.staged.kind === "live" && x.staged.id !== null, budgets.ready);
 	await pickNew(s, ["M-a", "n"]);
 	const beside = await waitState(
 		s,
-		"M-a n from pi starts a second",
+		"M-a n from the agent starts a second",
 		(x) => x.staged.kind === "live" && x.staged.id !== null && x.staged.id !== away.staged.id,
-		budgets.piReady,
+		budgets.ready,
 	);
 	expect(beside.focus).toBe("stage");
 	s.keys("M-a", "h");
@@ -318,7 +318,7 @@ test("n and M-a n open the picker on the highlighted session's directory, before
 		s,
 		"n on the elsewhere row",
 		(x) => x.staged.kind === "live" && x.staged.id !== null && x.staged.id !== away.staged.id && x.staged.id !== beside.staged.id,
-		budgets.piReady,
+		budgets.ready,
 	);
 	s.save("n-cursor.txt", s.screen());
 	const cwdOf = (id: string | null) => s.query<{ cwd: string }>("SELECT cwd FROM runtimes WHERE session_id = ?", id)[0]?.cwd;

@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { agentStep, readerQuestion } from "./fakes/agent.ts";
+import { agentStep, readerQuestion, repliedSignal } from "../fakes/agent.ts";
 
 // Scripted turns for e2e scenarios. The user's prompt picks the script:
 //   reply <text>      answer with <text>
@@ -31,16 +31,13 @@ import { agentStep, readerQuestion } from "./fakes/agent.ts";
 //   tools [name]      signal the active tool names as `tools` or `tools.<name>`, and answer "tools listed"
 //   tell <harness> <m>, launch <harness> <title>, show <title>, update <title> <json>   use swb's tools as fakes/agent.ts scripts them
 // A message from another session (it starts "Message from session") whose body is `reply <n>` is answered like it.
-//   archive <text>    call swb_update_session to archive itself, then answer "tool done <text>"
 // "Continue where you left off.", which waking a cut-off session sends, is answered "continued".
 // The prompt a reload to carry on sends a session that wasn't cut off is answered "reloaded", its system prompt saved as
 // reloaded.system before the turn starts.
-// A pi that starts while start.hold exists signals start.entered and blocks until start.release.
 // A turn that starts while turn.hold exists signals turn.entered and waits for turn.release before agent_start.
 // A pi that shuts down while shutdown.hold exists signals shutdown.entered and waits for shutdown.release.
 // Every SIGTERM a pi receives appends its pid to sigterm.
 // pi-sessions' handoff extraction is answered with a fixed briefing.
-// `archive flaky` fails its post-tool reply once with a retryable provider error.
 // `/e2e-kick <prompt>` starts a turn with a custom message, the way a pi-sessions handoff child kicks off.
 // `/e2e-busy <ms>` blocks pi's event loop that long, as a heavy render does: signals that land meanwhile wait.
 // Raw terminal input is appended to input.log as JSON lines; `/e2e-bg` asks the terminal for its background (OSC 11) and palette color 9 (OSC 4).
@@ -83,12 +80,6 @@ export default function (pi: ExtensionAPI) {
 			writeFileSync(join(signals, "reloaded.system"), event.systemPrompt);
 		}
 	});
-	if (process.env.SWB_E2E_LOGIN_SHELL) signal("login-shell");
-	if (existsSync(join(signals, "start.hold"))) {
-		signal("start.entered");
-		const sleeper = new Int32Array(new SharedArrayBuffer(4));
-		while (!existsSync(join(signals, "start.release"))) Atomics.wait(sleeper, 0, 0, 50);
-	}
 	const faux = fauxProvider({
 		tokensPerSecond: 10_000,
 		...(existsSync(join(signals, "recall.reasoning")) ? { models: [{ id: "faux-1", reasoning: true }] } : {}),
@@ -123,6 +114,10 @@ export default function (pi: ExtensionAPI) {
 				: text(last).trim() === "" && context.messages.at(-2)?.role === "toolResult"
 					? context.messages.at(-2)
 					: undefined;
+		if (promptText === "archive flaky" && toolRes && !existsSync(join(signals, "flaky.failed"))) {
+			signal("flaky.failed");
+			return fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 service unavailable" });
+		}
 		const step = typed ? agentStep(promptText, toolRes ? text(toolRes) : null) : null;
 		if (step && "tool" in step) return fauxAssistantMessage(fauxToolCall(step.tool, step.args as never), { stopReason: "toolUse" });
 		if (step) return fauxAssistantMessage(step.text);
@@ -146,10 +141,6 @@ export default function (pi: ExtensionAPI) {
 					{ stopReason: "toolUse" },
 				);
 			}
-			if (prompt === "archive flaky" && !existsSync(join(signals, "flaky.failed"))) {
-				signal("flaky.failed");
-				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 service unavailable" });
-			}
 			return fauxAssistantMessage(`tool done ${prompt.split(" ").slice(1).join(" ")}`);
 		}
 		const prompt = text(last).trim();
@@ -167,7 +158,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		const relayed = /wake-reply (\S+)/.exec(prompt);
 		if (relayed && !prompt.startsWith("message ")) {
-			signal(`replied.${relayed[1]}`);
+			signal(repliedSignal(relayed[1] as string));
 			return fauxAssistantMessage(relayed[1] as string);
 		}
 		const child = /reply child (\S+)/.exec(prompt);
@@ -181,7 +172,7 @@ export default function (pi: ExtensionAPI) {
 			const body = prompt.split("\n\n")[1] ?? "";
 			const replied = /^reply (\S+)/.exec(body);
 			if (replied) {
-				signal(`replied.${replied[1]}`);
+				signal(repliedSignal(replied[1] as string));
 				return fauxAssistantMessage(`got ${replied[1]}`);
 			}
 			return fauxAssistantMessage(`got ${body}`);
@@ -190,7 +181,7 @@ export default function (pi: ExtensionAPI) {
 		const arg = rest.join(" ");
 		switch (verb) {
 			case "reply":
-				signal(`replied.${arg}`);
+				signal(repliedSignal(arg));
 				return fauxAssistantMessage(arg);
 			case "tool":
 				return fauxAssistantMessage(fauxToolCall("bash", { command: `echo ${arg}` }), { stopReason: "toolUse" });
@@ -238,8 +229,6 @@ export default function (pi: ExtensionAPI) {
 				);
 			case "reach":
 				return fauxAssistantMessage(fauxToolCall("session_list", {}), { stopReason: "toolUse" });
-			case "archive":
-				return fauxAssistantMessage(fauxToolCall("swb_update_session", { archived: true }), { stopReason: "toolUse" });
 			case "attention":
 				return fauxAssistantMessage(fauxToolCall("e2e_attention", { name: arg }), { stopReason: "toolUse" });
 			case "confirm":

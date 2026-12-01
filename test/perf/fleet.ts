@@ -1,20 +1,20 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { budgets, type LsEntry, type Scenario, until } from "../e2e/harness/index.ts";
+import { budgets, type Harness, type LsEntry, type Scenario, until } from "../e2e/harness/index.ts";
 
 // A roster the size of a heavy user's: one real session per harness, launched and settled through swb, then cloned
-// into many dormant pi sessions across many Projects. Each clone is a copy of the real pi's own transcript with its
+// into many dormant agent sessions across many Projects. Each clone is a copy of the real agent's own transcript with its
 // id and directory swapped, and rows like the ones its line wrote, so cards, Peeks, and wakes read real files.
 
 /** A session started through swb with `briefing`, its first turn settled, and its harness stopped: dormant and Unseen. */
-export async function dormant(s: Scenario, harness: "pi" | "claude" | "codex", briefing: string, cwd = s.project): Promise<string> {
+export async function dormant(s: Scenario, harness: Harness, briefing: string, cwd = s.project): Promise<string> {
 	const id = await launched(s, harness, briefing, cwd);
 	stop(s, id);
 	return id;
 }
 
 /** A live, idle session started through swb with `briefing`. */
-export async function launched(s: Scenario, harness: "pi" | "claude" | "codex", briefing: string, cwd = s.project): Promise<string> {
+export async function launched(s: Scenario, harness: Harness, briefing: string, cwd = s.project): Promise<string> {
 	const proc = Bun.spawn([`${s.bin}/swb`, "launch", "--harness", harness, "--cwd", cwd], {
 		env: s.env,
 		cwd: s.project,
@@ -65,7 +65,7 @@ export function stop(s: Scenario, id: string): void {
 export type Fleet = { ids: string[]; projects: string[]; long: string | null };
 
 /**
- * Clones the pi session `template` `sessions` times across `projects` directories: a tenth archived, a tenth
+ * Clones the agent session `template` `sessions` times across `projects` directories: a tenth archived, a tenth
  * Inactive, a fifth Unseen. `longTurns` makes one more, titled "Long conversation", with that many extra turns.
  */
 export function fleet(s: Scenario, template: string, options: { sessions: number; projects: number; longTurns: number }): Fleet {
@@ -87,7 +87,7 @@ export function fleet(s: Scenario, template: string, options: { sessions: number
 	let long: string | null = null;
 	try {
 		const insert = db.prepare(
-			"INSERT INTO sessions (session_id, harness, cwd, project_root, transcript, title, phase, created_at, last_prompt_at, last_settled_at) VALUES (?, 'pi', ?, ?, ?, ?, 'idle', ?, ?, ?)",
+			"INSERT INTO sessions (session_id, harness, cwd, project_root, transcript, title, phase, created_at, last_prompt_at, last_settled_at) VALUES (?, 'agent', ?, ?, ?, ?, 'idle', ?, ?, ?)",
 		);
 		const marks = db.prepare("INSERT INTO marks (session_id, archived_at, visited_at) VALUES (?, ?, ?)");
 		db.transaction(() => {
@@ -115,14 +115,14 @@ export function fleet(s: Scenario, template: string, options: { sessions: number
 	return { ids, projects, long };
 }
 
-/** Appends `turns` prompt-and-reply pairs of about a kilobyte each to a pi transcript. */
+/** Appends `turns` prompt-and-reply pairs of about a kilobyte each to an agent transcript. */
 function lengthen(path: string, turns: number): void {
 	const words = "the quick brown fox jumps over the lazy dog while the build runs and the tests pass ".repeat(12);
 	const pairs = Array.from({ length: turns }, (_, i): [string, string] => [`user turn ${i}: ${words}`, `assistant turn ${i}: ${words}`]);
 	append(path, pairs);
 }
 
-/** Appends one prompt and its reply to a pi transcript, as its pi would have. */
+/** Appends one prompt and its reply to an agent transcript, as its agent would have. */
 export function say(path: string, prompt: string, reply: string): void {
 	append(path, [[prompt, reply]]);
 }

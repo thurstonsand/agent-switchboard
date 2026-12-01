@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, readlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { config, cursorTo, entry, reply, seed, state, waitState } from "./harness/deck.ts";
+import { outsideTurn } from "./harness/agents.ts";
+import { config, cursorTo, entry, reply, rowLabel, seed, state, waitState } from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -21,7 +22,7 @@ test("swb open selects an Inactive session, opening its section", async () => {
 	s.swb("drive", "start");
 	await cursorTo(s, a);
 	s.keys("Enter");
-	const up = await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
+	const up = await waitState(s, "a live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
 	await until(() => entry(s, a).unseen === false, budgets.settle, "a visited");
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(up.staged.host as string));
 	await until(() => !entry(s, a).live, budgets.settle, "a dormant");
@@ -61,7 +62,7 @@ test("swb_show_session moves the Deck onto the session it names while the Deck s
 	s = scenario("phase2", "show");
 	const [a, b] = (await seed(s, { turns: ["alpha"], title: "alpha" }, { turns: ["beta"], title: "beta" })) as [string, string];
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the caller live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "the caller live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await reply(s, "caller");
 	const caller = state(s).staged.id as string;
 
@@ -69,7 +70,7 @@ test("swb_show_session moves the Deck onto the session it names while the Deck s
 	s.keys("-l", `call swb_show_session {"session":"${a}"}`, "Enter");
 	await waitState(s, "alpha shown", (x) => x.cursor === a && x.staged.id === a);
 	// Dormant until now, it starts with the keyboard on it, as a click on its row would.
-	const live = await waitState(s, "alpha live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
+	const live = await waitState(s, "alpha live", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
 	expect(live.focus).toBe("stage");
 	expect(entry(s, a).live).toBe(true);
 	s.save("shown.txt", s.screen());
@@ -91,7 +92,7 @@ test("swb_show_session moves the Deck onto the session it names while the Deck s
 
 	// Untouched through its hold, the word stays until the first key after it.
 	s.keys("-l", `call swb_show_session {"session":"${b}"}`, "Enter");
-	await waitState(s, "beta live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "beta live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.ready);
 	await until(() => arrived("alpha"), budgets.settle, "word from alpha");
 	await Bun.sleep(11_000);
 	expect(arrived("alpha")).toBe(true);
@@ -106,7 +107,7 @@ test("a session woken from its card and stopped again shows the turns it took me
 	await cursorTo(s, id);
 	await until(() => s.screen().includes("before"), budgets.settle, "the dormant card");
 	s.keys("Enter");
-	await waitState(s, "its pi up", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "its agent up", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await reply(s, "meanwhile");
 	s.keys("M-a", "x");
 	await waitState(s, "stopped, on its card", (x) => x.staged.id === id && x.staged.kind !== "live");
@@ -120,17 +121,8 @@ test("a dormant session's card shows a turn its transcript took while the cursor
 	await cursorTo(s, a);
 	await until(() => s.screen().includes("before"), budgets.settle, "a's dormant card");
 	await cursorTo(s, b);
-	// As a pi resumed outside swb would write it.
-	const [{ transcript }] = s.query<{ transcript: string }>("select transcript from sessions where session_id = ?", a) as [
-		{ transcript: string },
-	];
-	const parentId = (JSON.parse(readFileSync(transcript, "utf8").trim().split("\n").at(-1) as string) as { id: string }).id;
-	const turn = (id: string, parent: string, role: string, text: string) =>
-		JSON.stringify({ type: "message", id, parentId: parent, message: { role, content: [{ type: "text", text }] } });
-	appendFileSync(
-		transcript,
-		`${turn("outside1", parentId, "user", "asked outside")}\n${turn("outside2", "outside1", "assistant", "answered outside")}\n`,
-	);
+	// As its harness resumed outside swb would write it.
+	outsideTurn(s, a, "asked outside", "answered outside");
 	await cursorTo(s, a);
 	await until(() => s.screen().includes("answered outside"), budgets.settle, "the outside turn on a's card");
 });
@@ -150,7 +142,7 @@ test("a dormant card shows the whole conversation, newest at the bottom, cropped
 	expect(screen).toContain("…");
 	// Its state is the Peek's to say, and the card doesn't say it again.
 	expect(screen).not.toContain("dormant");
-	const y = screen.split("\n").findIndex((line) => line.includes(id.slice(0, 8)));
+	const y = screen.split("\n").findIndex((line) => line.includes(rowLabel(s, id)));
 	s.swb("drive", "move", "10", String(y));
 	await waitState(s, "its Peek", (x) => x.peek?.id === id);
 	await until(() => s.screen().includes("dormant"), budgets.settle, "the Peek drawn");

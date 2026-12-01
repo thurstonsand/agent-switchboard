@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../packages/cli/src/deck/protocol.ts";
 import { type } from "./harness/agents.ts";
@@ -27,7 +27,7 @@ test("w wakes a dormant session to live while the keyboard stays in the roster",
 	expect(loading.focus).toBe("roster");
 	expect(loading.waking).toEqual([{ id, keyboardWaiting: false }]);
 	s.save("loading.txt", s.screen());
-	const up = await waitState(s, "live", (x) => x.staged.kind === "live", budgets.piReady);
+	const up = await waitState(s, "live", (x) => x.staged.kind === "live", budgets.ready);
 	expect(up.focus).toBe("roster");
 	expect(entry(s, id).live).toBe(true);
 	expect(s.signal("login-shell")).not.toBe("");
@@ -35,11 +35,11 @@ test("w wakes a dormant session to live while the keyboard stays in the roster",
 
 	s.keys("x");
 	await waitState(s, "x stops it", (x) => x.staged.kind === "exited");
-	await until(() => !entry(s, id).live, budgets.settle, "its pi gone");
+	await until(() => !entry(s, id).live, budgets.settle, "its agent gone");
 	expect(entry(s, id)).toMatchObject({ open: true, cutOff: null });
 });
 
-test("Enter on a dormant row puts the keyboard on its pi as it comes up; Enter then Esc backs out while pi still starts", async () => {
+test("Enter on a dormant row puts the keyboard on its agent as it comes up; Enter then Esc backs out while agent still starts", async () => {
 	s = scenario("phase2", "enter-wake");
 	const [a, b] = (await seed(s, { turns: ["alpha"] }, { turns: ["beta"] })) as [string, string];
 	s.swb("drive", "start");
@@ -48,7 +48,7 @@ test("Enter on a dormant row puts the keyboard on its pi as it comes up; Enter t
 	const loading = await waitState(s, "loading with the keyboard", (x) => x.staged.kind === "loading" && x.focus === "stage");
 	expect(loading.waking).toEqual([{ id: a, keyboardWaiting: true }]);
 	s.save("enter-loading.txt", s.screen());
-	await waitState(s, "live", (x) => x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "live", (x) => x.staged.kind === "live", budgets.ready);
 	expect(state(s).focus).toBe("stage");
 	await reply(s, "typed-after-wake");
 	s.save("enter-live.txt", s.screen());
@@ -59,36 +59,38 @@ test("Enter on a dormant row puts the keyboard on its pi as it comes up; Enter t
 	mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
 	writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
 	s.keys("Enter");
-	await until(() => s.signal("start.entered"), budgets.piReady, "b's pi held mid-start");
-	// Past its card, the Stage shows b's pi itself, which isn't up to hear Esc.
-	await waitState(s, "keyboard on b's starting pi", (x) => x.staged.id === b && x.staged.kind === "loading" && x.focus === "stage");
-	await until(() => s.screen().includes("esc roster"), budgets.settle, "esc roster while b's pi starts");
+	await until(() => s.signal("start.entered"), budgets.ready, "b's agent held mid-start");
+	// Past its card, the Stage shows b's agent itself, which isn't up to hear Esc.
+	await waitState(s, "keyboard on b's starting agent", (x) => x.staged.id === b && x.staged.kind === "loading" && x.focus === "stage");
+	await until(() => s.screen().includes("esc roster"), budgets.settle, "esc roster while b's agent starts");
 	s.keys("Escape");
 	const back = await waitState(s, "back in the roster", (x) => x.focus === "roster");
 	expect(back.waking.every((w) => !w.keyboardWaiting)).toBe(true);
 	release(s, "start");
-	await until(() => entry(s, b).live, budgets.piReady, "b live after backing out");
-	await waitState(s, "b live on the Stage", (x) => x.staged.id === b && x.staged.kind === "live", budgets.piReady);
+	await until(() => entry(s, b).live, budgets.ready, "b live after backing out");
+	await waitState(s, "b live on the Stage", (x) => x.staged.id === b && x.staged.kind === "live", budgets.ready);
 	expect(state(s).focus).toBe("roster");
-	expect(readFileSync(join(s.home, "e2e-signals/input.log"), "utf8").split("\n")).not.toContain(JSON.stringify("\x1b"));
+	// What reached b's harness while it started, as its wrapper took it in.
+	expect(existsSync(join(s.home, "e2e-signals/start.input"))).toBe(true);
+	expect(s.signal("start.input")).not.toContain("\x1b");
 	s.save("esc-live.txt", s.screen());
 
 	s.keys("Enter");
-	await waitState(s, "keyboard in b's pi", (x) => x.focus === "stage");
+	await waitState(s, "keyboard in b's agent", (x) => x.focus === "stage");
 	s.keys("M-a", "q");
-	await until(() => s.swbTry("drive", "state").code !== 0, 5000, "M-a q takes the terminal off the Deck from pi");
+	await until(() => s.swbTry("drive", "state").code !== 0, 5000, "M-a q takes the terminal off the Deck from the agent");
 	s.save("prefix-q.txt", s.screen());
 	expect(s.tmux(s.servers.sessions, "list-sessions", "-F", "#{session_name}").split("\n")).toContain("deck");
 	expect(entry(s, a).live && entry(s, b).live).toBe(true);
 });
 
-test("M-a J from pi onto a dormant session leaves it asleep, and a key on its card wakes it into pi", async () => {
+test("M-a J from the agent onto a dormant session leaves it asleep, and a key on its card wakes it into the agent", async () => {
 	s = scenario("phase2", "stage-key-wake");
 	const [a, b] = (await seed(s, { turns: ["alpha"] }, { turns: ["beta"] })) as [string, string];
 	s.swb("drive", "start");
 	await cursorTo(s, a);
 	s.keys("Enter");
-	const live = await waitState(s, "a live with the keyboard", (x) => x.staged.id === a && x.staged.kind === "live", budgets.piReady);
+	const live = await waitState(s, "a live with the keyboard", (x) => x.staged.id === a && x.staged.kind === "live", budgets.ready);
 	expect(live.focus).toBe("stage");
 
 	s.keys("M-a", rowIndex(live, b) > rowIndex(live, a) ? "J" : "K");
@@ -99,13 +101,13 @@ test("M-a J from pi onto a dormant session leaves it asleep, and a key on its ca
 	s.save("asleep.txt", s.screen());
 
 	s.keys("Enter");
-	await waitState(s, "b live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.piReady);
+	await waitState(s, "b live", (x) => x.staged.id === b && x.staged.kind === "live", budgets.ready);
 	expect(state(s).focus).toBe("stage");
 	await reply(s, "typed-after-key-wake");
 	s.save("woken.txt", s.screen());
 });
 
-test("moving the cursor while n's pi starts stages that row, and the pi landing doesn't take it back", async () => {
+test("moving the cursor while n's agent starts stages that row, and the agent landing doesn't take it back", async () => {
 	s = scenario("phase2", "new-then-move");
 	const [a, b] = (await seed(s, { turns: ["a"] }, { turns: ["b"] })) as [string, string];
 	s.swb("drive", "start");
@@ -114,7 +116,7 @@ test("moving the cursor while n's pi starts stages that row, and the pi landing 
 	mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
 	writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
 	await pickNew(s);
-	await until(() => s.signal("start.entered"), budgets.piReady, "the new pi held mid-start");
+	await until(() => s.signal("start.entered"), budgets.ready, "the new agent held mid-start");
 	await waitState(s, "stage focus", (x) => x.focus === "stage");
 	s.keys("M-a", "h");
 	await waitState(s, "roster focus", (x) => x.focus === "roster");
@@ -124,9 +126,9 @@ test("moving the cursor while n's pi starts stages that row, and the pi landing 
 	release(s, "start");
 	const landed = await waitState(
 		s,
-		"the new pi's row",
+		"the new agent's row",
 		(x) => x.waking.length === 0 && sessionRows(x).some((r) => r.provisional),
-		budgets.piReady,
+		budgets.ready,
 	);
 	expect(landed).toMatchObject({ cursor: b, staged: { id: b } });
 	s.save("landed.txt", s.screen());
@@ -138,7 +140,7 @@ test("a new session whose directory is gone before Enter fails back to the roste
 	const doomed = join(s.root, "doomed");
 	mkdirSync(doomed);
 	s.swb("drive", "start", "--", "new", "--cwd", doomed);
-	await waitState(s, "the doomed pi up", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.piReady);
+	await waitState(s, "the doomed agent up", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	// A first turn records it, so the picker lists its directory.
 	await reply(s, "doomed");
 	s.swb("quit");
@@ -164,10 +166,10 @@ test("a new session whose directory is gone before Enter fails back to the roste
 	expect(st.toasts.map((t) => t.text).join()).toContain("doomed");
 });
 
-test("n and swb new show the new pi as a provisional row before any prompt; /new inside it moves the selection", async () => {
+test("n and swb new show the new agent as a provisional row before any prompt; /new inside it moves the selection", async () => {
 	s = scenario("phase2", "provisional");
 	s.swb("drive", "start", "--", "new");
-	const first = await waitState(s, "the new pi live", (x) => x.staged.kind === "live", budgets.piReady);
+	const first = await waitState(s, "the new agent live", (x) => x.staged.kind === "live", budgets.ready);
 	const row = sessionRows(first).find((r) => r.id === first.staged.id) as SessionStateRow;
 	expect(row).toMatchObject({ provisional: true, title: first.staged.id });
 	expect(first.cursor).toBe(first.staged.id);
@@ -177,7 +179,7 @@ test("n and swb new show the new pi as a provisional row before any prompt; /new
 	s.save("swb-new.txt", s.screen());
 
 	s.keys("-l", "/new", "Enter");
-	const moved = await waitState(s, "the selection on the /new pi", (x) => x.staged.kind === "live" && x.staged.id !== first.staged.id);
+	const moved = await waitState(s, "the selection on the /new agent", (x) => x.staged.kind === "live" && x.staged.id !== first.staged.id);
 	expect(moved.cursor).toBe(moved.staged.id);
 	expect(sessionRows(moved).find((r) => r.id === moved.staged.id)).toMatchObject({ provisional: true });
 	s.save("slash-new.txt", s.screen());
@@ -185,7 +187,7 @@ test("n and swb new show the new pi as a provisional row before any prompt; /new
 	s.keys("M-a", "h");
 	await waitState(s, "roster focus", (x) => x.focus === "roster");
 	await pickNew(s);
-	const third = await waitState(s, "n's pi live", (x) => x.staged.kind === "live" && x.staged.id !== moved.staged.id, budgets.piReady);
+	const third = await waitState(s, "n's agent live", (x) => x.staged.kind === "live" && x.staged.id !== moved.staged.id, budgets.ready);
 	expect(third.focus).toBe("stage");
 	expect(
 		sessionRows(third)
@@ -205,21 +207,21 @@ test("what a launch gives, its parent and Group, goes to the first session its p
 	const groupOfStaged = (x: DeckState) => sessionRows(x).find((r) => r.id === x.staged.id && r.provisional)?.group;
 	const first = await waitState(
 		s,
-		"n's pi in lab",
+		"n's agent in lab",
 		(x) => x.staged.kind === "live" && x.staged.id !== base && groupOfStaged(x) === "lab",
-		budgets.piReady,
+		budgets.ready,
 	);
 
 	// Nothing recorded yet, so the Group is still the launch's to give: the /new session takes it.
 	s.keys("-l", "/new", "Enter");
-	const second = await waitState(s, "the /new pi in lab", (x) => x.staged.id !== first.staged.id && groupOfStaged(x) === "lab");
+	const second = await waitState(s, "the /new agent in lab", (x) => x.staged.id !== first.staged.id && groupOfStaged(x) === "lab");
 	await reply(s, "second");
 	await until(() => entry(s, second.staged.id as string)?.group === "lab", budgets.settle, "the second recorded in lab");
 	expect(s.query("SELECT 1 FROM sessions WHERE session_id = ?", first.staged.id)).toEqual([]);
 
 	// Once one has, a /new after it starts in no Group, and the roster shows it there before its first prompt.
 	s.keys("-l", "/new", "Enter");
-	await waitState(s, "the next /new pi in no Group", (x) => x.staged.id !== second.staged.id && groupOfStaged(x) === null);
+	await waitState(s, "the next /new agent in no Group", (x) => x.staged.id !== second.staged.id && groupOfStaged(x) === null);
 	s.save("group-new.txt", s.screen());
 
 	// Likewise a parent: a launched child's /new, after its first turn, is no one's child, in no Group.

@@ -1,6 +1,7 @@
 import { afterEach, test } from "bun:test";
-import { cardEndings } from "./harness/agents.ts";
-import { type Scenario, scenario } from "./harness/index.ts";
+import { cardEndings } from "../harness/agents.ts";
+import type { Scenario } from "../harness/index.ts";
+import { piScenario } from "./harness.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
 
@@ -18,6 +19,6 @@ afterEach(async () => {
 });
 
 test("a dormant pi session's card ends where its last turn stopped: cut off, stopped, or errored; waking it continues only a cut-off turn", async () => {
-	s = scenario("harnesses", "endings-pi", { packages: [], recorder: true, harnesses: [] });
+	s = piScenario("harnesses", "endings-pi", { harnesses: [] });
 	await cardEndings(s, "pi");
 });

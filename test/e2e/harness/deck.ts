@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, HeaderStateRow, SessionStateRow } from "../../../packages/cli/src/deck/protocol.ts";
+import type { Harness } from "../../../packages/shared/src/index.ts";
+import { repliedSignal } from "../fakes/agent.ts";
+import { host, type } from "./agents.ts";
 import { budgets, type LsEntry, type Scenario, until } from "./index.ts";
 
 export function sessionRows(st: DeckState): SessionStateRow[] {
@@ -70,7 +73,7 @@ export function entry(s: Scenario, id: string): LsEntry {
 }
 
 /** The host of every harness on the sessions server. */
-export function piSessions(s: Scenario): string[] {
+export function hosts(s: Scenario): string[] {
 	return s.tmux(s.servers.sessions, "list-panes", "-a", "-F", "#{@swb_host}").split("\n").filter(Boolean);
 }
 
@@ -120,12 +123,12 @@ export async function pickNew(
 	deck.keys("Enter");
 }
 
-/** Prompts the pi on the Stage and waits for its scripted reply, and for the turn to be over. */
+/** Prompts the session on the Stage and waits for its scripted reply, and for the turn to be over. */
 export async function reply(s: Scenario, text: string): Promise<void> {
 	const id = state(s).staged.id as string;
 	const since = Date.now();
 	s.keys("-l", `reply ${text}`, "Enter");
-	await until(() => s.signal(`replied.${text}`) !== "", budgets.settle, `reply ${text}`);
+	await until(() => s.signal(repliedSignal(text)) !== "", budgets.settle, `reply ${text}`);
 	await until(
 		() => s.ls().some((e) => e.id === id && e.activity === "idle" && e.activityAt >= since),
 		budgets.settle,
@@ -133,45 +136,50 @@ export async function reply(s: Scenario, text: string): Promise<void> {
 	);
 }
 
-/** Dormant, Unseen conversations, made through /new in one headless pi. No Deck needs to watch fixture setup. */
+/** Dormant, Unseen conversations, each launched on the default preset and left to settle. No Deck needs to watch fixture setup. */
 export async function seed(s: Scenario, ...conversations: { turns: string[]; title?: string }[]): Promise<string[]> {
 	const ids: string[] = [];
-	const first = conversations[0];
-	if (!first) return ids;
-	let id = await launched(s, `reply ${first.turns[0]}`, { cwd: s.project });
-	const { tmux_session: host } = s.query("SELECT tmux_session FROM runtimes WHERE session_id = ?", id)[0] as { tmux_session: string };
-	const prompt = (text: string) => {
-		s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host), "-l", text);
-		s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host), "Enter");
-	};
 	for (const { turns, title } of conversations) {
-		if (ids.length > 0) {
-			prompt("/new");
-			id = await until(
-				() => {
-					const row = s.query<{ session_id: string }>("SELECT session_id FROM runtimes WHERE tmux_session = ?", host)[0];
-					return row && row.session_id !== ids.at(-1) && row.session_id;
-				},
+		const [first, ...rest] = turns as [string, ...string[]];
+		const id = await launched(s, `reply ${first}`, { cwd: s.project });
+		for (const turn of rest) {
+			const since = Date.now();
+			type(s, id, `reply ${turn}`);
+			await until(() => s.signal(repliedSignal(turn)) !== "", budgets.settle, `reply ${turn}`);
+			await until(
+				() => entry(s, id).activity === "idle" && entry(s, id).activityAt >= since,
 				budgets.settle,
-				"the next conversation",
+				`reply ${turn}, its turn over`,
 			);
 		}
-		for (const turn of turns.slice(ids.length === 0 ? 1 : 0)) {
-			prompt(`reply ${turn}`);
-			await until(() => s.signal(`replied.${turn}`) !== "", budgets.settle, `reply ${turn}`);
-		}
 		if (title) {
-			prompt(`/name ${title}`);
+			swbFrom(s, id, "update", { title });
 			await until(() => entry(s, id)?.title === title, budgets.settle, `${title} titled`);
 		}
 		await until(() => s.ls().some((row) => row.id === id && row.activity === "idle" && row.unseen), budgets.settle, "idle and Unseen");
 		ids.push(id);
 	}
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host));
+	for (const id of ids) s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, id)));
 	await until(() => s.ls().every((row) => !ids.includes(row.id) || !row.live), budgets.settle, "seeded conversations dormant");
 	// The scenario's first Deck starts where a fresh one would, on the newest session.
 	s.query("DELETE FROM deck_layout");
 	return ids;
+}
+
+/** Runs an swb line command as session `from`'s agent would, with `body` as its JSON input; throws on a non-zero exit. */
+export function swbFrom(s: Scenario, from: string, command: string, body: Record<string, unknown>): string {
+	const run = Bun.spawnSync([`${s.bin}/swb`, command, "--from", from], {
+		env: s.env,
+		cwd: s.project,
+		stdin: Buffer.from(JSON.stringify(body)),
+	});
+	if (run.exitCode !== 0) throw new Error(`swb ${command} --from ${from}: ${run.stderr.toString()}`);
+	return run.stdout.toString();
+}
+
+/** The start of a session's row as the roster draws it: its title, or with none its id. */
+export function rowLabel(s: Scenario, id: string): string {
+	return (entry(s, id).title ?? id).slice(0, 8);
 }
 
 export function rowIndex(st: DeckState, id: string): number {
@@ -238,7 +246,7 @@ export function terminal(s: Scenario, name: string, command: string, size = "140
 						return false;
 					}
 				},
-				budgets.piReady,
+				budgets.ready,
 				`a ready Deck on terminal ${name}`,
 			);
 		},
@@ -253,13 +261,16 @@ export function terminal(s: Scenario, name: string, command: string, size = "140
 	};
 }
 
-/** `swb launch` as session_launch runs it for a pi, from `from` when given, with the briefing on stdin. */
+/**
+ * `swb launch` as session_launch runs it, on the default preset unless `harness` names one, from `from` when given,
+ * with the briefing on stdin.
+ */
 export async function launchTry(
 	s: Scenario,
 	briefing: string,
-	options: { cwd?: string; from?: string; title?: string; group?: string | null } = {},
+	options: { cwd?: string; from?: string; title?: string; group?: string | null; harness?: Harness } = {},
 ): Promise<{ code: number; out: string; err: string }> {
-	const args = ["--harness", "pi"];
+	const args = options.harness ? ["--harness", options.harness] : [];
 	if (options.cwd) args.push("--cwd", options.cwd);
 	if (options.from) args.push("--from", options.from);
 	if (options.title) args.push("--title", options.title);
@@ -276,15 +287,15 @@ export async function launchTry(
 	return { code, out, err };
 }
 
-/** A pi session launched as `launchTry` does, once its first turn has settled; returns its id. */
+/** A session launched as `launchTry` does, once its first turn has settled; returns its id. */
 export async function launched(
 	s: Scenario,
 	briefing: string,
-	options: { cwd?: string; from?: string; title?: string; group?: string | null } = {},
+	options: { cwd?: string; from?: string; title?: string; group?: string | null; harness?: Harness } = {},
 ): Promise<string> {
 	const { code, out, err } = await launchTry(s, briefing, options);
 	if (code !== 0) throw new Error(`swb launch exited ${code}: ${err}`);
 	const id = (JSON.parse(out) as { output: { id: string } }).output.id;
-	await until(() => entry(s, id)?.activity === "idle" && entry(s, id).unseen, budgets.piReady, `${options.title ?? briefing} settled`);
+	await until(() => entry(s, id)?.activity === "idle" && entry(s, id).unseen, budgets.ready, `${options.title ?? briefing} settled`);
 	return id;
 }

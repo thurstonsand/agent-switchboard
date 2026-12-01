@@ -1,9 +1,9 @@
 import { entry } from "./deck.ts";
-import { type LsEntry, type Scenario, until } from "./index.ts";
+import { type Harness, type LsEntry, type Scenario, until } from "./index.ts";
 
 export const ready = 60_000;
 
-export async function launched(s: Scenario, harness: "pi" | "claude" | "codex", briefing: string): Promise<LsEntry> {
+export async function launched(s: Scenario, harness: Harness, briefing: string): Promise<LsEntry> {
 	const out = JSON.parse(
 		await Bun.spawn([`${s.bin}/swb`, "launch", "--harness", harness, "--cwd", s.project], {
 			env: s.env,
