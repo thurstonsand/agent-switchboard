@@ -8,7 +8,7 @@ import type { DeckLayout } from "../store.ts";
 import type { Ending } from "../transcripts/conversation.ts";
 import type { CheckoutBranch, WorktreeContext } from "../wt.ts";
 
-/** One roster entry: a Session, or a live pi that has had no prompt yet (provisional, titled by its id). */
+/** One roster entry: a Session, or a live agent that has had no prompt yet (provisional, titled by its id). */
 export type Entry = SessionState & {
 	view: View;
 	/** The agent's side of split's divider, as dragged for it; null follows agent_width. */
@@ -28,12 +28,12 @@ export type Entry = SessionState & {
 
 export type Snapshot = {
 	entries: Entry[];
-	/** Every pi tmux session on the sessions server, recorded or still starting. */
+	/** Every agent's tmux session on the sessions server, recorded or still starting. */
 	hosts: string[];
 	/** Each directory's Editor, by its tmux session. */
 	editors: Record<string, string>;
 	shells: Record<string, string>;
-	/** The last lines of each pi this Deck launched that died before it registered, by its tmux session. */
+	/** The last lines of each agent this Deck launched that died before it registered, by its tmux session. */
 	died: Record<string, string[]>;
 	serverUp: boolean;
 	/** The swb that last configured the sessions server. */

@@ -162,7 +162,7 @@ type StageState = {
 	/** The session on the Stage, or the pending new session (id null) when `new` is starting. */
 	staged: string | null;
 	stagedAt: number;
-	/** A session whose pi quit or failed while on view: a card until `w` or Enter. */
+	/** A session whose agent quit or failed while on view: a card until `w` or Enter. */
 	ended: { id: string; failed: boolean; lines: string[] } | null;
 	/** While `new` starts, the Stage holds on its loading card until the cursor is moved. */
 	holdForNew: boolean;
@@ -248,7 +248,7 @@ export type Model = {
 	started: boolean;
 	/** What a swb asked of the Deck before its first snapshot, which acts on it; a new session doesn't wait for that. */
 	intent: DeckIntent | null;
-	/** `-c`: the session whose pi takes the keyboard once the Stage is up. */
+	/** `-c`: the session whose agent takes the keyboard once the Stage is up. */
 	continueTo: Entry | null;
 	// The cursor's background is mixed from the terminal's own background and foreground, as pi's system theme
 	// does. Until the terminal reports its colors, reverse video stands in. The row under the pointer gets a fainter mix

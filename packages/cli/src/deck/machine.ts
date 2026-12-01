@@ -362,7 +362,7 @@ function onCard(kind: Applied["kind"], id: string | null, card: Card): Applied {
 	return { kind, id, host: null, card, view: "agent", target: PLACEHOLDER, side: null, split: null, shell: null };
 }
 
-/** A pi still starting, on view so whatever it asks before it registers (a missing cwd, project trust) can be answered. */
+/** An agent still starting, on view so whatever it asks before it registers (a missing cwd, project trust) can be answered. */
 function starting(id: string | null, host: string): Applied {
 	return { kind: "loading", id, host: null, card: null, view: "agent", target: host, side: null, split: null, shell: null };
 }
@@ -471,7 +471,7 @@ function newLaunch(): Launch | undefined {
 	return m.launches.find((launch) => launch.id === null);
 }
 
-/** The Stage as pi view would have it. */
+/** The Stage as the agent view would have it. */
 function piStage(): Applied {
 	const pending = newLaunch();
 	if (m.stage.staged === null && pending) {
@@ -499,7 +499,7 @@ function piStage(): Applied {
 	return onCard("dormant", e.id, card(e));
 }
 
-/** The session's own view, as far as it can show, and its directory's shell when this Deck shows it, in pi's pane when it can't split it. */
+/** The session's own view, as far as it can show, and its directory's shell when this Deck shows it, in the agent's pane when it can't split it. */
 function desired(): Applied {
 	const d = viewed();
 	const e = d.id === null ? undefined : m.entries.get(d.id);
@@ -510,14 +510,14 @@ function desired(): Applied {
 	return d.side ? { ...d, side: target, shell } : { ...d, target, shell };
 }
 
-/** Each half of the pane the shell splits keeps at least this much: pi is cramped below 60 columns, and a shell below 10 rows. */
+/** Each half of the pane the shell splits keeps at least this much: an agent is cramped below 60 columns, and a shell below 10 rows. */
 const SHELL_MIN_COLS = 60;
 
 const SHELL_MIN_ROWS = 10;
 
 /**
  * zellij's rule: a shell goes below a pane that's taller than it is wide, counting a cell's height in widths, and beside one
- * that isn't. Unlike zellij, one that doesn't fit its way takes the other, and one that fits neither takes pi's pane. Under auto, a shell keeps its side through resizes
+ * that isn't. Unlike zellij, one that doesn't fit its way takes the other, and one that fits neither takes the agent's pane. Under auto, a shell keeps its side through resizes
  * while it fits, so it doesn't jump; another directory's shell, or entering or leaving split, chooses again.
  */
 function shellAt(d: Applied, target: string): ShellAt {
@@ -533,7 +533,7 @@ function shellAt(d: Applied, target: string): ShellAt {
 	return fits[want] ? want : fits[other] ? other : "replace";
 }
 
-/** Split needs pi live and a wide Deck, and both need the Editor. */
+/** Split needs the agent live and a wide Deck, and both need the Editor. */
 function viewed(): Applied {
 	const d = piStage();
 	const e = d.id === null ? undefined : m.entries.get(d.id);
@@ -680,7 +680,7 @@ export function editorShown(a: Applied): boolean {
 	return a.view === "split" || (a.view === "editor" && a.shell?.at !== "replace");
 }
 
-/** The pane the shell is in: its own, or pi's when it replaces pi. */
+/** The pane the shell is in: its own, or the agent's when it replaces the agent. */
 export function shellShownIn(): string | null {
 	const a = panes.applied;
 	if (a.shell?.at === "replace") return a.side !== null ? (panes.side?.pane ?? null) : panes.main.pane;
@@ -694,7 +694,7 @@ function watching(): string | null {
 	return a.id;
 }
 
-/** A Visit is pi focused on a focused Deck's Stage for 1 s; passing over a session in the roster isn't one. */
+/** A Visit is the agent focused on a focused Deck's Stage for 1 s; passing over a session in the roster isn't one. */
 function syncVisit(): void {
 	if (m.stage.marked !== panes.applied.id) m.stage.marked = null;
 	const watched = watching();
@@ -930,7 +930,7 @@ function launchEnded(launch: Launch, lines: string[], text: string): void {
 	}
 }
 
-/** Whatever the Stage's host now runs is what's selected: `/new` or `/resume` inside pi moves the selection with it. */
+/** Whatever the Stage's host now runs is what's selected: `/new` or `/resume` inside the harness moves the selection with it. */
 function followHost(): void {
 	// A session that quit while watched and is back, woken by a message or restarted by its reload, shows live again.
 	if (m.stage.ended && !m.stage.ended.failed && m.entries.get(m.stage.ended.id)?.live) {
@@ -3841,7 +3841,7 @@ export async function handleCommand(cmd: string, argv: string[]): Promise<void> 
 	}
 }
 
-/** Shows or hides the shell beside, below, or in place of pi for the staged session's directory, and the keyboard follows it in and back out. */
+/** Shows or hides the shell beside, below, or in place of the agent for the staged session's directory, and the keyboard follows it in and back out. */
 function toggleShell(): void {
 	const e = panes.applied.id === null ? undefined : m.entries.get(panes.applied.id);
 	if (!e?.open) {
@@ -3899,7 +3899,7 @@ function focusOnceShown(pane: () => string | null): void {
 }
 
 /**
- * `e` swaps pi and the Editor by what's showing, so an Editor that died comes back, and does nothing in split. `v` enters split with the keyboard on the Editor, and
+ * `e` swaps the agent and the Editor by what's showing, so an Editor that died comes back, and does nothing in split. `v` enters split with the keyboard on the Editor, and
  * leaves it for whichever pane had the keyboard.
  */
 function changeView(swap: boolean): void {
@@ -3955,7 +3955,7 @@ function showView(e: Entry, next: View): void {
 function setView(e: Entry, next: View): void {
 	if (next !== "editor" && !e.live) wake(e.id, m.focus === "stage");
 	if (next === "split" && panes.width < SPLIT_FROM) toast(`split needs ${SPLIT_FROM} columns; showing ${harnessName(e.harness)}`, "info");
-	// Leaving split from a shell replacing pi keeps the keyboard in the shell, wherever it lands.
+	// Leaving split from a shell replacing the agent keeps the keyboard in the shell, wherever it lands.
 	const inShell = next !== "split" && m.focus === "stage" && m.focusedPane === shellShownIn();
 	const req = nextReq();
 	m.localViews.set(e.id, { view: next, req });

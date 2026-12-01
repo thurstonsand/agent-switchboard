@@ -8,9 +8,9 @@ import type { Card, ShellAt } from "./protocol.ts";
 export type Applied = {
 	kind: "live" | "loading" | "dormant" | "exited" | "failed" | "empty";
 	id: string | null;
-	/** pi's tmux session, when live. */
+	/** The agent's tmux session, when live. */
 	host: string | null;
-	/** What the Stage shows when pi isn't live. */
+	/** What the Stage shows when the agent isn't live. */
 	card: Card | null;
 	/** What is showing, which can differ from the session's saved view. */
 	view: View;
@@ -20,7 +20,7 @@ export type Applied = {
 	side: string | null;
 	/** Split's columns right of its divider, and agent_width's, which a drag let go near snaps back to. */
 	split: { cols: number; defaultCols: number } | null;
-	/** The directory's shell, and where it sits against pi's pane; replacing pi, the shell is that pane's target. */
+	/** The directory's shell, and where it sits against the agent's pane; replacing the agent, the shell is that pane's target. */
 	shell: { target: string; at: ShellAt } | null;
 };
 
@@ -67,7 +67,7 @@ export class StagePanes {
 	keyAt = 0;
 	readonly main: Slot;
 	side: Slot | null = null;
-	/** The shell's slot, beside or below the slot that holds pi: main, or side in split. */
+	/** The shell's slot, beside or below the slot that holds the agent: main, or side in split. */
 	shellPane: (Slot & { at: ShellAt; parent: "main" | "side" }) | null = null;
 	/** Below NARROW_BELOW columns the roster stands alone. */
 	narrow = false;
@@ -166,7 +166,7 @@ export class StagePanes {
 		return waited;
 	}
 
-	/** In split, the keyboard goes to pi. */
+	/** In split, the keyboard goes to the agent. */
 	async focusStage(): Promise<void> {
 		await this.ops;
 		await this.read();
@@ -327,7 +327,7 @@ export class StagePanes {
 				try {
 					if (want) {
 						// Focus moves first: breaking the active roster away hands focus to the window's last pane, and that pane's
-						// focus hook can land after pi's.
+						// focus hook can land after the agent's.
 						const focusPi = this.host.focusedPane() === rosterPane ? ["select-pane", "-t", side?.pane ?? stagePane, ";"] : [];
 						// The roster's new window is the one the Stage's panes join back into, so it wears the Deck's options from the start.
 						const out = ["set", "-t", deck, "@swb_hidden", "1", ";", "break-pane", "-d", "-s", rosterPane, ";", ...deckWindow(rosterPane)];
@@ -646,8 +646,8 @@ export class StagePanes {
 	}
 
 	/**
-	 * Creates, moves, or closes the shell's slot to match what is applied, against pi's. A shell that moves keeps the keyboard if it
-	 * had it, out of pi's pane too; one that goes leaves it on pi.
+	 * Creates, moves, or closes the shell's slot to match what is applied, against the agent's. A shell that moves keeps the keyboard if it
+	 * had it, out of the agent's pane too; one that goes leaves it on the agent.
 	 */
 	private syncShell(fromOver: boolean): void {
 		this.queue(async () => {

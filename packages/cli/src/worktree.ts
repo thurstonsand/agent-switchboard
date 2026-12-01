@@ -22,7 +22,7 @@ import {
 	tokenizeArgs,
 } from "./wt.ts";
 
-// Session mobility and git worktree operations, shared across agent tools (pi, Claude Code, Codex),
+// Session mobility and git worktree operations, shared across every harness's agent tools,
 // human slash commands (/mv, /wt), CLI (`swb move`), and the Deck's `m` Move menu.
 
 const WT_SLASH_SUBCOMMANDS = ["fork", "checkout", "co", "rm", "merge", "rebranch", "list", "ls"] as const;
