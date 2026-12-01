@@ -1,6 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, CancelledNotificationSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { describeTool, inGitRepo, launchGuide, linkedWorktree } from "@swb/shared";
+import { describeTool, HARNESSES, inGitRepo, launchGuide, linkedWorktree, wordList } from "@swb/shared";
+import { harnessName } from "@swb/shared/mailbox";
 import {
 	isDeferredTool,
 	isWorktreeTool,
@@ -78,7 +79,7 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 			: group === "read"
 				? "Agent Switchboard's lookups: find the user's other sessions and this session's schedules, and ask about a session's conversation."
 				: [
-						"Agent Switchboard: the other sessions the user runs, in pi, Claude Code, and Codex. Use these tools to reach them; messages from them arrive as user messages that start 'Message from session'.",
+						`Agent Switchboard: the other sessions the user runs, in ${wordList(HARNESSES.map(harnessName), "and")}. Use these tools to reach them; messages from them arrive as user messages that start 'Message from session'.`,
 						...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : []),
 					].join("\n\n");
 	const server = new Server(

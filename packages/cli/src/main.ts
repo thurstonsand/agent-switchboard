@@ -1,4 +1,5 @@
-import { BUSY_EXIT, isBusy, projectRoot } from "@swb/shared";
+import { BUSY_EXIT, HARNESSES, isBusy, projectRoot, wordList } from "@swb/shared";
+import { harnessName } from "@swb/shared/mailbox";
 import { booted, span } from "@swb/shared/trace";
 import { codexHost } from "./codex/host.ts";
 import { adopt } from "./commands/adopt.ts";
@@ -42,14 +43,16 @@ import { help } from "./deck/help.ts";
 import { SwbError, UsageError } from "./errors.ts";
 import { VERSION } from "./version.ts";
 
+const NAMES = HARNESSES.map(harnessName);
+
 const USAGE = `swb: Agent Switchboard
 
   swb                          open the Deck as it was left
   swb -c, --continue           move the Deck to this Project's most recent session, or a new one
   swb new [--cwd DIR] [--harness H]  move the Deck to a new session
   swb open ID                  move the Deck to a session
-  swb adopt ID|TRANSCRIPT      track a pi, Claude Code, or Codex session run outside swb, then open it; quit it first
-  swb adopt --all              track every session pi, Claude Code, and Codex ran outside swb, archived, and index them
+  swb adopt ID|TRANSCRIPT      track a ${wordList(NAMES, "or")} session run outside swb, then open it; quit it first
+  swb adopt --all              track every session ${wordList(NAMES, "and")} ran outside swb, archived, and index them
   swb ls [--json]              list sessions with derived state
   swb dirs [--json]            list the directories the Deck's picker offers
   swb models [--harness H] [--json] [QUERY]

@@ -118,6 +118,10 @@ run = "bun scripts/settings-readme.ts --check"
 description = "Full verification gate"
 depends = ["lint", "typecheck", "build", "dist:pi", "readme:check", "changelog:check"]
 
+[tasks."check:without-pi"]
+description = "A copy of this checkout, with pi dropped by scripts/drop-pi.ts, still passes mise run check"
+run = "bun scripts/check-without-pi.ts"
+
 [tasks.install]
 description = "Build swb from this checkout into ~/.local/bin"
 run = [

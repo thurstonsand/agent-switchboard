@@ -1,18 +1,18 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { branch, type Db, type Harness, projectRoot } from "@swb/shared";
+import { branch, type Db, HARNESSES, type Harness, projectRoot, wordList } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import { openDeck } from "../deck/deck.ts";
 import { SwbError, UsageError } from "../errors.ts";
+import { type AdoptReader, HARNESS, perHarness } from "../harness/index.ts";
 import { syncAll } from "../recall/search.ts";
 import { markVisited, openStore } from "../store.ts";
-import { claudeTitle } from "../transcripts/claude.ts";
-import { codexThreads } from "../transcripts/codex.ts";
+import { claudeTitle, readClaude } from "../transcripts/claude.ts";
+import { codexThreads, readCodex } from "../transcripts/codex.ts";
 import { type Conversation, lines } from "../transcripts/conversation.ts";
-import { readConversation } from "../transcripts/read.ts";
 
-type Entry = {
+export type AdoptEntry = {
 	type: string;
 	timestamp?: string;
 	id?: string;
@@ -28,13 +28,13 @@ type Entry = {
 };
 
 /** A session another harness process ran, as swb will track it. */
-type Adoptable = {
+export type Adoptable = {
 	harness: Harness;
 	id: string;
 	cwd: string;
 	transcript: string;
 	title: string | null;
-	/** The branch it ran on, as its transcript records it; pi's records none. */
+	/** The branch it ran on, as its transcript records it, if it does. */
 	branch: string | null;
 	createdAt: number;
 	lastAt: number;
@@ -45,105 +45,67 @@ type Adoptable = {
  * ran for one), its harness wouldn't find it from its directory, or it's from a Codex too old for swb to read. `adopt`
  * says why; `adopt --all` counts them.
  */
-type Skip = { skip: "empty" | "owned" | "elsewhere" | "old"; why: string };
+export type Skip = { skip: "empty" | "owned" | "elsewhere" | "old"; why: string };
 
-const agentDir = (): string => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 const claudeHome = (): string => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
 const codexHome = (): string => process.env.CODEX_HOME ?? join(homedir(), ".codex");
-
-const expand = (dir: string): string => resolve(dir.replace(/^~(?=$|\/)/, homedir()));
-
-function settingsSessionDir(file: string): string | undefined {
-	return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { sessionDir?: string }).sessionDir : undefined;
-}
-
-/** The directory `pi --session-id` searches for a session started in cwd; mirrors pi's resolution chain. */
-function piSessionDir(cwd: string): string {
-	const custom =
-		process.env.PI_CODING_AGENT_SESSION_DIR ??
-		settingsSessionDir(join(cwd, ".pi/settings.json")) ??
-		settingsSessionDir(join(agentDir(), "settings.json"));
-	return custom ? expand(custom) : join(agentDir(), "sessions", `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`);
-}
 
 /** The folder Claude Code keeps a directory's sessions in, and where `claude --resume` looks: every other character a dash. */
 function claudeProjectDir(cwd: string): string {
 	return join(claudeHome(), "projects", cwd.replaceAll(/[^A-Za-z0-9]/g, "-"));
 }
 
-function scan(root: string, patterns: string[]): string[] {
+export function scan(root: string, patterns: string[]): string[] {
 	return existsSync(root) ? patterns.flatMap((p) => [...new Bun.Glob(p).scanSync({ cwd: root, absolute: true })]) : [];
 }
 
-/** Where pi keeps sessions: its own directory, and any it's set to use instead. */
-function piRoots(): string[] {
-	const custom = process.env.PI_CODING_AGENT_SESSION_DIR ?? settingsSessionDir(join(agentDir(), "settings.json"));
-	return [join(agentDir(), "sessions"), ...(custom ? [expand(custom)] : [])];
+/** Claude Code's transcripts, not its subagents', a level down. */
+export function claudeTranscripts(): { id: string; path: string }[] {
+	return scan(join(claudeHome(), "projects"), ["*/*.jsonl"]).map((path) => ({ id: basename(path, ".jsonl"), path }));
 }
 
-/**
- * Every session transcript on disk, by the id its file is named for: pi's, Claude Code's (not its subagents', a level
- * down), and each Codex thread's current rollout.
- */
-function transcripts(): { id: string; path: string }[] {
-	const named = (paths: string[], id: (path: string) => string | undefined) =>
-		paths.flatMap((path) => {
-			const found = id(path);
-			return found ? [{ id: found, path }] : [];
-		});
-	return [
-		...named(
-			piRoots().flatMap((root) => scan(root, ["*/*.jsonl", "*.jsonl"])),
-			(path) => /_([^_]+)\.jsonl$/.exec(path)?.[1],
-		),
-		...named(scan(join(claudeHome(), "projects"), ["*/*.jsonl"]), (path) => basename(path, ".jsonl")),
-		...[...codexThreads(codexHome())].map(([id, path]) => ({ id, path })),
-	];
+/** Each Codex thread's current rollout. */
+export function codexTranscripts(): { id: string; path: string }[] {
+	return [...codexThreads(codexHome())].map(([id, path]) => ({ id, path }));
 }
+
+/** Every session transcript on disk, by the id its file is named for. */
+function transcripts(): { id: string; path: string }[] {
+	return HARNESSES.flatMap((h) => HARNESS[h].adopt.transcripts());
+}
+
+const anySession = () => `${wordList(HARNESSES.map(harnessName), "or")} session`;
 
 /** The transcript of a session id, in whichever harness ran it. */
 function findTranscript(id: string): string {
 	const found = transcripts().filter((t) => t.id === id);
-	if (found.length === 0) throw new SwbError(`adopt: no pi, Claude Code, or Codex session ${id}; pass its .jsonl path instead`);
+	if (found.length === 0) throw new SwbError(`adopt: no ${anySession()} ${id}; pass its .jsonl path instead`);
 	if (found.length > 1) throw new SwbError(`adopt: session ${id} has several transcripts:\n${found.map((t) => t.path).join("\n")}`);
 	return (found[0] as { path: string }).path;
 }
 
-const timestamps = (entries: Entry[]): number[] => entries.flatMap((e) => (e.timestamp ? [Date.parse(e.timestamp)] : []));
+export const timestamps = (entries: AdoptEntry[]): number[] => entries.flatMap((e) => (e.timestamp ? [Date.parse(e.timestamp)] : []));
 
 /**
  * Something typed or answered, on any branch: an extension can end a conversation back at its start. Settings,
  * titles, and commands alone aren't a turn.
  */
-const hasTurn = (conversation: Conversation): boolean =>
+export const hasTurn = (conversation: Conversation): boolean =>
 	conversation.entries.some((e) => (e.role === "user" || e.role === "agent") && e.parts.some((p) => p.type === "text"));
 
-function pi(transcript: string, entries: Entry[]): Adoptable | Skip {
-	const header = entries[0] as Entry;
-	if (!header.id || !header.cwd || !header.timestamp) throw new SwbError(`adopt: ${transcript} has no pi session header`);
-	const { id, cwd } = header;
-	if (entries.some((e) => e.customType === "pi-sessions.handoff-bootstrap" && e.data?.subagent))
-		return { skip: "owned", why: `${id} is a pi-sessions subagent; its parent owns it` };
-	if (!hasTurn(readConversation(transcript, "pi"))) return { skip: "empty", why: `${id} has no turns yet` };
-	if (existsSync(cwd) && dirname(transcript) !== piSessionDir(cwd))
-		return { skip: "elsewhere", why: `pi won't find ${id} from ${cwd}; move it to ${piSessionDir(cwd)}` };
-	return {
-		harness: "pi",
-		id,
-		cwd,
-		transcript,
-		title: entries.findLast((e) => e.type === "session_info")?.name ?? null,
-		branch: null,
-		createdAt: Date.parse(header.timestamp),
-		lastAt: Math.max(...timestamps(entries)),
-	};
-}
+/** Lines Claude Code writes around a conversation, which alone hold none: summaries and file snapshots. */
+const CLAUDE_ASIDES = new Set(["summary", "file-history-snapshot"]);
 
-function claude(transcript: string, entries: Entry[]): Adoptable | Skip {
+/** Claude Code's transcripts have no header, so it takes those no other harness claims. */
+export function adoptClaude(transcript: string, entries: AdoptEntry[]): Adoptable | Skip {
+	if (!entries.some((e) => e.sessionId)) {
+		if (entries.every((e) => CLAUDE_ASIDES.has(e.type))) return { skip: "empty", why: `${transcript} has no turns` };
+		throw new SwbError(`adopt: ${transcript} is not a ${anySession()}`);
+	}
 	const id = basename(transcript, ".jsonl");
 	if (entries.some((e) => e.isSidechain)) return { skip: "owned", why: `${id} is a Claude Code subagent; its parent owns it` };
 	const cwd = entries.find((e) => e.cwd)?.cwd;
-	if (!cwd || !hasTurn(readConversation(transcript, "claude"))) return { skip: "empty", why: `${id} has no turns yet` };
+	if (!cwd || !hasTurn(readClaude(transcript))) return { skip: "empty", why: `${id} has no turns yet` };
 	if (existsSync(cwd) && dirname(transcript) !== claudeProjectDir(cwd))
 		return { skip: "elsewhere", why: `Claude Code won't find ${id} from ${cwd}; move it to ${claudeProjectDir(cwd)}` };
 	const at = timestamps(entries);
@@ -168,16 +130,25 @@ function codexNames(): Map<string, string> {
 	return new Map((lines(index) as { id: string; thread_name: string }[]).map((entry) => [entry.id, entry.thread_name]));
 }
 
+/** Codex's thread names, read once a run, when it first comes to a thread. */
+export function codexReader(): AdoptReader {
+	let names: Map<string, string> | undefined;
+	return (transcript, entries) => {
+		names ??= codexNames();
+		return codex(transcript, entries, names);
+	};
+}
+
 /** A Codex thread from its current rollout, which a revert may have started after the first. */
-function codex(transcript: string, entries: Entry[], names: Map<string, string>): Adoptable | Skip {
-	const meta = (entries[0] as Entry).payload;
+function codex(transcript: string, entries: AdoptEntry[], names: Map<string, string>): Adoptable | Skip {
+	const meta = (entries[0] as AdoptEntry).payload;
 	if (!meta?.id || !meta.cwd || !meta.timestamp) throw new SwbError(`adopt: ${transcript} has no Codex session header`);
 	const { id, cwd } = meta;
 	// Every Codex version marks a thread another one ran, subagent or guardian, this way; `thread_source` is newer.
 	if (typeof meta.source === "object" && meta.source.subagent)
 		return { skip: "owned", why: `${id} is a thread another Codex session ran; its parent owns it` };
 	// Read through every rollout of the thread: its first turns, and the first one's time, may be in an earlier one.
-	const conversation = readConversation(transcript, "codex");
+	const conversation = readCodex(transcript);
 	if (!hasTurn(conversation)) return { skip: "empty", why: `${id} has no turns yet` };
 	const at = conversation.entries.flatMap((e) => (e.at ? [Date.parse(e.at)] : []));
 	return {
@@ -192,30 +163,19 @@ function codex(transcript: string, entries: Entry[], names: Map<string, string>)
 	};
 }
 
-/** Lines Claude Code writes around a conversation, which alone hold none: summaries and file snapshots. */
-const CLAUDE_ASIDES = new Set(["summary", "file-history-snapshot"]);
-
-/** The harness that wrote a transcript, from its first line: pi's session header, Codex's session_meta, else Claude Code. */
-function read(transcript: string, names: () => Map<string, string>): Adoptable | Skip {
-	const entries = lines(transcript) as Entry[];
+/** The harness that wrote a transcript, from its first line, and the session it holds. */
+function read(transcript: string, readers: Record<Harness, AdoptReader>): Adoptable | Skip {
+	const entries = lines(transcript) as AdoptEntry[];
 	const first = entries[0];
 	if (!first) return { skip: "empty", why: `${transcript} is empty` };
 	// Codex wrote this header, with no type, before it had session_meta (2025).
 	if (first.type === undefined && first.id && "instructions" in first)
 		return { skip: "old", why: `${transcript} is from a Codex too old for swb to read` };
-	switch (first.type) {
-		case "session":
-			return pi(transcript, entries);
-		case "session_meta":
-			return codex(transcript, entries, names());
-		default:
-			if (!entries.some((e) => e.sessionId)) {
-				if (entries.every((e) => CLAUDE_ASIDES.has(e.type))) return { skip: "empty", why: `${transcript} has no turns` };
-				throw new SwbError(`adopt: ${transcript} is not a pi, Claude Code, or Codex session`);
-			}
-			return claude(transcript, entries);
-	}
+	const by = (header: string | null) => HARNESSES.find((h) => HARNESS[h].adopt.header === header);
+	return readers[(by(first.type) ?? by(null)) as Harness](transcript, entries);
 }
+
+const readers = () => perHarness((h) => HARNESS[h].adopt.reader());
 
 /** Where a session ran: its project, and its branch. Asked of git before the db is locked, since git can be slow. */
 type Place = { root: string; branch: string | null };
@@ -240,12 +200,12 @@ function track(db: Db, s: Adoptable, archived: boolean, at: Place): void {
 	else markVisited(db, s.id, false);
 }
 
-/** Tracks a session pi, Claude Code, or Codex ran outside swb, as a dormant row, and opens a Deck on it. */
+/** Tracks a session another harness process ran outside swb, as a dormant row, and opens a Deck on it. */
 export async function adopt(args: string[]): Promise<void> {
 	const target = args[0];
 	if (!target) throw new UsageError("adopt: a session id, a transcript path, or --all is required");
 	if (target === "--all") return adoptAll();
-	const s = read(target.endsWith(".jsonl") ? resolve(target) : findTranscript(target), codexNames);
+	const s = read(target.endsWith(".jsonl") ? resolve(target) : findTranscript(target), readers());
 	if ("skip" in s) throw new SwbError(`adopt: ${s.why}`);
 	if (!existsSync(s.cwd)) throw new SwbError(`adopt: its directory ${s.cwd} is gone`);
 	const at = { root: projectRoot(s.cwd), branch: s.branch ?? branch(s.cwd) };
@@ -266,7 +226,7 @@ const SKIPPED: Record<Skip["skip"], (n: number) => string> = {
 };
 
 /**
- * Tracks every session pi, Claude Code, and Codex ran outside swb, archived as of its last turn, and indexes them for
+ * Tracks every session the harnesses ran outside swb, archived as of its last turn, and indexes them for
  * search. One whose directory is gone comes too: its conversation is still worth finding. Run again, it adds only
  * what's new.
  */
@@ -274,7 +234,7 @@ async function adoptAll(): Promise<void> {
 	const db = openStore();
 	const tracked = new Set(db.all("SELECT session_id FROM sessions").map((r) => r.session_id as string));
 	const found = transcripts();
-	let names: Map<string, string> | undefined;
+	const each = readers();
 	const adopted: Adoptable[] = [];
 	const skipped = new Map<Skip["skip"], number>();
 	const unreadable: string[] = [];
@@ -282,10 +242,7 @@ async function adoptAll(): Promise<void> {
 		if (tracked.has(id)) continue;
 		let s: Adoptable | Skip;
 		try {
-			s = read(path, () => {
-				names ??= codexNames();
-				return names;
-			});
+			s = read(path, each);
 		} catch (error) {
 			if (!(error instanceof SwbError)) throw error;
 			unreadable.push(error.message.replace(/^adopt: /, ""));
@@ -315,7 +272,7 @@ async function adoptAll(): Promise<void> {
 	console.log(
 		adopted.length === 0
 			? "No new sessions to adopt."
-			: `Adopted ${sessions}, archived and indexed: ${by("pi")} ${harnessName("pi")}, ${by("claude")} ${harnessName("claude")}, ${by("codex")} ${harnessName("codex")}.`,
+			: `Adopted ${sessions}, archived and indexed: ${HARNESSES.map((h) => `${by(h)} ${harnessName(h)}`).join(", ")}.`,
 	);
 	const skips = (Object.keys(SKIPPED) as Skip["skip"][]).flatMap((kind) => {
 		const n = skipped.get(kind);

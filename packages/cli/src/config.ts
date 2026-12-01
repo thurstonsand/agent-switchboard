@@ -1,24 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { configDir, HARNESSES, type Harness } from "@swb/shared";
+import { configDir, HARNESSES, type Harness, wordList } from "@swb/shared";
+import { harnessName } from "@swb/shared/mailbox";
 import { parse, TomlError } from "smol-toml";
 import type { DirsConfig } from "./dirs.ts";
 import { SwbError } from "./errors.ts";
+import { HARNESS } from "./harness/index.ts";
 
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-/** The levels each harness takes at launch; a Codex model may support fewer. */
-export const HARNESS_EFFORTS: Record<Harness, Effort[]> = {
-	pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-	claude: ["low", "medium", "high", "xhigh", "max"],
-	codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
-};
-
 /** One entry on the shortlist: what a new session runs in, and a note for the agents choosing among them. */
 export type Preset = {
 	harness: Harness;
-	/** pi's provider; the other harnesses have one each. */
+	/** The provider serving its model, for a harness whose presets name one; the others have one each. */
 	provider: string | null;
 	/** Null for an agent, whose own definition sets its model and effort. */
 	model: string | null;
@@ -255,7 +250,7 @@ export const SETTINGS: Setting[] = [
 		section: "Harnesses",
 		label: "Harnesses",
 		description: "The harnesses new sessions may start in, yours or an agent's. Sessions already started still resume.",
-		synonyms: ["pi", "claude", "codex", "enabled", "installed", "agents"],
+		synonyms: [...HARNESSES, "enabled", "installed", "agents"],
 		control: { kind: "harnesses" },
 		fallback: fixed([...HARNESSES]),
 		apply: (config, value) => {
@@ -458,11 +453,11 @@ function presets(value: unknown): Preset[] {
 		const fail = (key: string) => (error: unknown) => {
 			throw at(key, `presets.${key} ${(error as Error).message}`);
 		};
-		let harness: Harness = "pi";
+		let harness: Harness;
 		try {
 			harness = oneOf(HARNESSES, entry.harness);
 		} catch (error) {
-			fail("harness")(error);
+			return fail("harness")(error);
 		}
 		if (harness !== "claude" && entry.agent !== undefined) throw at("agent", "only a Claude Code preset runs as an agent");
 		const agent = entry.agent !== undefined;
@@ -477,13 +472,16 @@ function presets(value: unknown): Preset[] {
 				fail("model")(error);
 			}
 			try {
-				if (entry.effort !== undefined) effort = oneOf(HARNESS_EFFORTS[harness], entry.effort);
+				if (entry.effort !== undefined) effort = oneOf(HARNESS[harness].efforts, entry.effort);
 			} catch (error) {
 				fail("effort")(error);
 			}
 		}
-		if (harness === "pi" && entry.provider === undefined) throw at("harness", "a pi preset needs a provider");
-		if (harness !== "pi" && entry.provider !== undefined) throw at("provider", "only a pi preset has a provider");
+		if (HARNESS[harness].provider && entry.provider === undefined) throw at("harness", `a ${harnessName(harness)} preset needs a provider`);
+		if (!HARNESS[harness].provider && entry.provider !== undefined) {
+			const named = HARNESSES.filter((h) => HARNESS[h].provider).map(harnessName);
+			throw at("provider", named.length === 0 ? "no preset has a provider" : `only a ${wordList(named, "or")} preset has a provider`);
+		}
 		const optional = (key: string) => {
 			if (entry[key] === undefined) return null;
 			try {

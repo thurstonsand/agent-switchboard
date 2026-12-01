@@ -3,17 +3,15 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HARNESSES, type Harness, shortlistPath, stateDir } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
-import { type Config, EFFORTS, type Effort, HARNESS_EFFORTS, loadConfig, type Preset } from "./config.ts";
+import { type Config, EFFORTS, type Effort, loadConfig, type Preset } from "./config.ts";
 import { SwbError } from "./errors.ts";
+import { HARNESS, perHarness, TURNS } from "./harness/index.ts";
 import { CODEX_STUBS } from "./lines.ts";
 import { lock } from "./lock.ts";
 import { loginShell, newer } from "./sessions.ts";
 
 // What each harness can start, as the login shell that launches sessions finds it: whether it's installed and new
 // enough, the models it offers, and its own short list of them, from which the automatic shortlist is made.
-
-/** The oldest release whose line swb carries. */
-export const MIN_VERSION: Record<Harness, string> = { pi: "1.5.0", claude: "2.1.300", codex: "0.149.0" };
 
 /** `problem` says why it can't start; null when it can. */
 export type HarnessStatus = { version: string | null; problem: string | null };
@@ -72,7 +70,7 @@ export function effortMark(effort: Effort | null): string {
  * its own: an interactive shell takes the foreground of any terminal it can reach, and the Deck's roster, reading
  * that terminal, would get EIO.
  */
-async function shell(command: string, input?: string, timeoutMs = 20_000): Promise<{ code: number; out: string; err: string }> {
+export async function shell(command: string, input?: string, timeoutMs = 20_000): Promise<{ code: number; out: string; err: string }> {
 	const proc = Bun.spawn([loginShell(), "-lic", command], {
 		cwd: homedir(),
 		detached: true,
@@ -104,10 +102,8 @@ function signalGroup(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
 	}
 }
 
-const BINARIES: Record<Harness, string> = { pi: "pi", claude: "claude", codex: "codex" };
-
 async function detect(harness: Harness): Promise<HarnessStatus> {
-	const bin = BINARIES[harness];
+	const { binary: bin, minVersion } = HARNESS[harness];
 	const result = await shell(`command -v ${bin} >/dev/null 2>&1 || exit 127; exec ${bin} --version`);
 	if (result.code === 127) return { version: null, problem: "not found on PATH" };
 	const version = /(\d+\.\d+\.\d+)/.exec(result.out)?.[1] ?? null;
@@ -115,12 +111,11 @@ async function detect(harness: Harness): Promise<HarnessStatus> {
 		const said = (result.err.trim() || result.out.trim()).split("\n").at(-1) ?? "";
 		return { version, problem: `${bin} --version failed${said ? `: ${said}` : ""}` };
 	}
-	if (newer(MIN_VERSION[harness], version))
-		return { version, problem: `${version} installed, needs ${MIN_VERSION[harness].replace(/\.0$/, "")}` };
+	if (newer(minVersion, version)) return { version, problem: `${version} installed, needs ${minVersion.replace(/\.0$/, "")}` };
 	return { version, problem: null };
 }
 
-function readJson(path: string): Record<string, unknown> | null {
+export function readJson(path: string): Record<string, unknown> | null {
 	try {
 		return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 	} catch (error) {
@@ -189,7 +184,7 @@ type ClaudeInit = { models: ClaudeModel[]; agents: { name: string; description: 
  * among them, and its agents. Hooks and MCP servers stay off, so none of the user's run. It never says what effort a
  * model runs at by default, so that's left to Claude Code.
  */
-async function claudeModels(): Promise<Model[]> {
+export async function claudeModels(): Promise<Model[]> {
 	const reply = await serverReply(
 		`exec claude -p --input-format stream-json --output-format stream-json --verbose --settings '{"disableAllHooks":true}' --strict-mcp-config --no-session-persistence`,
 		[{ type: "control_request", request_id: "swb", request: { subtype: "initialize" } }],
@@ -213,7 +208,7 @@ async function claudeModels(): Promise<Model[]> {
 				efforts:
 					m.supportsEffort === false
 						? []
-						: (m.supportedEffortLevels?.filter((e): e is Effort => EFFORTS.includes(e as Effort)) ?? HARNESS_EFFORTS.claude),
+						: (m.supportedEffortLevels?.filter((e): e is Effort => EFFORTS.includes(e as Effort)) ?? HARNESS.claude.efforts),
 				isDefault: all.findIndex((n) => n.resolvedModel === fallback) === i,
 				superseded: false,
 			}),
@@ -246,7 +241,7 @@ type CodexModel = {
 };
 
 /** A Codex the user starts at the same moment can still hold its state db, so a failure is retried. */
-async function retried<T>(find: () => Promise<T>, tries = 3): Promise<T> {
+export async function retried<T>(find: () => Promise<T>, tries = 3): Promise<T> {
 	for (let i = 1; ; i++) {
 		try {
 			return await find();
@@ -258,7 +253,7 @@ async function retried<T>(find: () => Promise<T>, tries = 3): Promise<T> {
 }
 
 /** Codex's own list, from a throwaway app-server: what this account may use, superseded models marked. */
-async function codexModels(): Promise<Model[]> {
+export async function codexModels(): Promise<Model[]> {
 	const lines = [
 		{ jsonrpc: "2.0", id: 0, method: "initialize", params: { clientInfo: { name: "swb", title: null, version: "0" }, capabilities: {} } },
 		{ jsonrpc: "2.0", method: "initialized" },
@@ -316,84 +311,8 @@ export async function declareCodexServer(): Promise<void> {
 	if (reply.error) throw new SwbError(`declaring swb's MCP servers in ${path}: ${reply.error.message}`);
 }
 
-function piSettings(): Record<string, unknown> {
-	const dir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-	return readJson(join(dir, "settings.json")) ?? {};
-}
-
-/** pi's catalog, from `pi --list-models`: every model a provider it's logged into offers. */
-async function piModels(): Promise<Model[]> {
-	const settings = piSettings();
-	const level = EFFORTS.includes(settings.defaultThinkingLevel as Effort) ? (settings.defaultThinkingLevel as Effort) : "medium";
-	const result = await shell("exec pi --list-models", undefined, 30_000);
-	if (result.code !== 0) throw new Error(`pi --list-models: ${result.err.trim().split("\n").at(-1) ?? `exited ${result.code}`}`);
-	const rows = result.out.split("\n").map((line) => line.trim().split(/\s{2,}/));
-	const header = rows.findIndex((cols) => cols[0] === "provider" && cols[1] === "model");
-	if (header === -1) return [];
-	return rows.slice(header + 1).flatMap((cols): Model[] => {
-		const [provider, model, , , thinking] = cols;
-		if (!provider || !model) return [];
-		const efforts = thinking === "yes" ? HARNESS_EFFORTS.pi : (["off"] as Effort[]);
-		return [
-			{
-				harness: "pi",
-				provider,
-				model,
-				agent: null,
-				group: provider,
-				note: "",
-				effort: efforts.includes(level) ? level : "off",
-				efforts,
-				isDefault: provider === settings.defaultProvider && model === settings.defaultModel,
-				superseded: false,
-			},
-		];
-	});
-}
-
-/** pi's own list: its default, then its Ctrl+P cycle. Patterns that aren't one model can't be a preset. */
-function piCurated(): Model[] {
-	const settings = piSettings();
-	const level = EFFORTS.includes(settings.defaultThinkingLevel as Effort) ? (settings.defaultThinkingLevel as Effort) : "medium";
-	const entry = (provider: string, model: string, effort: Effort, isDefault: boolean): Model => ({
-		harness: "pi",
-		provider,
-		model,
-		agent: null,
-		group: provider,
-		note: "",
-		effort,
-		efforts: HARNESS_EFFORTS.pi,
-		isDefault,
-		superseded: false,
-	});
-	const out: Model[] = [];
-	if (typeof settings.defaultProvider === "string" && typeof settings.defaultModel === "string")
-		out.push(entry(settings.defaultProvider, settings.defaultModel, level, true));
-	const enabled = Array.isArray(settings.enabledModels) ? settings.enabledModels : [];
-	for (const pattern of enabled) {
-		if (typeof pattern !== "string" || /[*?[]/.test(pattern)) continue;
-		const match = /^([^/:]+)\/([^:]+)(?::(\w+))?$/.exec(pattern);
-		if (!match) continue;
-		const [provider, model, suffix] = [match[1] as string, match[2] as string, match[3]];
-		if (out.some((m) => m.provider === provider && m.model === model)) continue;
-		out.push(entry(provider, model, EFFORTS.includes(suffix as Effort) ? (suffix as Effort) : level, false));
-	}
-	return out;
-}
-
-/** pi's own list as its catalog describes each model: a model that doesn't reason takes only off. */
-function listed(curated: Model[], catalog: Model[]): Model[] {
-	return curated.map((m) => {
-		const found = catalog.find((c) => c.provider === m.provider && c.model === m.model);
-		if (!found) return m;
-		const effort = m.effort !== null && found.efforts.includes(m.effort) ? m.effort : (found.efforts.at(-1) as Effort);
-		return { ...m, efforts: found.efforts, effort };
-	});
-}
-
 /** Claude Code's and Codex's own short lists are their models in their order, past the superseded ones. */
-function curated(models: Model[]): Model[] {
+export function curated(models: Model[]): Model[] {
 	return models.filter((m) => m.agent === null && !m.superseded);
 }
 
@@ -440,22 +359,18 @@ export async function discover(
 			status.codex = { version: status.codex.version, problem: (error as Error).message };
 		}
 	}
-	// pi's own list is a file; the model lists need their harnesses, so they stand as last found until then.
+	// A harness's own short list can be a file; the model lists need their harnesses, so they stand as last found until then.
 	onStatus({
 		at: Date.now(),
 		status,
-		models: { claude: previous?.models.claude ?? [], pi: previous?.models.pi ?? [], codex: previous?.models.codex ?? [] },
-		curated: {
-			claude: curated(previous?.models.claude ?? []),
-			codex: curated(previous?.models.codex ?? []),
-			pi: listed(piCurated(), previous?.models.pi ?? []),
-		},
-		errors: { pi: null, claude: null, codex: null },
-		listedAt: { claude: previous?.listedAt.claude ?? 0, pi: previous?.listedAt.pi ?? 0, codex: previous?.listedAt.codex ?? 0 },
+		models: perHarness((h) => previous?.models[h] ?? []),
+		curated: perHarness((h) => HARNESS[h].curated(previous?.models[h] ?? [])),
+		errors: perHarness(() => null),
+		listedAt: perHarness((h) => previous?.listedAt[h] ?? 0),
 	});
-	const lists: Record<Harness, Model[]> = { pi: [], claude: [], codex: [] };
-	const errors: Record<Harness, string | null> = { pi: null, claude: null, codex: null };
-	const listedAt: Record<Harness, number> = { pi: 0, claude: 0, codex: 0 };
+	const lists = perHarness((): Model[] => []);
+	const errors = perHarness((): string | null => null);
+	const listedAt = perHarness(() => 0);
 	const wanted = HARNESSES.filter((h) => status[h].problem === null);
 	const usable = (c: Catalog | null, h: Harness, since: number) =>
 		c !== null && c.errors[h] === null && c.models[h].length > 0 && c.listedAt[h] >= since;
@@ -473,7 +388,7 @@ export async function discover(
 				if (usable(latest, h, asked)) return take(latest as Catalog, h);
 				if (usable(kept, h, 0)) return take(kept as Catalog, h);
 				try {
-					lists[h] = h === "pi" ? await piModels() : h === "claude" ? await claudeModels() : await retried(codexModels);
+					lists[h] = await HARNESS[h].models();
 					listedAt[h] = Date.now();
 				} catch (error) {
 					errors[h] = (error as Error).message;
@@ -487,7 +402,7 @@ export async function discover(
 			at: Date.now(),
 			status,
 			models: lists,
-			curated: { claude: curated(lists.claude), codex: curated(lists.codex), pi: listed(piCurated(), lists.pi) },
+			curated: perHarness((h) => HARNESS[h].curated(lists[h])),
 			errors,
 			listedAt,
 		};
@@ -510,9 +425,6 @@ export type Choice = {
 	reason: string | null;
 };
 
-const PER_HARNESS: Record<Harness, number> = { claude: 4, codex: 4, pi: 2 };
-const TURNS: Harness[] = ["claude", "codex", "pi"];
-
 /** Why a harness can't start a new session now, if it can't. */
 export function blocked(config: Config, catalog: Catalog | null, harness: Harness): string | null {
 	if (!config.harnesses.includes(harness)) return `${harnessName(harness)} is turned off in Settings`;
@@ -521,8 +433,8 @@ export function blocked(config: Config, catalog: Catalog | null, harness: Harnes
 }
 
 /**
- * The shortlist: the one written in config.toml, or, with none, the harnesses' own short lists taking turns, claude →
- * codex → pi, up to 4, 4, and 2. An automatic entry launches as its harness would on its own: its default model with no
+ * The shortlist: the one written in config.toml, or, with none, the harnesses' own short lists taking turns, each
+ * up to its module's share. An automatic entry launches as its harness would on its own: its default model with no
  * flags, and no effort, which is shown as the harness's own default. Null until the harnesses have been found.
  */
 export function shortlist(config: Config, catalog: Catalog | null): Choice[] | null {
@@ -540,7 +452,7 @@ export function shortlist(config: Config, catalog: Catalog | null): Choice[] | n
 		return list;
 	}
 	if (!catalog) return null;
-	const lists = TURNS.filter((h) => blocked(config, catalog, h) === null).map((h) => catalog.curated[h].slice(0, PER_HARNESS[h]));
+	const lists = TURNS.filter((h) => blocked(config, catalog, h) === null).map((h) => catalog.curated[h].slice(0, HARNESS[h].shortlist));
 	const out: Choice[] = [];
 	for (let i = 0; lists.some((list) => i < list.length); i++) {
 		for (const list of lists) {
@@ -571,12 +483,9 @@ export function shortlist(config: Config, catalog: Catalog | null): Choice[] | n
 	return out;
 }
 
-/**
- * A written pi preset whose model pi no longer lists. Claude Code and Codex start on ids they don't list, and a managed
- * Codex catalog can lag the models its provider serves, so theirs are never missing.
- */
+/** A written preset whose model its harness no longer lists, for a harness that starts only on listed models. */
 function missing(catalog: Catalog | null, preset: Preset): string | null {
-	if (!catalog || preset.harness !== "pi" || catalog.errors[preset.harness] !== null) return null;
+	if (!catalog || HARNESS[preset.harness].startsUnlisted || catalog.errors[preset.harness] !== null) return null;
 	const listed = catalog.models[preset.harness];
 	if (listed.length === 0) return null;
 	if (listed.some((m) => m.model === preset.model && m.provider === preset.provider)) return null;
@@ -653,7 +562,7 @@ export type Caller = { harness: Harness; model: string | null; effort: string | 
 /** Whether a preset is the model a session runs on: Claude Code records the full name behind an alias like opus. */
 function runsOn(p: Preset, model: string): boolean {
 	if (p.model === null) return false;
-	if (p.harness === "pi" && p.provider) return model === `${p.provider}/${p.model}`;
+	if (p.provider) return model === `${p.provider}/${p.model}`;
 	if (p.harness === "claude") return model === p.model || model.startsWith(`claude-${p.model.replace(/\[1m\]$/, "")}-`);
 	return model === p.model;
 }

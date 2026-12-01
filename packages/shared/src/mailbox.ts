@@ -1,7 +1,7 @@
 import { type FSWatcher, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Db } from "./db.ts";
-import type { Harness } from "./index.ts";
+import { HARNESS_NAMES, type Harness } from "./index.ts";
 import { titleOf } from "./record.ts";
 import { PENDING_MESSAGE } from "./states.ts";
 
@@ -45,8 +45,6 @@ export type Message = {
 	scheduleId: string | null;
 	scheduledFor: number | null;
 };
-
-const HARNESS_NAMES: Record<Harness, string> = { pi: "pi", claude: "Claude Code", codex: "Codex" };
 
 export function harnessName(harness: Harness): string {
 	return HARNESS_NAMES[harness];

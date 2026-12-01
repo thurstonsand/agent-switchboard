@@ -26,8 +26,19 @@ export type Phase = "idle" | "working" | "blocked";
 /** The Stage's views of a session: its own agent, whichever harness runs it, its Editor, or both. */
 export const VIEWS = ["agent", "editor", "split"] as const;
 export type View = (typeof VIEWS)[number];
-export const HARNESSES = ["pi", "claude", "codex"] as const;
-export type Harness = (typeof HARNESSES)[number];
+/** Every harness swb runs, by the name it shows for each. */
+export const HARNESS_NAMES = {
+	pi: "pi", // swb:pi
+	claude: "Claude Code",
+	codex: "Codex",
+} as const;
+export type Harness = keyof typeof HARNESS_NAMES;
+export const HARNESSES = Object.keys(HARNESS_NAMES) as readonly Harness[];
+
+/** Words as a sentence lists them: "a", "a or b", "a, b, or c". */
+export function wordList(words: readonly string[], conjunction: "and" | "or"): string {
+	return words.length < 3 ? words.join(` ${conjunction} `) : `${words.slice(0, -1).join(", ")}, ${conjunction} ${words.at(-1)}`;
+}
 
 export const SNOOZE_PRESETS = ["one_hour", "one_day", "monday", "next_message"] as const;
 export type SnoozePreset = (typeof SNOOZE_PRESETS)[number];

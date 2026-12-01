@@ -1,4 +1,4 @@
-import { HARNESSES, type Harness } from "@swb/shared";
+import { HARNESSES, type Harness, wordList } from "@swb/shared";
 import { SwbError } from "../errors.ts";
 
 // The query session_search and recall_search share, after pi-sessions': plain words match as prefixes and must all
@@ -97,7 +97,7 @@ function filter(filters: Filters, key: keyof Filters, value: string): void {
 	if (filters[key] !== null) throw new SwbError(`query: ${key}: given twice`);
 	switch (key) {
 		case "harness":
-			if (!(HARNESSES as readonly string[]).includes(value)) throw new SwbError(`query: harness:${value}: pi, claude, or codex`);
+			if (!(HARNESSES as readonly string[]).includes(value)) throw new SwbError(`query: harness:${value}: ${wordList(HARNESSES, "or")}`);
 			filters.harness = value as Harness;
 			return;
 		case "archived":
