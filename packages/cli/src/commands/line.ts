@@ -5,7 +5,6 @@ import { parseArgs } from "node:util";
 import { pidAlive } from "@swb/shared";
 import { frame, listen, markDelivered, pendingFor, sender, unmarkDelivered } from "@swb/shared/mailbox";
 import { endHosting, pendingTitle, recordTx, sawRequest, setPhase, settle, startHosting, startTurn } from "@swb/shared/record";
-import { serveReaders } from "../claude/reader.ts";
 import { SwbError, UsageError } from "../errors.ts";
 import { openStore } from "../store.ts";
 import { listHosts, SESSIONS, tmuxTry } from "../tmux.ts";
@@ -171,7 +170,6 @@ export async function inbox(args: string[]): Promise<void> {
 	let serving: string | undefined;
 	let version = -1;
 	let rang = () => {};
-	const readers = serveReaders(host, (line) => process.stdout.write(`${JSON.stringify(line)}\n`));
 	listen(db, (id) => {
 		if (id === serving) rang();
 	});
@@ -197,7 +195,6 @@ export async function inbox(args: string[]): Promise<void> {
 			setTimeout(resolve, 250);
 		});
 	}
-	readers.close();
 }
 
 /** Marks messages delivered, which the line does just before it hands them to Claude Code. */

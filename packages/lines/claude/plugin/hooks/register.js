@@ -164,53 +164,24 @@ async function registerReader($) {
 }
 
 /**
- * Readers the clock asked for, by agentId: the ask each answers, and the session it reads.
- * Only they may read transcripts, until their turn.complete.
+ * Each running reader, by agentId: the session it reads, and the caller and question its answer goes back to. Only they
+ * may read transcripts, until their turn.complete.
  */
 const readers = new Map();
 
-/** Asks the clock cancelled before their reader started, by ask id: the reader is stopped as it starts. */
-const cancelled = new Set();
-
 /**
- * Starts the reader a session_recall call waits on, which the clock's server asked for through swb's inbox; its answer
- * goes back the same way, from turn.complete.
+ * session_recall: starts a reader in the background and returns at once, as the Agent tool does for a background
+ * agent. A mod's agent never notifies the model when it ends, so the reader's turn.complete hands its answer over as a
+ * message.
  */
-async function startReader($, ask) {
-	let started;
-	try {
-		started = await $.agent.spawn({ subagentType: READER, prompt: ask.text, description: "Read session conversation" });
-	} catch (error) {
-		started = { deny: error.message };
-	}
-	const { agentId, deny } = started;
-	if (cancelled.delete(ask.id)) return agentId && stop($, agentId);
-	if (deny || !agentId) return answerReader($, ask.id, { error: deny ?? "Claude did not start a reader" });
-	readers.set(agentId, { id: ask.id, session: ask.session });
-}
-
-async function answerReader($, id, answer) {
-	try {
-		await swb($, ["__reader_answer", "--host", line.host, id], JSON.stringify(answer));
-	} catch (error) {
-		$.ui.log(`swb: reader ${id} not answered: ${error.message}`);
-	}
-}
-
-/** The call stopped waiting: Esc, or its harness gave up on it. */
-async function stopReader($, id) {
-	const agentId = [...readers].find(([, reader]) => reader.id === id)?.[0];
-	if (!agentId) {
-		cancelled.add(id);
-		return;
-	}
-	readers.delete(agentId);
-	await stop($, agentId);
-}
-
-async function stop($, agentId) {
-	const stopped = await $.tool.call({ tool: "TaskStop", task_id: agentId });
-	if (stopped.deny || stopped.isError) $.ui.log(`swb: reader ${agentId} not stopped: ${stopped.deny ?? stopped.text}`);
+async function recall($, e) {
+	const { text } = JSON.parse(await swb($, ["recall", "begin", e.session], JSON.stringify({ question: e.question })));
+	const { agentId, deny } = await $.agent.spawn({ subagentType: READER, prompt: text, description: "Read session conversation" });
+	if (deny || !agentId) return { deny: deny ?? "Claude did not start a reader" };
+	readers.set(agentId, { session: e.session, question: e.question, caller: line.session });
+	// Worded after the Agent tool's own result for a background agent, which Claude models already know how to wait on.
+	const response = `The reader started (agent ${agentId}) in the background. Its answer arrives in a later message once it's done. You know nothing about it until then: don't report, assume, or predict it, and don't ask again; continue other work or respond to the user in the meantime.`;
+	return { result: JSON.stringify({ response }) };
 }
 
 /** A reader's tool, on the session it reads, with the arguments its schema names. */
@@ -449,14 +420,6 @@ async function drain($) {
 			buffer = buffer.slice(nl + 1);
 			if (!raw.trim()) continue;
 			const m = JSON.parse(raw);
-			if (m.kind === "recall") {
-				void startReader($, m);
-				continue;
-			}
-			if (m.kind === "recall_cancel") {
-				void stopReader($, m.id);
-				continue;
-			}
 			if (line.taken.has(m.id) || line.pending.some((held) => held.id === m.id)) continue;
 			if (m.kind === "cancel") {
 				line.taken.add(m.id);
@@ -684,7 +647,13 @@ export function register(on) {
 		const reader = e.agentId && readers.get(e.agentId);
 		if (reader) {
 			readers.delete(e.agentId);
-			await answerReader($, reader.id, e.answer ? { answer: e.answer } : { error: `the reader stopped without an answer (${e.reason})` });
+			// Worded after the Agent tool's own notification for a background agent.
+			const about = `"${reader.question}" about session ${reader.session}`;
+			const text = e.answer
+				? `session_recall's reader (agent ${e.agentId}) finished. Its answer to ${about}:\n\n${e.answer}`
+				: `session_recall's reader (agent ${e.agentId}) stopped without an answer to ${about} (${e.reason}).`;
+			line.pending.push({ target: reader.caller, text });
+			void submitPending($);
 		}
 		if (line.managed && !e.agentId) {
 			line.busy = false;
@@ -697,7 +666,7 @@ export function register(on) {
 	});
 
 	// In auto mode a subagent reports through SubagentHandback, which Claude Code delivers to the model as a message.
-	// Not offered it, a reader's final text is its report, which the waiting call returns instead.
+	// Not offered it, a reader's final text is its report, which its turn.complete delivers, as in every other mode.
 	on("tool.offer", { tool: "SubagentHandback" }, (_$, e, next) => (e.subagentType === READER ? { isOffered: false } : next(e)));
 
 	for (const tool of READER_TOOLS) {
@@ -716,7 +685,7 @@ export function register(on) {
 			if (line.hosted !== line.session)
 				return { deny: "swb couldn't record this session as running here, so its tools would act for another" };
 		}
-		const result = await next(e);
+		const result = e.tool === `${PREFIX}session_recall` ? await recall($, e) : await next(e);
 		// Messages that arrived mid-turn ride on the next main-loop tool result, which Claude reads before going on.
 		if (!line.managed || e.agentId || next.origin.plugin !== "engine" || !("result" in result)) return result;
 		const batch = take();

@@ -8,7 +8,8 @@
 //   fail <text>          fail the request with a 400, which isn't retried
 //   ask-both <id> <id> :: <question>  session_recall both sessions the question in one response, then answer "asked both"
 // A message from another session (its text contains 'Message from [↗', which swb's MCP server's instructions only name in part)
-// is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`.
+// is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`, and session_recall's
+// answer arriving as a message "recalled: <the reader's answer>".
 // Requests without tools (titles) get a short reply, auto mode's classifier allows every action, and prompt suggestions none. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and
 // the conversation as sent, instructions included.
@@ -174,29 +175,32 @@ const server = Bun.serve({
 			}
 		} else {
 			const header = "Message from [↗";
+			const recall = [lastText, lastTyped].find((t) => t.includes("session_recall's reader (agent"));
 			const inbound = lastText.includes(header) ? lastText : lastTyped.includes(header) ? lastTyped : "";
 			const relayed = inbound ? repliedTo(lastLine(inbound, header)) : null;
 			if (relayed) signal(repliedSignal(relayed));
 			if (!inbound && tools.length > 0 && !toolResult && verb === "reply") signal(repliedSignal(rest.join(" ")));
-			const text = relayed
-				? `got ${relayed}`
-				: inbound
-					? `got ${lastLine(inbound, header)}`
-					: lastTyped.startsWith("[SUGGESTION MODE")
-						? ""
-						: tools.length === 0 && lastTyped.startsWith("<session>")
-							? JSON.stringify({ title: title(lastTyped) })
-							: tools.length === 0 && lastTyped.includes("<transcript>")
-								? "<severity>10</severity>"
-								: tools.length === 0
-									? "ok"
-									: verb === "hold"
-										? `released ${rest.join(" ")}`
-										: verb === "reply"
-											? rest.join(" ")
-											: toolResult
-												? "tool done"
-												: `ack ${lastTyped.slice(0, 60)}`;
+			const text = recall
+				? `recalled: ${/reader found[^\n]*/.exec(recall)?.[0] ?? recall.slice(0, 80)}`
+				: relayed
+					? `got ${relayed}`
+					: inbound
+						? `got ${lastLine(inbound, header)}`
+						: lastTyped.startsWith("[SUGGESTION MODE")
+							? ""
+							: tools.length === 0 && lastTyped.startsWith("<session>")
+								? JSON.stringify({ title: title(lastTyped) })
+								: tools.length === 0 && lastTyped.includes("<transcript>")
+									? "<severity>10</severity>"
+									: tools.length === 0
+										? "ok"
+										: verb === "hold"
+											? `released ${rest.join(" ")}`
+											: verb === "reply"
+												? rest.join(" ")
+												: toolResult
+													? "tool done"
+													: `ack ${lastTyped.slice(0, 60)}`;
 			content = [{ type: "text", text }];
 		}
 		const stop = content.some((c) => (c as { type: string }).type === "tool_use") ? "tool_use" : "end_turn";

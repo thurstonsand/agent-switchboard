@@ -68,7 +68,7 @@ test("a Claude Code subagent's transcript is its parent's evidence, and session_
 	await subagentDone(s, parent.id, subagent.description);
 	await settled(s, parent.id, "the subagent's handback turn over", since);
 	since = type(s, parent.id, `ask-id ${target.id} :: Which marker?`);
-	await answered(s, parent.id, "asked: reader found: SWB-subagent-target", "the reader's answer", since);
+	await answered(s, parent.id, "recalled: reader found: SWB-subagent-target", "the reader's answer", since);
 
 	const found = await searched(searcher, "SWB-subagent-beacon");
 	const [hit] = hits(found);

@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sessionLink } from "../../packages/shared/src/index.ts";
 import { answered, claudeAutoMode, host, launched, pane, recalled, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
-import { launchedId, type Scenario, scenario, until } from "./harness/index.ts";
+import { launchedId, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 
@@ -34,7 +35,7 @@ async function screenshot(id: string): Promise<void> {
 		host(s, id),
 	);
 	try {
-		await cli("wait", "asked: reader found:", "--timeout", "10000");
+		await cli("wait", "recalled: reader found:", "--timeout", "10000");
 		s.save("screenshot.txt", await cli("snapshot", "--trim"));
 		await cli(
 			"screenshot",
@@ -86,71 +87,79 @@ const callerContext = () =>
 			.at(-1)?.context,
 	);
 
-/** The caller's request that carried session_recall's result: its conversation up to the answer. */
-const askContext = () => String(s.requests("claude").find((r) => String(r.prompt).startsWith("ask") && r.toolResult)?.context);
-
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 /**
  * Whether any request to Claude carried a task-notification for a reader. The Agent tool's background agents notify the
- * model when they finish; one a mod spawns, as session_recall's reader is, doesn't in Claude Code 2.1.332, so the answer
- * reaches the model once, as the call's result.
+ * model when they finish; one a mod spawns, as session_recall's reader is, doesn't in Claude Code 2.1.335, so the line
+ * delivers its answer instead.
  */
 const readerNotified = () => s.requests("claude").some((r) => String(r.context).includes("<task-notification>"));
 
-test("session_recall holds the caller's turn until its reader answers, and returns the answer once", async () => {
-	s = scenario("recall-claude", "blocking", { harnesses: ["claude"] });
+test("session_recall returns once its reader starts, and the answer enters the caller's running turn, once", async () => {
+	s = scenario("recall-claude", "background", { harnesses: ["claude"] });
 	const [target, caller] = await Promise.all([launched(s, "claude", "reply SWB-slow-target"), launched(s, "claude", "reply caller ready")]);
-	const since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
-	await until(() => readerRequests().length > 0, 10000, "the reader started");
-	await Bun.sleep(2000);
-	expect(entry(s, caller.id).activity).toBe("working");
-	expect(s.requests("claude").some((r) => String(r.prompt).startsWith("ask-id") && r.toolResult)).toBe(false);
-	await answered(s, caller.id, "asked: reader found: SWB-slow-target", "the answer returned", since);
+	// Named by its link, as session_list gives it, which the line answers without the server's argument parsing.
+	let since = type(s, caller.id, `ask-id ${sessionLink(target.id, "Slow target")} :: reader-hold 6000 What markers?`);
+	await until(() => /[●⏺] asked: The reader started/.test(pane(s, caller.id)), 10000, "the ask answered at once");
+	await settled(s, caller.id, "caller idle while the reader works", since);
+	expect(readerRequests().some((r) => r.toolResult)).toBe(false);
 	const ask = s.requests("claude").find((r) => String(r.prompt).startsWith("ask-id") && r.toolResult);
-	expect(String(ask?.toolOutput)).toContain("reader found: SWB-slow-target");
-	expect(count(askContext(), "reader found: SWB-slow-target")).toBe(1);
-	// Pins Claude Code: a mod's agent finishing doesn't notify the model. Should this fail, the model reads the answer
-	// twice: once as the call's result, once as the notification.
+	expect(String(ask?.toolOutput)).toStartWith('{"response":"The reader started (agent ');
+	// A turn the caller starts meanwhile reads the answer at its next step.
+	since = type(s, caller.id, "hold meanwhile");
+	await until(() => s.signal("meanwhile.entered"), 10000, "the caller's next turn running");
+	await until(() => readerRequests().filter((r) => r.toolResult).length >= 2, 15000, "the reader done");
+	await Bun.sleep(1000);
+	release(s, "meanwhile");
+	await answered(s, caller.id, "recalled: reader found: SWB-slow-target", "the answer delivered", since);
+	const delivered = s.requests("claude").find((r) => String(r.lastText).includes("session_recall's reader (agent"));
+	expect(delivered?.prompt).toBe("hold meanwhile");
+	expect(count(callerContext(), "session_recall's reader (agent")).toBe(1);
+	// Pins Claude Code: a mod's agent finishing doesn't notify the model. Should this fail, Claude Code now delivers the
+	// answer itself, and the model reads it twice: drop the line's own delivery in turn.complete, then this check.
 	await Bun.sleep(2000);
 	expect(readerNotified()).toBe(false);
 });
 
-test("Esc in the caller stops its reader: no more reader requests, and the caller carries on", async () => {
+test("Esc in the caller leaves its reader running, and the answer waits for the next input, then arrives once", async () => {
 	s = scenario("recall-claude", "escape", { harnesses: ["claude"] });
 	const [target, caller] = await Promise.all([
 		launched(s, "claude", "reply SWB-escaped-target"),
 		launched(s, "claude", "reply caller ready"),
 	]);
 	let since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
-	await until(() => readerRequests().length > 0, 10000, "the reader started");
+	await settled(s, caller.id, "the ask answered at once", since);
+	since = type(s, caller.id, "hold meanwhile");
+	await until(() => s.signal("meanwhile.entered"), 10000, "the caller's next turn running");
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, caller.id)), "Escape");
 	await settled(s, caller.id, "the caller stopped by Esc", since);
-	// Past the held request: a reader still running would search next.
-	await Bun.sleep(8000);
+	await until(() => readerRequests().filter((r) => r.toolResult).length >= 2, 15000, "the reader done, past the Esc");
+	await Bun.sleep(3000);
 	s.save("escape.txt", pane(s, caller.id));
-	expect(readerRequests()).toHaveLength(1);
-	expect(callerContext()).not.toContain("reader found");
+	expect(callerContext()).not.toContain("session_recall's reader (agent");
 	since = type(s, caller.id, "reply after the escape");
-	await answered(s, caller.id, "after the escape", "the caller's next turn", since);
-	expect(callerContext()).not.toContain("reader found");
+	await answered(s, caller.id, "recalled: reader found: SWB-escaped-target", "the answer after the next input", since);
+	expect(count(callerContext(), "session_recall's reader (agent")).toBe(1);
 });
 
-test("in auto mode, the reader answers the call, not through a hand-back the caller would read as a message", async () => {
+test("in auto mode, the line delivers the reader's answer, not a hand-back the caller would read twice", async () => {
 	s = scenario("recall-claude", "auto", { harnesses: ["claude"] });
 	claudeAutoMode(s);
 	const [target, caller] = await Promise.all([launched(s, "claude", "reply SWB-auto-target"), launched(s, "claude", "reply caller ready")]);
 	let since = type(s, caller.id, `ask-id ${target.id} :: What markers?`);
-	await answered(s, caller.id, "asked: reader found: SWB-auto-target", "the answer returned", since);
+	await answered(s, caller.id, "recalled: reader found: SWB-auto-target", "the answer delivered", since);
 	since = type(s, caller.id, "reply after the ask");
 	await until(() => /[●⏺] after the ask/.test(pane(s, caller.id)), 30000, "the next turn");
 	await settled(s, caller.id, "the next turn over", since);
 	await screenshot(caller.id);
-	// Claude Code offers every subagent SubagentHandback in auto mode; the line takes it from the reader, whose final text
-	// is then its answer.
+	// Claude Code offers every subagent SubagentHandback in auto mode, which it delivers as a message of its own; the line
+	// takes it from the reader, whose final text is then the answer the line delivers.
 	expect(readerRequests().some((r) => (r.tools as string[]).includes("SubagentHandback"))).toBe(false);
+	// Search, read, answer: a reader made to hand back would be sent back to do it.
+	expect(readerRequests()).toHaveLength(3);
 	expect(callerContext()).not.toContain("[Subagent hand-back]");
-	expect(count(askContext(), "reader found: SWB-auto-target")).toBe(1);
+	expect(count(callerContext(), "session_recall's reader (agent")).toBe(1);
 	expect(readerNotified()).toBe(false);
 	expect(pane(s, caller.id)).not.toContain("Prompt dropped");
 	expect(pane(s, caller.id)).not.toContain("Prompt not submitted");
@@ -175,7 +184,7 @@ test("an Operator's session_recall starts its reader, though its model can't sta
 	await settled(s, id, "the Operator's first turn", since);
 	expect(entry(s, id).operator).toBe(true);
 	since = type(s, id, `ask-id ${target.id} :: What markers?`);
-	await answered(s, id, "asked: reader found: SWB-operator-target", "the reader's answer", since);
+	await answered(s, id, "recalled: reader found: SWB-operator-target", "the reader's answer", since);
 	const subagent = { description: "Read a session", subagent_type: "Explore", prompt: "reply SWB-operator-subagent" };
 	type(s, id, `call Agent ${JSON.stringify(subagent)}`);
 	await until(
@@ -202,7 +211,13 @@ test("two session_recalls in one response run their readers at once", async () =
 		"target transcripts on disk",
 	);
 	const since = type(s, caller.id, `ask-both ${a.id} ${b.id} :: reader-hold 4000 What markers?`);
-	await answered(s, caller.id, "asked both", "both answers returned", since);
+	await until(() => /[●⏺] asked both/.test(pane(s, caller.id)), 10000, "both readers started");
+	await settled(s, caller.id, "both readers started, the ask's turn over", since);
+	await until(
+		() => ["SWB-parallel-a", "SWB-parallel-b"].every((marker) => callerContext().includes(`reader found: ${marker}`)),
+		30000,
+		"both answers delivered",
+	);
 	const starts = readerRequests()
 		.filter((r) => !r.toolResult)
 		.map((r) => Number(r.at));
@@ -210,5 +225,5 @@ test("two session_recalls in one response run their readers at once", async () =
 	expect(starts).toHaveLength(2);
 	// Run one after the other, the second reader would start once the first's 4 s request returned.
 	expect(Math.abs((starts[1] as number) - (starts[0] as number))).toBeLessThan(1000);
-	for (const marker of ["SWB-parallel-a", "SWB-parallel-b"]) expect(count(askContext(), `reader found: ${marker}`)).toBe(1);
+	for (const id of [a.id, b.id]) expect(count(callerContext(), `about session ${id}:`)).toBe(1);
 });

@@ -98,11 +98,11 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 	const start = Date.now();
 	let since = type(s, caller.id, `ask ${target.title} :: What markers did it mention?`);
 	// The pane alone first, for the latency, then the turn's end as answered waits for it.
-	await until(() => pane(s, caller.id).includes("asked: reader found: SWB-target-secret"), 30000, "reader answer in caller TUI");
+	await until(() => pane(s, caller.id).includes("recalled: reader found: SWB-target-secret"), 30000, "reader answer in caller TUI");
 	s.save("latency.json", JSON.stringify({ elapsedMs: Date.now() - start }));
 	await settled(s, caller.id, "live answer settled", since);
 	since = type(s, caller.id, `ask-id ${pi.id} :: What markers did the pi session mention?`);
-	await answered(s, caller.id, "asked: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
+	await answered(s, caller.id, "recalled: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
 	s.swb("archive", target.id);
 	since = type(s, caller.id, `ask-id ${target.id} :: What markers were in the archived session?`);
 	await until(
@@ -111,8 +111,8 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 				.requests("claude")
 				.some(
 					(r) =>
-						String(r.prompt).startsWith(`ask-id ${target.id} :: What markers were in the archived session?`) &&
-						String(r.toolOutput).includes("reader found: SWB-target-secret"),
+						String(r.prompt).includes('Its answer to "What markers were in the archived session?"') &&
+						String(r.prompt).includes("reader found: SWB-target-secret"),
 				),
 		30000,
 		"archived reader result",

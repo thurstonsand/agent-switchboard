@@ -38,8 +38,6 @@ export function writeClaudeLine(swb: string): string {
 			type: "http",
 			url: `\${${MCP_ENV.url}}/claude?\${${MCP_ENV.query}}`,
 			headers: { Authorization: `Bearer \${${MCP_ENV.token}}` },
-			// session_recall answers once its reader does; Claude Code's own limit is 5 idle minutes.
-			timeout: 3_600_000,
 		},
 	};
 	write(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify({ ...manifest, mcpServers }, null, "\t")}\n`);

@@ -50,7 +50,7 @@ Research ([thread](https://ampcode.com/threads/T-01a13611-7076-75bb-b88f-f1d6a01
 | Lives in             | `packages/lines/pi`, the pi package `@thurstonsand/pi-agent-switchboard` (was `packages/pi`) | `packages/lines/claude`, a plugin with a mod, written by `swb` into `${state}/lines/claude` at launch and loaded with `--plugin-dir` | `packages/lines/codex`, compiled into `swb`: a host process per session plus the clock's MCP server |
 | Managed by           | the consumed `SWB_*` env token                                                               | being launched with `--plugin-dir`, plus the `SWB_*` env                                                                             | being launched by `swb __codex`                                                                     |
 | Records through      | `@swb/shared`'s recorder, in process                                                         | `swb __record`, from mod hooks                                                                                                       | the host process, from app-server notifications and the pane title                                  |
-| Tools reach `swb` by | running `swb`                                                                                | MCP over HTTP, served by the clock; the mod starts `session_recall`'s reader when the clock asks                                     | MCP over HTTP, served by the clock                                                                  |
+| Tools reach `swb` by | running `swb`                                                                                | MCP over HTTP, served by the clock; the mod answers `session_recall`, whose reader only it can start                                 | MCP over HTTP, served by the clock                                                                  |
 | Incoming messages    | the line polls the mailbox                                                                   | `swb __inbox`, spawned by the mod, streams them                                                                                      | the host process polls the mailbox                                                                  |
 | Mid-turn delivery    | steer                                                                                        | at the next tool result                                                                                                              | `turn/start` steers                                                                                 |
 | Draft kept on stop   | yes                                                                                          | yes, the last `prompt.edit`                                                                                                          | no: Codex sessions stop like the others and lose an unsent prompt                                   |
@@ -76,7 +76,6 @@ swb send --from ID --to ID [--request-response] [--request-id KEY] [--cancel]   
 swb launch --harness pi|claude|codex --cwd DIR [--from ID] [--title T] [--model M]   goal on stdin; prints the new session as JSON
 swb archive ID [--from ID]        from the session itself, it may run mid-turn and quits when the turn ends
 swb __call TOOL --from ID|--host NAME   one Claude Code or Codex tool call, which the clock's MCP server runs
-swb __reader_answer --host NAME ID      the Claude line's answer to a session_recall waiting on its reader; {answer} or {error} on stdin
 swb __record EVENT …              the Claude line's recorder
 swb __inbox --host NAME           streams a host's incoming messages as JSON lines
 swb __ack ID                      marks a message delivered
@@ -176,7 +175,6 @@ swb __clock serves every Claude Code and Codex session's MCP servers over HTTP, 
   what it was started with
   tools/call: Codex's _meta.threadId → the caller's session id, swb __call TOOL --from ID; Claude Code names no caller,
   so swb __call TOOL --host NAME, the session that tmux session runs now
-  notifications/cancelled, on a request of its own → stops the call it names by its server, tmux session, and id
 ```
 
 ### The Claude line
@@ -190,11 +188,12 @@ turn.complete (main)   swb __record settled, with --errored when reason is error
 UserPromptSubmit       a command hook in hooks.json, swb __claude_hook title: a title set through swb, as sessionTitle. Only a prompt hook titles, and an organization's cc-plugin-sec-default sends a mod's classic hooks on past the line
 SessionStart (resume)  a command hook in hooks.json, swb __claude_hook recovery: SWB_RECOVERY_NOTICE, for the person and as context
 prompt.edit            remember the draft; session.end writes it to drafts/<id>
-session_recall         the call waits on ${state}/claude/<host>.sock, which swb __inbox listens on; the inbox streams a recall,
-                       the mod spawns swb:reader with the transcript's map, and the reader's turn.complete answers it
-                       with swb __reader_answer. A cancelled call streams recall_cancel, and the mod stops the reader
-                       with TaskStop. Only the reader is offered its recall_search and recall_read, and in auto mode it
-                       isn't offered SubagentHandback, so its answer reaches the caller once, as the call's result.
+session_recall         the mod answers it: $.agent.spawn swb:reader with the transcript's map, and return at once, as the
+                       Agent tool does for a background agent. A mod's agent never notifies the model, so the reader's
+                       turn.complete delivers its answer as a message, as swb's inbox does. Only the reader is offered
+                       recall_search and recall_read, and in auto mode it isn't offered SubagentHandback, so its answer
+                       reaches the caller once. Claude Code has no way for a mod to wait on an agent: a hook's own time is
+                       cut off at 10 s, and a plugin's Agent call goes to the background and notifies the model too.
 ```
 
 ## Design Decisions

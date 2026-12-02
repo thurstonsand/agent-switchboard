@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { parsed, TOOLS, type ToolName, type ToolResult } from "@swb/shared/tools";
-import { askClaude } from "./claude/reader.ts";
 import { askCodex } from "./codex/tools.ts";
 import { askUser, launchSession, list, send, show, showFile, update } from "./coordinate.ts";
 import { SwbError, UsageError } from "./errors.ts";
@@ -106,8 +105,7 @@ export async function callTool(
 		}
 		case "session_recall": {
 			const a = parsed(name, args);
-			const harness = db.get("SELECT harness FROM sessions WHERE session_id = ?", from)?.harness;
-			return (harness === "claude" ? askClaude : askCodex)(db, from, a.session, a.question, signal);
+			return askCodex(db, from, a.session, a.question, signal);
 		}
 		case "swb_update_session": {
 			const a = parsed(name, args);

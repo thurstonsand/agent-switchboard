@@ -1,5 +1,5 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, CancelledNotificationSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describeTool, HARNESSES, inGitRepo, launchGuide, linkedWorktree, SESSION_LINKS, wordList } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import {
@@ -64,12 +64,6 @@ function listing(harness: McpHarness, group: ToolGroup, ctx: ToolContext) {
 	return tools;
 }
 
-/**
- * The calls running now, by server, caller, and request id. A server keeps no MCP session, so a call's cancel arrives
- * on a request of its own, to another instance of it.
- */
-const running = new Map<string, AbortController>();
-
 /** One of swb's MCP servers, for a session in `ctx`, whose calls `call` answers. */
 export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolContext, call: CallTool): Server {
 	const hasWorktreeTools = (group === "all" || group === "deferred") && !ctx.operator && ctx.wt && inGitRepo(ctx.cwd);
@@ -86,12 +80,8 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 		{ name: group === "deferred" ? "swb_workspace" : group === "read" ? "swb_read" : "swb", version: VERSION },
 		{ capabilities: { tools: {} }, instructions },
 	);
-	const key = (id: string | number) => JSON.stringify([harness, group, ctx.host, id]);
-	server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
-		if (params.requestId !== undefined) running.get(key(params.requestId))?.abort();
-	});
 	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group, ctx) }));
-	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal, requestId }) => {
+	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
 		const fail = (text: string) => ({ content: [{ type: "text", text }], isError: true });
 		const meta = (params._meta ?? {}) as Record<string, unknown>;
 		let caller: Caller;
@@ -99,21 +89,16 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 		else if (typeof meta.threadId === "string") caller = { from: meta.threadId };
 		else return fail("swb: the caller's thread is unknown");
 		if (!Object.hasOwn(TOOLS, params.name)) return fail(`swb: no tool ${params.name}`);
-		const cancel = new AbortController();
-		running.set(key(requestId), cancel);
 		try {
 			const callId = meta[harness === "claude" ? "claudecode/toolUseId" : "callId"];
 			const name = params.name as ToolName;
-			const stopped = AbortSignal.any([signal, cancel.signal]);
-			const result = await call(name, params.arguments ?? {}, caller, typeof callId === "string" ? callId : null, stopped);
+			const result = await call(name, params.arguments ?? {}, caller, typeof callId === "string" ? callId : null, signal);
 			return {
 				content: [{ type: "text", text: toolText(name, result.output) }],
 				structuredContent: result.output,
 			};
 		} catch (error) {
 			return fail((error as Error).message);
-		} finally {
-			if (running.get(key(requestId)) === cancel) running.delete(key(requestId));
 		}
 	});
 	return server;

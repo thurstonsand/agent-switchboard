@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { harness, view as viewNamed } from "@swb/shared";
+import { harness, sessionId, view as viewNamed } from "@swb/shared";
 import { parsed } from "@swb/shared/tools";
 import {
 	askUser as askUserFrom,
@@ -48,12 +48,13 @@ export async function search(args: string[]): Promise<void> {
 }
 
 /**
- * What every line's reader runs, bound to the session it was asked about: `swb recall begin ID` writes its first
- * message from the question, and `search` and `read` are its tools, each taking its arguments as JSON on stdin. The
+ * What every line's reader runs, bound to the session it was asked about, named as a session argument is: `swb recall
+ * begin ID` writes its first message from the question, and `search` and `read` are its tools, each taking its arguments as JSON on stdin. The
  * clock's `swb recall sync` keeps the index warm.
  */
 export async function recall(args: string[]): Promise<void> {
-	const [op, id, ...rest] = args;
+	const [op, ref, ...rest] = args;
+	const id = ref && sessionId(ref);
 	if (op === "sync" && !id) {
 		syncAll(openStore());
 		return;
