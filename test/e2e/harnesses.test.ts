@@ -479,13 +479,38 @@ test("swb declares its MCP server in Codex's config.toml once, switched off, and
 	expect(outside?.tools).not.toContain("session_launch");
 });
 
+test("a clock whose port is taken serves swb's tools on another, where the Claude Code and Codex sessions it starts find them", async () => {
+	s = scenario("harnesses", "taken-port", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
+	const taken = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+	try {
+		const state = join(s.env.XDG_STATE_HOME as string, "agent-switchboard");
+		mkdirSync(state, { recursive: true });
+		writeFileSync(join(state, "mcp.json"), JSON.stringify({ port: taken.port, token: "stale" }));
+		await launched(s, "claude", "reply up");
+		await launched(s, "codex", "reply up");
+		const clock = s.tmux(s.servers.sessions, "capture-pane", "-p", "-J", "-t", "=swb-ctl:");
+		s.save("clock.txt", clock);
+		expect(clock).toContain(`port ${taken.port} is taken`);
+		const served = JSON.parse(readFileSync(join(state, "mcp.json"), "utf8")) as { port: number; token: string };
+		expect(served.port).not.toBe(taken.port);
+		expect(served.token).not.toBe("stale");
+		// Each session's first request offers swb's tools.
+		const first = (harness: "claude" | "codex") =>
+			s.requests(harness).find((r) => (harness === "claude" ? r.prompt : (r.texts as string[]).at(-1)) === "reply up")?.tools;
+		expect(first("claude")).toContain("mcp__plugin_swb_swb__session_launch");
+		expect(first("codex")).toContain("session_launch");
+	} finally {
+		taken.stop(true);
+	}
+});
+
 test("on a fresh install, swb new starts the automatic shortlist's default, Claude Code, once its models are listed", async () => {
 	s = scenario("harnesses", "first-new", { packages: [], recorder: true, harnesses: ["claude"] });
 	expect(existsSync(join(s.env.XDG_STATE_HOME as string, "agent-switchboard", "catalog.json"))).toBe(false);
 	s.swb("drive", "start", "--", "new");
-	await waitState(s, "the new session live", (x) => x.staged.kind === "live", budgets.piReady);
-	const started = s.tmux(s.servers.sessions, "list-panes", "-a", "-F", "#{pane_start_command}");
-	expect(started).toMatch(/-lic 'exec \S*claude/);
+	const live = await waitState(s, "the new session live", (x) => x.staged.kind === "live", budgets.piReady);
+	const pid = s.tmux(s.servers.sessions, "display", "-p", "-t", s.pane(live.staged.host as string), "#{pane_pid}").trim();
+	expect(Bun.spawnSync(["ps", "-o", "args=", "-p", pid]).stdout.toString()).toMatch(/^\S*claude /);
 });
 
 test("a Claude Code session's effort carries into what it launches, live or dormant, and survives a wake", async () => {

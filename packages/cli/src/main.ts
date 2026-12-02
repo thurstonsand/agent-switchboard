@@ -93,7 +93,6 @@ const USAGE = `swb: Agent Switchboard
   swb worktree OP --from ID    swb_worktree_* as a line calls it; its arguments as JSON on stdin
   swb wt --from ID             /wt slash command; raw arguments on stdin
   swb ask-user --from ID       swb_ask_user as a line calls it: the caller's turn ends on a question for the user
-  swb mcp                      the MCP server a Claude Code session lists swb's tools from
   swb drive start [--size COLSxROWS] [--theme THEME] [-- swb-args]
   swb drive keys [--delay MS] [-l TEXT]… [KEY…] | capture [--ansi] | theme THEME | focus in|out
             | click X Y | click --on TEXT | wheel up|down X Y | move X Y | drag X1 Y1 X2 Y2 [--hold] | release X Y (0-based cells) | resize COLSxROWS | clipboard | stop
@@ -213,13 +212,12 @@ async function main(args: string[]): Promise<void> {
 		case "__placeholder":
 			await import("./deck/placeholder.ts");
 			return;
-		case "mcp":
-			// The MCP SDK costs every other command 40 ms of startup; only `swb mcp` loads it.
-			return (await import("./mcp.ts")).mcp(rest);
 		case "__clock":
 			return clock();
 		case "__codex":
 			return codexHost(rest);
+		case "__mcp_env":
+			return (await import("./endpoint.ts")).mcpEnv();
 		case "__call":
 			return (await import("./codex/tools.ts")).callCommand(rest);
 		case "__record":

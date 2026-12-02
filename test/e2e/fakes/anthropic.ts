@@ -5,7 +5,7 @@
 //   run <command>        say so, run <command> through Bash, then answer "tool done"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   ask-both <id> <id> :: <question>  session_recall both sessions the question in one response, then answer "asked both"
-// A message from another session (its text contains 'Message from session "', which swb mcp's instructions only name)
+// A message from another session (its text contains 'Message from session "', which swb's MCP server's instructions only name)
 // is answered "got <its last line>", and session_recall's answer arriving as a message "recalled: <the reader's answer>".
 // Requests without tools (titles) get a short reply, auto mode's classifier allows every action, and prompt suggestions none. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and

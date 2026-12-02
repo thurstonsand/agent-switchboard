@@ -9,6 +9,7 @@ import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
 // @ts-expect-error: the mod is embedded as text, never imported as a module.
 import register from "../../lines/claude/plugin/hooks/register.js" with { type: "text" };
+import { MCP_ENV } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";
 import { quote } from "./tmux.ts";
 
@@ -21,8 +22,8 @@ function write(path: string, text: string): void {
 
 /**
  * The Claude line's plugin, written from the copy this swb carries, so a session always loads its own swb's line. Its
- * coordination tools come from the plugin's swb mcp server, which marks the read-only ones so Claude runs them in
- * parallel; the mod still answers every call, since session_recall's reader is a Claude subagent only the mod can start.
+ * coordination tools come from the plugin's swb MCP server, which the clock serves at the URL and with the token
+ * its launch put in the session's environment. It marks the read-only ones so Claude runs them in parallel; the mod still answers every call, since session_recall's reader is a Claude subagent only the mod can start.
  * A title set through swb and a resume's recovery notice reach Claude Code through command hooks, the one kind an
  * organization's cc-plugin-sec-default doesn't send on past the line.
  */
@@ -30,7 +31,13 @@ export function writeClaudeLine(swb: string): string {
 	const dir = join(stateDir(), "lines", "claude");
 	mkdirSync(join(dir, ".claude-plugin"), { recursive: true, mode: 0o700 });
 	mkdirSync(join(dir, "hooks"), { recursive: true });
-	const mcpServers = { swb: { command: swb, args: ["mcp"] } };
+	const mcpServers = {
+		swb: {
+			type: "http",
+			url: `\${${MCP_ENV.url}}/claude?\${${MCP_ENV.query}}`,
+			headers: { Authorization: `Bearer \${${MCP_ENV.token}}` },
+		},
+	};
 	write(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify({ ...manifest, mcpServers }, null, "\t")}\n`);
 	const commands = {
 		SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: `${quote(swb)} __claude_hook recovery` }] }],
@@ -105,35 +112,15 @@ export const CODEX_STUBS = {
 
 type CodexServer = keyof typeof CODEX_STUBS;
 
-/** What a session's list of tools depends on: its directory, and what its host was started with. */
-export type ToolContext = { cwd: string; operator: boolean; wt: boolean; showFile: boolean };
-
-/** This process's context, as its host's environment and directory give it. */
-export function toolContext(cwd = process.cwd()): ToolContext {
-	return {
-		cwd,
-		operator: process.env.SWB_OPERATOR === "1" || cwd === operatorDir(),
-		wt: process.env.SWB_WT === "1",
-		showFile: process.env.SWB_SHOW_FILE === "1",
-	};
-}
-
-/** The env var a Codex session's app-server holds the clock's token in. */
-export const CODEX_TOKEN_VAR = "SWB_MCP_TOKEN";
-
 /**
- * The -c overrides that switch the declared servers on, at the clock's port, for one of swb's own app-servers in `ctx`.
- * Each reads the clock's token from CODEX_TOKEN_VAR.
+ * The -c overrides that switch the declared servers on, at the clock's `url`, for one of swb's own app-servers, whose
+ * tools depend on `query`. Each reads the clock's token from the app-server's environment, as its launch set it.
  */
-export function codexServerOverrides(port: number, ctx: ToolContext, options: { deferred?: boolean } = {}): string[] {
-	const query = new URLSearchParams({ cwd: ctx.cwd });
-	if (ctx.operator) query.set("operator", "1");
-	if (ctx.wt) query.set("wt", "1");
-	if (ctx.showFile) query.set("show_file", "1");
+export function codexServerOverrides(url: string, query: string, options: { deferred?: boolean } = {}): string[] {
 	const server = (name: CodexServer, settings: Record<string, unknown>) => ({
 		enabled: true,
-		url: `http://127.0.0.1:${port}/${name}?${query}`,
-		bearer_token_env_var: CODEX_TOKEN_VAR,
+		url: `${url}/codex/${name}?${query}`,
+		bearer_token_env_var: MCP_ENV.token,
 		// The clock answers each call in a process of its own, so several session_recall readers can work at once.
 		supports_parallel_tool_calls: true,
 		...settings,

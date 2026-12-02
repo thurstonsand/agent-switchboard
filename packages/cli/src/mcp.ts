@@ -1,5 +1,4 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describeTool, inGitRepo, launchGuide, linkedWorktree } from "@swb/shared";
 import {
@@ -16,18 +15,15 @@ import {
 	toolText,
 	WORKTREE_NAMESPACE_DESCRIPTION,
 } from "@swb/shared/tools";
-import { callTool } from "./codex/tools.ts";
-import { UsageError } from "./errors.ts";
-import { type ToolContext, toolContext } from "./lines.ts";
+import type { ToolContext } from "./endpoint.ts";
 import { VERSION } from "./version.ts";
 
-// swb's tools as MCP servers. `swb mcp` serves them all over stdio:
-// Claude Code's line lists them there, and answers every call in its mod, since session_recall's reader is a Claude
-// subagent only the mod can start, so a Claude call that reaches this server is one the mod missed. The Codex sessions
-// swb hosts reach the same servers over HTTP, from the clock (codex/serve.ts): core upfront on `swb`, the read-only
+// swb's tools as MCP servers, which the clock serves over HTTP (serve.ts). Claude Code's line lists them from one, and
+// answers every call in its mod, since session_recall's reader is a Claude subagent only the mod can start, so a Claude
+// call that reaches this server is one the mod missed. Codex's sessions get three: core upfront on `swb`, the read-only
 // ones on `swb_read`, which code mode's scripts may call, and deferred move/worktree on `swb_workspace`.
 
-type McpHarness = "claude" | "codex";
+export type McpHarness = "claude" | "codex";
 export type ToolGroup = "all" | "core" | "read" | "deferred";
 
 /** Answers one tools/call, as callTool does. */
@@ -90,7 +86,7 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group, ctx) }));
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
 		const fail = (text: string) => ({ content: [{ type: "text", text }], isError: true });
-		if (harness === "claude") return fail(`swb: ${params.name} reached swb mcp, but swb's Claude Code line answers its tools`);
+		if (harness === "claude") return fail(`swb: ${params.name} reached swb's MCP server, but swb's Claude Code line answers its tools`);
 		const meta = params._meta as { threadId?: unknown; callId?: unknown } | undefined;
 		if (typeof meta?.threadId !== "string") return fail("swb: the caller's thread is unknown");
 		if (!Object.hasOwn(TOOLS, params.name)) return fail(`swb: no tool ${params.name}`);
@@ -104,9 +100,4 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 		}
 	});
 	return server;
-}
-
-export async function mcp(args: string[]): Promise<void> {
-	if (args.length > 0) throw new UsageError("mcp takes no arguments");
-	await toolServer("claude", "all", toolContext(), callTool).connect(new StdioServerTransport());
 }

@@ -5,7 +5,7 @@
 // claude plugin validate only accepts `$` passed to top-level functions, so every call goes through one.
 import { LABELS, READER_PROMPT, READER_TOOLS, TOOLS } from "./tools.js";
 
-// What Claude calls the tools of this plugin's swb mcp server, every swb tool among them.
+// What Claude calls the tools of this plugin's swb MCP server, every swb tool among them.
 const PREFIX = "mcp__plugin_swb_swb__";
 
 function shorten(path) {
@@ -634,7 +634,7 @@ async function begin($) {
 }
 
 /**
- * The tools come from the plugin's swb mcp server rather than $.tool.register, which can't mark a tool read-only, and
+ * The tools come from the plugin's swb MCP server, which swb's clock serves, rather than $.tool.register, which can't mark a tool read-only, and
  * Claude runs only read-only MCP tools in parallel; the reader's are deferred there, since only it needs their schemas.
  * Claude doesn't wait for a plugin's server before the first turn, so this does. swb is the only thing that loads this
  * plugin; a call outside swb says so.

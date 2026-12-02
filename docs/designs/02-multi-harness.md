@@ -75,7 +75,6 @@ New or changed, for lines and scripts:
 swb send --from ID --to ID [--request-response] [--request-id KEY] [--cancel]   body on stdin; prints the receipt as JSON
 swb launch --harness pi|claude|codex --cwd DIR [--from ID] [--title T] [--model M]   goal on stdin; prints the new session as JSON
 swb archive ID [--from ID]        from the session itself, it may run mid-turn and quits when the turn ends
-swb mcp                           the MCP server Claude Code's plugin runs
 swb __call TOOL --from ID         one Codex tool call, which the clock's MCP server runs
 swb __record EVENT …              the Claude line's recorder
 swb __inbox --host NAME           streams a host's incoming messages as JSON lines
@@ -157,7 +156,7 @@ swb launch --harness H --cwd D --from A    goal on stdin
 ```text
 swb __codex --host NAME [--resume ID]      the pane's process
   spawn codex app-server --listen unix://${state}/codex/NAME.sock   in its own process group
-    -c mcp_servers.swb.enabled=true -c mcp_servers.swb.url=http://127.0.0.1:PORT/swb?cwd=… …   switches on the [mcp_servers.swb] stub
+    -c mcp_servers.swb.enabled=true -c mcp_servers.swb.url=$SWB_MCP_URL/codex/swb?$SWB_MCP_QUERY …   switches on the [mcp_servers.swb] stub
       config/batchWrite on a throwaway app-server writes it to $CODEX_HOME/config.toml, enabled = false, when swb finds
       Codex or starts one and the stub isn't exactly that, replacing whatever was declared under its name.
       Not -c alone: Codex's title generator replaces the whole mcp_servers table, which strips a -c-only server's url
@@ -171,7 +170,7 @@ swb __codex --host NAME [--resume ID]      the pane's process
   thread/name/updated → title
   thread/archived for the bound thread → mark archived, stop the TUI    native /archive
   TUI exits → delete the runtime row, stop the server, exit with its code
-swb __clock serves every Codex session's MCP servers over HTTP, port and token in ${state}/codex/mcp.json
+swb __clock serves every Codex session's MCP servers over HTTP, port and token in ${state}/mcp.json
   path → server (swb, swb_read, swb_workspace); query → the session's cwd and what its host was started with
   tools/call _meta.threadId → the caller's session id; each call runs as swb __call TOOL --from ID
 ```

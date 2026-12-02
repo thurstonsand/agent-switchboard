@@ -17,15 +17,15 @@ import {
 } from "@swb/shared/record";
 import { mark, now, since } from "@swb/shared/trace";
 import { readTranscript } from "../deck/transcript.ts";
+import { endpointUrl, MCP_ENV, toolsReady } from "../endpoint.ts";
 import { SwbError, UsageError } from "../errors.ts";
 import { declareCodexServer } from "../harnesses.ts";
-import { CODEX_TOKEN_VAR, codexServerOverrides, toolContext } from "../lines.ts";
+import { codexServerOverrides } from "../lines.ts";
 import { codexOperatorConfig } from "../operator.ts";
 import { openStore } from "../store.ts";
 import { listHosts } from "../tmux.ts";
 import { archivedInCodex, codexProvider } from "../transcripts/codex.ts";
 import { CodexClient, type Notification } from "./client.ts";
-import { codexToolsEndpoint } from "./endpoint.ts";
 
 // A Codex session's host: the process in its tmux pane. It owns a private app-server, runs the real Codex TUI
 // against it on this pane's tty, and is the Codex line: it learns which thread the TUI shows from the pane title,
@@ -133,7 +133,9 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	const dir = dirname(socket);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	rmSync(socket, { force: true });
-	const tools = await codexToolsEndpoint();
+	const query = process.env[MCP_ENV.query];
+	if (!query) throw new SwbError(`__codex: ${MCP_ENV.query} is required`);
+	const tools = await toolsReady();
 	const starting = now();
 	const server = Bun.spawn(
 		[
@@ -146,7 +148,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			"app-server",
 			"--listen",
 			`unix://${socket}`,
-			...codexServerOverrides(tools.port, toolContext(), { deferred }),
+			...codexServerOverrides(endpointUrl(tools), query, { deferred }),
 			...trust,
 			...operator,
 			...(provider ? ["-c", `model_provider=${JSON.stringify(provider)}`] : []),
@@ -155,7 +157,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			stdin: "pipe",
 			stdout: "ignore",
 			stderr: openSync(join(dir, `${host}.log`), "w"),
-			env: { ...process.env, [CODEX_TOKEN_VAR]: tools.token },
+			env: { ...process.env, [MCP_ENV.token]: tools.token },
 		},
 	);
 	const deadline = Date.now() + 15_000;

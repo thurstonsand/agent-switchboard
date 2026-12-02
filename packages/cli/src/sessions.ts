@@ -19,6 +19,7 @@ import { now, since } from "@swb/shared/trace";
 import { type Effort, HARNESS_EFFORTS, loadConfig } from "./config.ts";
 import { DECK, deckConf } from "./deck/conf.ts";
 import { displayName, type RuntimeRow, runtimeLive, states } from "./derive.ts";
+import { MCP_ENV, toolsQuery } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";
 import { trustClaudeFolder, writeClaudeLine } from "./lines.ts";
 import { claudeOperatorSettings } from "./operator.ts";
@@ -420,6 +421,11 @@ function harnessCommand(spec: LaunchSpec, host: string): string[] {
 			const scheduler = ["--disallowed-tools", "ScheduleWakeup"];
 			const agent = spec.agent ? ["--agent", spec.agent] : [];
 			return [
+				// The clock's address and token, once it answers, from a pane's process rather than a command line.
+				"/bin/sh",
+				"-c",
+				`eval "$(${quote(SWB)} __mcp_env)" && exec "$@"`,
+				"sh",
 				"claude",
 				...id,
 				...scheduler,
@@ -473,6 +479,10 @@ export function launch(db: Db, spec: LaunchSpec): string {
 	);
 	const shell = loginShell();
 	const command = `exec ${harnessCommand(spec, name).map(quote).join(" ")}`;
+	const operator = spec.cwd === operatorDir();
+	// Every line offers worktree tools only when wt is available, and swb_show_file only when the Editor can open a file.
+	const wt = isWtInstalled(cwd);
+	const showFile = nvimEditor(loadConfig().editor);
 	tmux(
 		SESSIONS,
 		"new-session",
@@ -500,11 +510,12 @@ export function launch(db: Db, spec: LaunchSpec): string {
 		"PI_CLIPBOARD_OSC52=1",
 		// Claude Code's own scheduler dies with its process; swb's schedules are the ones that last.
 		...(spec.harness === "claude" ? ["-e", "CLAUDE_CODE_DISABLE_CRON=1"] : []),
-		...(spec.cwd === operatorDir() ? ["-e", "SWB_OPERATOR=1"] : []),
-		// Every line offers worktree tools only when wt is available.
-		...(isWtInstalled(cwd) ? ["-e", "SWB_WT=1"] : []),
-		// Every line offers swb_show_file only when the Editor can open a file.
-		...(nvimEditor(loadConfig().editor) ? ["-e", "SWB_SHOW_FILE=1"] : []),
+		...(operator ? ["-e", "SWB_OPERATOR=1"] : []),
+		...(wt ? ["-e", "SWB_WT=1"] : []),
+		...(showFile ? ["-e", "SWB_SHOW_FILE=1"] : []),
+		// Claude Code's and Codex's swb tools come from the clock's server, which lists them as the query says.
+		"-e",
+		`${MCP_ENV.query}=${toolsQuery({ cwd, operator, wt, showFile })}`,
 		`exec env -u TMUX -u TMUX_PANE SHELL=${shell} ${shell} -lic ${quote(command)}`,
 		";",
 		"set",
