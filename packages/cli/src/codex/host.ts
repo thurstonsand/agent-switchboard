@@ -18,7 +18,8 @@ import {
 import { mark, now, since } from "@swb/shared/trace";
 import { readTranscript } from "../deck/transcript.ts";
 import { SwbError, UsageError } from "../errors.ts";
-import { CODEX_TOKEN_VAR, codexServerOverrides, declareCodexServer, toolContext } from "../lines.ts";
+import { declareCodexServer } from "../harnesses.ts";
+import { CODEX_TOKEN_VAR, codexServerOverrides, toolContext } from "../lines.ts";
 import { codexOperatorConfig } from "../operator.ts";
 import { openStore } from "../store.ts";
 import { listHosts } from "../tmux.ts";

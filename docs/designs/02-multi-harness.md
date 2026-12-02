@@ -158,7 +158,8 @@ swb launch --harness H --cwd D --from A    goal on stdin
 swb __codex --host NAME [--resume ID]      the pane's process
   spawn codex app-server --listen unix://${state}/codex/NAME.sock   in its own process group
     -c mcp_servers.swb.enabled=true -c mcp_servers.swb.url=http://127.0.0.1:PORT/swb?cwd=… …   switches on the [mcp_servers.swb] stub
-      swb appends to $CODEX_HOME/config.toml, enabled = false, when it finds Codex or starts one and the stub is missing.
+      config/batchWrite on a throwaway app-server writes it to $CODEX_HOME/config.toml, enabled = false, when swb finds
+      Codex or starts one and the stub isn't exactly that, replacing whatever was declared under its name.
       Not -c alone: Codex's title generator replaces the whole mcp_servers table, which strips a -c-only server's url
       and fails the title thread; the file layer underneath keeps the stub's url. Not a plugin: a managed
       marketplace allowlist drops plugins from anywhere else, with no word in the TUI.

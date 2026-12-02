@@ -1,4 +1,3 @@
-import { parseArgs } from "node:util";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -22,7 +21,7 @@ import { UsageError } from "./errors.ts";
 import { type ToolContext, toolContext } from "./lines.ts";
 import { VERSION } from "./version.ts";
 
-// swb's tools as MCP servers. `swb mcp --harness claude|codex [--tools all|core|read|deferred]` serves them over stdio:
+// swb's tools as MCP servers. `swb mcp` serves them all over stdio:
 // Claude Code's line lists them there, and answers every call in its mod, since session_recall's reader is a Claude
 // subagent only the mod can start, so a Claude call that reaches this server is one the mod missed. The Codex sessions
 // swb hosts reach the same servers over HTTP, from the clock (codex/serve.ts): core upfront on `swb`, the read-only
@@ -108,10 +107,6 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 }
 
 export async function mcp(args: string[]): Promise<void> {
-	const { values } = parseArgs({ args, options: { harness: { type: "string" }, tools: { type: "string" } } });
-	if (values.harness !== "claude" && values.harness !== "codex") throw new UsageError("mcp: --harness claude|codex is required");
-	const group = (values.tools ?? "all") as ToolGroup;
-	if (group !== "all" && group !== "core" && group !== "read" && group !== "deferred")
-		throw new UsageError("mcp: --tools must be all, core, read, or deferred");
-	await toolServer(values.harness, group, toolContext(), callTool).connect(new StdioServerTransport());
+	if (args.length > 0) throw new UsageError("mcp takes no arguments");
+	await toolServer("claude", "all", toolContext(), callTool).connect(new StdioServerTransport());
 }

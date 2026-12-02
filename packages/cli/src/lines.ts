@@ -1,17 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { operatorDir, projectRoot, stateDir } from "@swb/shared";
 // Macros inline the tool schemas as JSON at build time, rather than bundling their TypeBox objects here.
 import { readerToolsAsJson, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
 import { READER_PROMPT } from "@swb/shared/tools";
-import { type AST, parseTOML } from "toml-eslint-parser";
 import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
 // @ts-expect-error: the mod is embedded as text, never imported as a module.
 import register from "../../lines/claude/plugin/hooks/register.js" with { type: "text" };
 import { SwbError } from "./errors.ts";
-import { lock } from "./lock.ts";
 import { quote } from "./tmux.ts";
 
 /** Replaced whole, so a harness reading it mid-write never sees half a file. */
@@ -32,7 +30,7 @@ export function writeClaudeLine(swb: string): string {
 	const dir = join(stateDir(), "lines", "claude");
 	mkdirSync(join(dir, ".claude-plugin"), { recursive: true, mode: 0o700 });
 	mkdirSync(join(dir, "hooks"), { recursive: true });
-	const mcpServers = { swb: { command: swb, args: ["mcp", "--harness", "claude"] } };
+	const mcpServers = { swb: { command: swb, args: ["mcp"] } };
 	write(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify({ ...manifest, mcpServers }, null, "\t")}\n`);
 	const commands = {
 		SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: `${quote(swb)} __claude_hook recovery` }] }],
@@ -98,16 +96,14 @@ export async function trustClaudeFolder(dir: string): Promise<void> {
 	}
 }
 
-const codexConfig = (): string => join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
+/** swb's MCP servers in Codex's config.toml, switched off, each one of the clock's paths. */
+export const CODEX_STUBS = {
+	swb: { url: "http://127.0.0.1/swb", enabled: false },
+	swb_read: { url: "http://127.0.0.1/swb_read", enabled: false },
+	swb_workspace: { url: "http://127.0.0.1/swb_workspace", enabled: false },
+};
 
-/** The servers `declareCodexServer` declares, each one of the clock's paths. */
-const CODEX_SERVERS = {
-	swb: "Agent Switchboard's tools, switched on only in the Codex sessions swb hosts, which pass the rest of it.",
-	swb_read: "Agent Switchboard's read-only tools, which code mode's scripts may call, switched on only in the Codex sessions swb hosts.",
-	swb_workspace: "Agent Switchboard's deferred move and worktree tools, switched on only in non-Operator Codex sessions swb hosts.",
-} as const;
-
-type CodexServer = keyof typeof CODEX_SERVERS;
+type CodexServer = keyof typeof CODEX_STUBS;
 
 /** What a session's list of tools depends on: its directory, and what its host was started with. */
 export type ToolContext = { cwd: string; operator: boolean; wt: boolean; showFile: boolean };
@@ -124,72 +120,6 @@ export function toolContext(cwd = process.cwd()): ToolContext {
 
 /** The env var a Codex session's app-server holds the clock's token in. */
 export const CODEX_TOKEN_VAR = "SWB_MCP_TOKEN";
-
-/**
- * Declares swb's MCP servers in Codex's config.toml, switched off, unless declared there already. swb's own
- * app-servers switch them on with -c, so only they offer its tools. The declaration has to be in a file: Codex's title
- * generator replaces the whole mcp_servers table from -c to switch servers off, which leaves a server declared only
- * with -c no URL, and its title request fails unseen. A declaration from a swb that ran them over stdio goes: Codex
- * refuses a server with both a command and a URL.
- */
-export async function declareCodexServer(): Promise<void> {
-	const path = codexConfig();
-	// Discovery and every Codex swb starts check at once; two that both find it missing would declare it twice, and
-	// Codex refuses a config.toml that does.
-	const release = await lock("codex-config", `declaring swb's MCP server in ${path} for 10 seconds`, 10_000);
-	try {
-		let text = existsSync(path) ? readFileSync(path, "utf8") : "";
-		let config: { mcp_servers?: Record<string, { command?: unknown }> };
-		try {
-			config = Bun.TOML.parse(text) as typeof config;
-		} catch (error) {
-			throw new SwbError(`${path}: ${(error as Error).message}`);
-		}
-		const names = Object.keys(CODEX_SERVERS) as CodexServer[];
-		const stdio = names.filter((name) => config.mcp_servers?.[name]?.command !== undefined);
-		if (stdio.length > 0) {
-			text = withoutServers(text, stdio);
-			const left = stdio.filter((name) => (Bun.TOML.parse(text) as typeof config).mcp_servers?.[name]);
-			if (left.length > 0)
-				throw new SwbError(
-					`${path}: mcp_servers.${left[0]} runs swb over stdio, in a form swb can't rewrite; delete it, and swb declares it again`,
-				);
-		}
-		const missing = names.filter((name) => !config.mcp_servers?.[name] || stdio.includes(name));
-		if (missing.length === 0) return;
-		const stubs = missing.map(
-			(name) => `\n# ${CODEX_SERVERS[name]}\n[mcp_servers.${name}]\nurl = "http://127.0.0.1/${name}"\nenabled = false\n`,
-		);
-		mkdirSync(dirname(path), { recursive: true });
-		const prefix = text === "" || text.endsWith("\n") ? "" : "\n";
-		writeFileSync(path, `${text}${prefix}${stubs.join("")}`);
-	} finally {
-		release();
-	}
-}
-
-/** The text without the named [mcp_servers.NAME] tables, each from the comment lines directly above its header to its last line. */
-function withoutServers(text: string, names: string[]): string {
-	const program = parseTOML(text);
-	const tables = program.body[0].body.filter(
-		(node): node is AST.TOMLTable =>
-			node.type === "TOMLTable" &&
-			node.resolvedKey.length === 2 &&
-			node.resolvedKey[0] === "mcp_servers" &&
-			names.includes(String(node.resolvedKey[1])),
-	);
-	for (const table of tables.reverse()) {
-		let start = text.lastIndexOf("\n", table.range[0] - 1) + 1;
-		for (;;) {
-			const above = text.lastIndexOf("\n", start - 2) + 1;
-			if (start === 0 || !text.slice(above, start).trimStart().startsWith("#")) break;
-			start = above;
-		}
-		const end = text.indexOf("\n", table.range[1]);
-		text = text.slice(0, start) + text.slice(end === -1 ? text.length : end + 1);
-	}
-	return text;
-}
 
 /**
  * The -c overrides that switch the declared servers on, at the clock's port, for one of swb's own app-servers in `ctx`.

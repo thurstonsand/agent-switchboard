@@ -445,23 +445,24 @@ test("swb declares its MCP server in Codex's config.toml once, switched off, and
 	s = scenario("harnesses", "codex-declared", { packages: [], recorder: true, harnesses: ["codex"] });
 	const path = join(s.home, ".codex/config.toml");
 	const mine = readFileSync(path, "utf8");
-	// An swb that ran these servers over stdio declared swb's this way; Codex refuses one with both a command and a URL.
+	// Servers that ran swb over stdio, as an older swb declared swb's and a person might have swb_read's, inline; Codex
+	// refuses either beside a URL. The person's own server stays.
 	writeFileSync(
 		path,
-		`${mine}\n# Agent Switchboard's tools, switched on only in the Codex sessions swb hosts, which pass the rest of it.\n[mcp_servers.swb]\ncommand = "swb"\nargs = ["mcp", "--harness", "codex", "--tools", "core"]\nenabled = false\n`,
+		`${mine}\n[mcp_servers]\nswb_read = { command = "swb", args = ["mcp"], enabled = false }\nperson = { command = "person", enabled = false } # mine\n\n# Agent Switchboard's tools, switched on only in the Codex sessions swb hosts, which pass the rest of it.\n[mcp_servers.swb]\ncommand = "swb"\nargs = ["mcp", "--harness", "codex", "--tools", "core"]\nenabled = false\n`,
 	);
-	// Finding Codex declares them, below what was there, in place of the stdio one.
+	// Finding Codex declares them, below what was there, in place of the stdio ones.
 	s.swb("models");
 	const declared = readFileSync(path, "utf8");
 	s.save("declared.toml", declared);
 	expect(declared.startsWith(mine)).toBe(true);
-	expect(declared).not.toContain("command =");
+	expect(declared).toContain('person = { command = "person", enabled = false } # mine');
 	expect((Bun.TOML.parse(declared) as { mcp_servers: unknown }).mcp_servers).toEqual({
+		person: { command: "person", enabled: false },
 		swb: { url: "http://127.0.0.1/swb", enabled: false },
 		swb_read: { url: "http://127.0.0.1/swb_read", enabled: false },
 		swb_workspace: { url: "http://127.0.0.1/swb_workspace", enabled: false },
 	});
-	expect(declared.split("# Agent Switchboard's tools,").length).toBe(2);
 	const session = await launched(s, "codex", "reply up");
 	// Codex writes its own settings in as it runs; swb's declaration stays the one it added.
 	expect(readFileSync(path, "utf8").split("[mcp_servers.swb]").length).toBe(2);

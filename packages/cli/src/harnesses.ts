@@ -5,7 +5,7 @@ import { HARNESSES, type Harness, shortlistPath, stateDir } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import { type Config, EFFORTS, type Effort, HARNESS_EFFORTS, loadConfig, type Preset } from "./config.ts";
 import { SwbError } from "./errors.ts";
-import { declareCodexServer } from "./lines.ts";
+import { CODEX_STUBS } from "./lines.ts";
 import { lock } from "./lock.ts";
 import { loginShell, newer } from "./sessions.ts";
 
@@ -284,6 +284,36 @@ async function codexModels(): Promise<Model[]> {
 				superseded: m.upgrade !== null,
 			};
 		});
+}
+
+/**
+ * Declares swb's MCP servers in Codex's config.toml, switched off, in place of whatever is there under their names. swb's
+ * own app-servers switch them on with -c, so only they offer its tools. The declaration has to be in a file: Codex's
+ * title generator replaces the whole mcp_servers table from -c to switch servers off, which leaves a server declared
+ * only with -c no URL, and its title request fails unseen. Codex writes them itself, so a declaration in any form, such
+ * as one from a swb that ran them over stdio, which Codex would refuse beside a URL, goes, and the rest of the file stays.
+ */
+export async function declareCodexServer(): Promise<void> {
+	const path = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
+	let config: { mcp_servers?: Record<string, unknown> };
+	try {
+		config = existsSync(path) ? (Bun.TOML.parse(readFileSync(path, "utf8")) as typeof config) : {};
+	} catch (error) {
+		throw new SwbError(`${path}: ${(error as Error).message}`);
+	}
+	const edits = Object.entries(CODEX_STUBS)
+		.filter(([name, stub]) => !Bun.deepEquals(config.mcp_servers?.[name], stub))
+		.map(([name, stub]) => ({ keyPath: `mcp_servers.${name}`, value: stub, mergeStrategy: "replace" }));
+	if (edits.length === 0) return;
+	const lines = [
+		{ jsonrpc: "2.0", id: 0, method: "initialize", params: { clientInfo: { name: "swb", title: null, version: "0" }, capabilities: {} } },
+		{ jsonrpc: "2.0", method: "initialized" },
+		// The file read here, or Codex refuses: a login shell that sets another CODEX_HOME would otherwise edit that one.
+		{ jsonrpc: "2.0", id: 1, method: "config/batchWrite", params: { edits, filePath: path } },
+	];
+	type Reply = { result?: unknown; error?: { message: string } };
+	const reply = await retried(() => serverReply("exec codex app-server", lines, (m) => (m.id === 1 ? (m as Reply) : undefined)));
+	if (reply.error) throw new SwbError(`declaring swb's MCP servers in ${path}: ${reply.error.message}`);
 }
 
 function piSettings(): Record<string, unknown> {

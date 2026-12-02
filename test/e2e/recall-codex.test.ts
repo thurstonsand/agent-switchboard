@@ -138,11 +138,11 @@ test("Codex asks live Codex, pi, and archived sessions without a rollout, roster
 
 test("Codex's reader reads with its own shell under a read-only sandbox, with none of swb's or the person's tools", async () => {
 	s = codexScenario("codex-reader-shell");
-	// A person's own MCP server, which the caller has and the reader mustn't: swb's, under another name.
+	// A person's own MCP server, which the caller has and the reader mustn't.
 	const config = join(s.home, ".codex/config.toml");
 	writeFileSync(
 		config,
-		`${readFileSync(config, "utf8")}\n[mcp_servers.person]\ncommand = "${join(s.bin, "swb")}"\nargs = ["mcp", "--harness", "codex"]\nomit_tools_from = ["deferred"]\n`,
+		`${readFileSync(config, "utf8")}\n[mcp_servers.person]\ncommand = "${process.execPath}"\nargs = ["${join(import.meta.dir, "fakes/mcp.ts")}"]\nomit_tools_from = ["deferred"]\n`,
 	);
 	const caller = await launched(s, "codex", "reply SWB-shell");
 	writeFileSync(join(s.project, "notes.txt"), "first\nSWB-file-line\nlast\n");
@@ -154,7 +154,7 @@ test("Codex's reader reads with its own shell under a read-only sandbox, with no
 	);
 	expect(String(read.toolOutput)).toContain("2:SWB-file-line");
 	expect(read.tools as string[]).toContain("list_mcp_resources");
-	expect((read.tools as string[]).filter((tool) => tool === "session_recall")).toHaveLength(2);
+	expect(read.tools as string[]).toContain("person_lookup");
 	const offered = [...new Set(readerRequests().flatMap((r) => r.tools as string[]))];
 	s.save("reader-tools.json", JSON.stringify(offered, null, 2));
 	expect(offered).toEqual(READER_OFFERED);
