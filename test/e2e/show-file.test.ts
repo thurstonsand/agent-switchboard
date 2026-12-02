@@ -162,31 +162,39 @@ test("only an nvim Editor gives agents swb_show_file, and one still running as a
 	expect(state(s).staged).toMatchObject({ id: live.staged.id, view: "agent" });
 });
 
-test("Claude Code and Codex open a file through swb's MCP server, which refuses while no Deck shows them", async () => {
+test("Claude Code and Codex open a file through swb's MCP server, which waits on their view while no Deck shows them", async () => {
 	s = scenario("show-file", "harnesses", { packages: [], recorder: true, harnesses: ["claude", "codex"] });
 	config(s, `editor = "${NVIM} --clean"`);
 	numbered(s, "a.ts");
 	const sessions = await Promise.all([launched(s, "claude", "reply claude up"), launched(s, "codex", "reply codex up")]);
 	for (const [i, { id, harness }] of sessions.entries()) {
 		const requests = () => s.requests(harness as "claude" | "codex");
-		// No Deck is open yet for the first; the second's Deck shows the first.
+		// No Deck is open yet for the first, so its view splits; the second's Deck shows the first, narrowed to where split doesn't fit.
 		let since = Date.now();
-		type(s, id, `call swb_show_file {"path":"a.ts","line":5}`);
-		await settled(s, id, `${harness}'s refused call`, since);
-		saveAgent(s, id, `${harness}-refused.ansi`);
+		const away = 5 + i * 10;
+		type(s, id, `call swb_show_file {"path":"a.ts","line":${away}}`);
+		await settled(s, id, `${harness}'s call while I'm away`, since);
+		saveAgent(s, id, `${harness}-away.ansi`);
 		expect(requests().some((r) => (r.tools as string[]).some((name) => name.endsWith("swb_show_file")))).toBe(true);
-		expect(requests().some((r) => String(r.toolOutput).includes("the Deck isn't showing this session"))).toBe(true);
+		expect(nvimShows(s)).toBe(`a.ts:${away} tab 1/1 n`);
+		const view = i === 0 ? "split" : "editor";
+		expect(s.query<{ view: string }>("SELECT view FROM marks WHERE session_id = ?", id)[0]?.view).toBe(view);
 
+		// Coming back to it, the file is on the Stage.
 		if (i > 0) s.swb("drive", "stop");
-		s.swb("drive", "start", "--", "open", id);
-		await waitState(s, `${harness} on the Stage`, (x) => x.staged.id === id && x.staged.kind === "live");
+		s.swb("drive", "start", ...(i === 0 ? ["--size", "200x50"] : []), "--", "open", id);
+		await waitState(s, `${harness} on the Stage`, (x) => x.staged.id === id && x.staged.kind === "live" && x.staged.view === view);
+		await until(() => s.screen().includes(`const a_${away} = ${away};`), budgets.settle, `line ${away} on screen`);
+		s.save(`${harness}-back.txt`, s.screen());
+
 		since = Date.now();
 		const line = 40 + i * 10;
 		type(s, id, `call swb_show_file {"path":"a.ts","line":${line}}`);
-		await waitState(s, `${harness}'s file on the Editor`, (x) => x.staged.id === id && x.staged.view === "editor" && x.focus === "editor");
+		await waitState(s, `${harness}'s file on the Editor`, (x) => x.staged.id === id && x.staged.view === view && x.focus === "editor");
 		await until(() => nvimShows(s) === `a.ts:${line} tab 1/1 n`, budgets.settle, `a.ts:${line} in nvim, not ${nvimShows(s)}`);
 		await settled(s, id, `${harness}'s call`, since);
 		s.save(`${harness}.txt`, s.screen());
 		saveAgent(s, id, `${harness}.ansi`);
+		if (i === 0) s.swb("drive", "resize", "140x40");
 	}
 });

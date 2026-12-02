@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../../packages/cli/src/deck/protocol.ts";
 import { SCHEMA_VERSION } from "../../../packages/shared/src/index.ts";
-import { claudeAutoMode, recalled, subagentDone } from "../harness/agents.ts";
+import { claudeAutoMode, recalled, subagentDone, type as typeAgent } from "../harness/agents.ts";
 import { config, cursorTo, glide, headerRows, launched, launchTry, seed, sessionRows } from "../harness/deck.ts";
 import { git, gitRepo, gitWorktree, type LsEntry, type PiPackage, release, repo, type Scenario, until, which } from "../harness/index.ts";
 import { scheduled, swbIn } from "../harness/schedules.ts";
@@ -1243,6 +1243,42 @@ export const directors: Record<string, Director> = {
 			await waitDeck(s, "split onto the Editor", (x) => x.staged.view === "split" && x.focus === "editor");
 			await waitDeck(s, "back on pi", (x) => x.focus === "stage");
 			await waitDeck(s, "the Editor again", (x) => x.staged.view === "split" && x.focus === "editor");
+		},
+	},
+
+	"show-file-away": {
+		setup: async (s) => {
+			files(s);
+			const lines = Array.from({ length: 240 }, (_, i) => `export const token_${i + 1} = ${i + 1};`);
+			writeFileSync(join(s.project, "src/parser.ts"), `${lines.join("\n")}\n`);
+			config(s, `editor = "${NVIM} --clean"\n`);
+			await launched(s, "reply parser refactored", { cwd: s.project, title: "Refactor the parser" });
+			await launched(s, "reply notes started", { cwd: s.project, title: "Draft release notes" });
+			s.query("DELETE FROM deck_layout");
+		},
+		run: async (s) => {
+			const id = (x: DeckState, title: string) => sessionRows(x).find((r) => r.title === title)?.id as string;
+			const ready = await waitDrive(s, "the Deck up", (x) => x.ready);
+			const parser = id(ready, "Refactor the parser");
+			const notes = id(ready, "Draft release notes");
+			await cursorTo(s, notes);
+			await waitDrive(s, "the notes on the Stage", (x) => x.staged.id === notes && x.staged.kind === "live");
+			await Bun.sleep(1500);
+			// The parser's agent shows a file while I'm on the notes: nothing on the Stage moves.
+			const since = typeAgent(s, parser, 'call swb_show_file {"path":"src/parser.ts","line":120}');
+			await until(
+				() => s.ls().find((e) => e.id === parser && e.activity === "idle" && e.activityAt >= since),
+				20_000,
+				"the call's turn over",
+			);
+			expect(drive(s).staged).toMatchObject({ id: notes, view: "agent" });
+			typeAgent(s, notes, "reply notes drafted for v3");
+			await Bun.sleep(4000);
+			await cursorTo(s, parser);
+			await waitDrive(s, "back on the parser, beside its file", (x) => x.staged.id === parser && x.staged.view === "split");
+			await waitDrive(s, "its Peek", (x) => x.peek?.id === parser);
+			s.keys("escape");
+			await waitDrive(s, "the Peek put away", (x) => x.peek === null);
 		},
 	},
 

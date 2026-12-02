@@ -8,7 +8,7 @@ import { ASKED, type ToolArgs, type ToolResult } from "@swb/shared/tools";
 import { CodexClient } from "./codex/client.ts";
 import { codexSocket } from "./codex/host.ts";
 import { loadConfig } from "./config.ts";
-import { deckShowing, fetchState, postCommand } from "./deck/deck.ts";
+import { deckShowing, fetchState, postCommand, SPLIT_FROM } from "./deck/deck.ts";
 import { displayName, openDescendants, projectName, type SessionState, sessionState, states } from "./derive.ts";
 import { checkBody, SwbError } from "./errors.ts";
 import { requestedGroup } from "./groups.ts";
@@ -28,7 +28,7 @@ import {
 	unarchiveInCodex,
 	wake,
 } from "./sessions.ts";
-import { rename, setGroup, setReload } from "./store.ts";
+import { rename, setGroup, setReload, setView } from "./store.ts";
 import { listHosts } from "./tmux.ts";
 import { inUse } from "./transcripts/read.ts";
 
@@ -302,28 +302,33 @@ export async function show(db: Db, from: string, id: string, view: View | null):
 	};
 }
 
-/** swb_show_file: the file in the caller's Editor, then the Deck, while it shows the caller, on that Editor. */
+/**
+ * swb_show_file: the file in the caller's Editor. While the Deck shows the caller, the Deck goes on that Editor; otherwise
+ * the caller's view brings the Editor up the next time I come back to it, beside the agent where the Deck is wide enough.
+ */
 export async function showFile(db: Db, from: string, path: string, line: number): Promise<ToolResult> {
 	const { cwd } = db.get("SELECT cwd FROM sessions WHERE session_id = ?", from) as { cwd: string };
 	// The Deck's own word, not the agent's pane: in the Editor's view, that pane is off the Deck.
-	const staged = await fetchState(false).then(
-		(st) => st.staged.id,
-		(error: NodeJS.ErrnoException) => {
-			// No Deck is running: its socket is gone, or a Deck that died left it behind.
-			if (error.code === "ENOENT" || error.code === "ECONNREFUSED") return null;
-			throw error;
-		},
-	);
-	if (staged !== from)
-		throw new SwbError("the Deck isn't showing this session, so the user wouldn't see the file; say where it is instead");
+	const deck = await fetchState(false).catch((error: NodeJS.ErrnoException) => {
+		// No Deck is running: its socket is gone, or a Deck that died left it behind.
+		if (error.code === "ENOENT" || error.code === "ECONNREFUSED") return null;
+		throw error;
+	});
 	const file = resolve(cwd, path);
 	if (!statSync(file, { throwIfNoEntry: false })?.isFile()) throw new SwbError(`no file ${file}`);
 	const { editor } = loadConfig();
 	const socket = await listeningEditor(db, cwd, editor);
 	const where = `${relative(cwd, file).startsWith("..") ? file : relative(cwd, file)}:${line}`;
-	// The Deck shows the Editor before nvim is asked, so whatever a starting nvim waits on, I see it.
-	await postCommand("show-file", [from, where]);
-	await openInEditor(socket, editor, file, line);
+	if (deck?.staged.id === from) {
+		// The Deck shows the Editor before nvim is asked, so whatever a starting nvim waits on, I see it.
+		await postCommand("show-file", [from, where]);
+		await openInEditor(socket, editor, file, line);
+	} else {
+		await openInEditor(socket, editor, file, line);
+		const saved = db.get("SELECT view FROM marks WHERE session_id = ?", from)?.view ?? "agent";
+		if (saved === "agent") setView(db, from, !deck || deck.layout.width >= SPLIT_FROM ? "split" : "editor");
+	}
+	// While I'm away, "looking at it now" comes true only once I'm back; the agent should stop on it all the same.
 	return {
 		text: `Showing ${where} in the user's Editor. They're looking at it now, so end your turn with one short line.`,
 		summary: "Opened in the Editor",
