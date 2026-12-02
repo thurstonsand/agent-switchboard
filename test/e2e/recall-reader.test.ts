@@ -43,7 +43,7 @@ async function ask(caller: string, target: string, question: string): Promise<st
 		"the reader's answer",
 	);
 	await settled(s, caller, "caller idle", since);
-	return answer;
+	return (JSON.parse(answer) as { response: string }).response;
 }
 
 test("a reader's map marks a compaction, and it reads the turns from before it", async () => {
@@ -293,7 +293,9 @@ for (const version of ["v1", "v2"] as const)
 		expect(read).not.toContain("parent ready");
 
 		const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", "nobody"], { env: s.env, stdin: Buffer.from('"SWB-codex-child"') });
-		expect(search.stdout.toString()).toContain(`in subagent \\"${line?.[2]}\\"`);
+		const [found] = (JSON.parse(search.stdout.toString()) as { output: { sessions: { matches: { subagent?: string }[] }[] } }).output
+			.sessions;
+		expect(found?.matches.some((m) => m.subagent === line?.[2])).toBe(true);
 		expect(s.ls().map((e) => e.id)).toEqual([parent.id]);
 		// Its parent's spawn call reads without the token, which says nothing to anyone but OpenAI.
 		if (version === "v2") {

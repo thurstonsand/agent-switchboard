@@ -223,12 +223,12 @@ test("swb_move_session moves pi, Claude Code, and Codex with wake prompt, and Op
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { details: { id: string } };
+	) as { output: { id: string } };
 	await until(() => s.signal("tools.op") !== "", ready, "Operator tools recorded");
 	const opTools = JSON.parse(s.signal("tools.op")) as string[];
 	expect(opTools).not.toContain("swb_move_session");
 	expect(opTools.some((t) => t.startsWith("swb_worktree_"))).toBe(false);
-	expect(s.swbTry("move", opOut.details.id, destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
+	expect(s.swbTry("move", opOut.output.id, destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
 });
 
 test("deferred swb_worktree_* tools are discovered via tool_search/ToolSearch across pi, Claude Code, and Codex, and enforce safety guards", async () => {
@@ -372,9 +372,9 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { details: { id: string } };
-	await settled(s, plainOut.details.id, "plain session idle", 0);
-	const plainId = plainOut.details.id;
+	) as { output: { id: string } };
+	await settled(s, plainOut.output.id, "plain session idle", 0);
+	const plainId = plainOut.output.id;
 
 	s.swb("drive", "start", "--size", "160x40");
 	await waitState(s, "deck ready", (x) => x.ready);
@@ -444,8 +444,8 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { details: { id: string } };
-	await settled(s, bystanderOut.details.id, "bystander idle", 0);
+	) as { output: { id: string } };
+	await settled(s, bystanderOut.output.id, "bystander idle", 0);
 	await cursorTo(s, gitSession.id);
 	s.keys("m");
 	await waitState(s, "move menu in worktree", (x) => x.mode === "move");
@@ -460,7 +460,7 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 	expect(existsSync(deckWt)).toBe(true);
 
 	// Archive the bystander, then Merge succeeds cleanly and returns session to main.
-	s.swb("archive", bystanderOut.details.id);
+	s.swb("archive", bystanderOut.output.id);
 	await cursorTo(s, gitSession.id);
 	s.keys("m");
 	await waitState(s, "move menu in worktree after archive", (x) => x.mode === "move");

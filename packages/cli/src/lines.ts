@@ -108,6 +108,14 @@ args = ["mcp", "--harness", "codex", "--tools", "core"]
 enabled = false
 `;
 
+const CODEX_READ_STUB = `
+# Agent Switchboard's read-only tools, which code mode's scripts may call, switched on only in the Codex sessions swb hosts.
+[mcp_servers.swb_read]
+command = "swb"
+args = ["mcp", "--harness", "codex", "--tools", "read"]
+enabled = false
+`;
+
 const CODEX_WORKSPACE_STUB = `
 # Agent Switchboard's deferred move and worktree tools, switched on only in non-Operator Codex sessions swb hosts.
 [mcp_servers.swb_workspace]
@@ -137,6 +145,7 @@ export async function declareCodexServer(): Promise<void> {
 		}
 		const stubs = [
 			...(!config.mcp_servers?.swb ? [CODEX_STUB] : []),
+			...(!config.mcp_servers?.swb_read ? [CODEX_READ_STUB] : []),
 			...(!config.mcp_servers?.swb_workspace ? [CODEX_WORKSPACE_STUB] : []),
 		];
 		if (stubs.length === 0) return;
@@ -162,36 +171,31 @@ const CODEX_ENV_VARS = [
 
 /** The -c overrides that switch the declared servers on, as swb runs them, for one of swb's own app-servers. */
 export function codexServerOverrides(swb: string, options: { deferred?: boolean } = {}): string[] {
-	const server = {
+	const server = (tools: string, settings: Record<string, unknown>) => ({
 		enabled: true,
 		command: swb,
-		args: ["mcp", "--harness", "codex", "--tools", "core"],
+		args: ["mcp", "--harness", "codex", "--tools", tools],
 		// Codex starts MCP servers with only a few of its variables; these say whether the Editor opens files, whether
 		// this session is an Operator or has wt, and which db and tmux servers are swb's.
 		env_vars: CODEX_ENV_VARS,
-		// Straight into the model's tool list, so the agent sees them like its own: not behind tool search, and not
-		// only inside code mode's exec, where a code-mode-only model such as gpt-6-sol reaches for spawn_agent instead.
-		omit_tools_from: ["deferred", "code_mode"],
-		// session_recall waits as long as its reader works, which Codex's 300 s default would cut short.
-		tool_timeout_sec: 3600,
 		// swb mcp answers each call independently, so several session_recall readers can work at once.
 		supports_parallel_tool_calls: true,
+		...settings,
+	});
+	// Codex places a server's tools as a whole: in the model's tool list, behind tool search, or inside code mode's exec,
+	// where a code-mode-only model such as gpt-6-sol keeps them and drops them from its tool list.
+	const servers = {
+		// In the tool list, so the agent sees them like its own: in exec, such a model reaches for spawn_agent instead of
+		// session_launch, and a script may never pass on what a result says to do with the turn.
+		swb: server("core", { omit_tools_from: ["deferred", "code_mode"] }),
+		// Read-only lookups, which scripts may call and combine; a model without code mode has them in its tool list.
+		// session_recall waits as long as its reader works, which Codex's 300 s default would cut short.
+		swb_read: server("read", { omit_tools_from: ["deferred"], tool_timeout_sec: 3600 }),
+		// Behind tool search, but never in exec, where moving and removing a worktree would lose their "end your turn".
+		// A code-mode-only model keeps a tool behind tool search only if exec can call it, so there they're in the tool list.
+		...(options.deferred ? { swb_workspace: server("deferred", { omit_tools_from: ["code_mode"], tool_timeout_sec: 300 }) } : {}),
 	};
-	const overrides = Object.entries(server).flatMap(([key, value]) => ["-c", `mcp_servers.swb.${key}=${JSON.stringify(value)}`]);
-	if (options.deferred) {
-		const deferredServer = {
-			enabled: true,
-			command: swb,
-			args: ["mcp", "--harness", "codex", "--tools", "deferred"],
-			env_vars: CODEX_ENV_VARS,
-			// Keep "deferred" active so Codex places move and worktree tools behind native tool_search.
-			omit_tools_from: ["code_mode"],
-			tool_timeout_sec: 300,
-			supports_parallel_tool_calls: true,
-		};
-		overrides.push(
-			...Object.entries(deferredServer).flatMap(([key, value]) => ["-c", `mcp_servers.swb_workspace.${key}=${JSON.stringify(value)}`]),
-		);
-	}
-	return overrides;
+	return Object.entries(servers).flatMap(([name, settings]) =>
+		Object.entries(settings).flatMap(([key, value]) => ["-c", `mcp_servers.${name}.${key}=${JSON.stringify(value)}`]),
+	);
 }

@@ -64,13 +64,21 @@ function target(name, args) {
 }
 
 /**
- * swb's summary of each call that has one, by tool_use_id: what a person reads in place of the text's first line, which
- * is for the model. The transcript stores only the text, since an MCP tool's result is all read by the model, so these
- * last as long as this process; a row drawn again after a restart shows the first line.
+ * swb's summary of each call that has one, by tool_use_id: what a person reads in place of the output. The transcript
+ * stores only the output, which the model reads, so these last as long as this process; a row drawn again after a
+ * restart shows the output's response.
  */
 const summaries = new Map();
-/** Worktree list rows by tool_use_id, so swb_worktree_list renders up to 3 inline rows when collapsed. */
-const worktreeLists = new Map();
+
+/** A call's output as the model read it: swb's JSON, or text from an swb before it, which reads as its own response. */
+function outputOf(call) {
+	const text = String(call.output).trim();
+	try {
+		const output = JSON.parse(text);
+		if (output !== null && typeof output === "object") return output;
+	} catch {}
+	return { response: text };
+}
 
 function formatWorktreeLines(entries) {
 	if (entries.length === 0) return ["No worktrees"];
@@ -102,29 +110,14 @@ function drawCalls($, e) {
 			let answerLines = [];
 			if (call.isInterrupted) answerLines = ["Interrupted"];
 			else if (call.output === undefined) answerLines = ["Running…"];
-			else if (!call.isErrored && name === "swb_worktree_list") {
-				const cached = worktreeLists.get(call.tool_use_id);
-				if (cached) {
-					answerLines = formatWorktreeLines(cached);
-				} else {
-					const rawLines = String(call.output)
-						.trim()
-						.split("\n")
-						.filter((l) => l.startsWith("- "))
-						.map((l) => l.slice(2));
-					if (rawLines.length > 0) {
-						answerLines = rawLines.slice(0, 3);
-						if (rawLines.length > 3) answerLines.push(`… ${rawLines.length - 3} more (ctrl+o to expand)`);
-					} else {
-						answerLines = [String(call.output).trim().split("\n")[0]];
-					}
+			else if (call.isErrored) answerLines = [String(call.output).trim().split("\n")[0].slice(0, 500)];
+			else {
+				const output = outputOf(call);
+				if (name === "swb_worktree_list" && Array.isArray(output.worktrees)) answerLines = formatWorktreeLines(output.worktrees);
+				else {
+					const single = (summaries.get(call.tool_use_id) ?? String(output.response ?? "").split("\n")[0]).slice(0, 500);
+					if (single) answerLines = [single];
 				}
-			} else {
-				const single = ((call.isErrored ? undefined : summaries.get(call.tool_use_id)) ?? String(call.output).trim().split("\n")[0]).slice(
-					0,
-					500,
-				);
-				if (single) answerLines = [single];
 			}
 			return Box({
 				key: call.tool_use_id,
@@ -785,13 +778,11 @@ export function register(on) {
 			await init($);
 			if (!line.managed) return { deny: "this Claude Code session isn't on the switchboard: swb didn't start it" };
 			try {
-				if (tool.name === "session_recall") return { result: await ask($, e) };
-				const parsedResult = JSON.parse(await useTool($, tool.name, e));
-				if (parsedResult.summary !== undefined) summaries.set(e.tool_use_id, parsedResult.summary);
-				if (tool.name === "swb_worktree_list" && Array.isArray(parsedResult.details?.worktrees)) {
-					worktreeLists.set(e.tool_use_id, parsedResult.details.worktrees);
-				}
-				return { result: parsedResult.text };
+				if (tool.name === "session_recall") return { result: JSON.stringify({ response: await ask($, e) }) };
+				const { output, summary } = JSON.parse(await useTool($, tool.name, e));
+				if (summary !== undefined) summaries.set(e.tool_use_id, summary);
+				// The same JSON every harness's model reads; a Code Mode script gets it parsed.
+				return { result: JSON.stringify(output) };
 			} catch (error) {
 				return { deny: error.message };
 			}

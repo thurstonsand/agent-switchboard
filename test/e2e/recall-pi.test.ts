@@ -42,7 +42,10 @@ const snapshot = () => ({
 async function ask(caller: string, prompt: string, answer: string): Promise<void> {
 	const since = type(s, caller, prompt);
 	await until(
-		() => requests().some((request) => request.prompt === prompt && request.role === "toolResult" && request.text === answer),
+		() =>
+			requests().some(
+				(request) => request.prompt === prompt && request.role === "toolResult" && request.text === JSON.stringify({ response: answer }),
+			),
 		ready,
 		"this question's session_recall result",
 	);
@@ -74,8 +77,10 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 		expect(request.thinking).toBe("high");
 		expect(request.pid).toBe(parent.pid);
 	}
-	const call = log.find((request) => request.role === "toolResult" && request.text.startsWith("Open sessions"));
-	const result = log.find((request) => request.role === "toolResult" && request.text === "reader found: SWB-pi-history");
+	const call = log.find((request) => request.role === "toolResult" && request.text.startsWith('{"sessions":'));
+	const result = log.find(
+		(request) => request.role === "toolResult" && request.text === JSON.stringify({ response: "reader found: SWB-pi-history" }),
+	);
 	expect(call).toBeDefined();
 	expect(result).toBeDefined();
 	console.log(

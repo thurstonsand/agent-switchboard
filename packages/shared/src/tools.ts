@@ -3,21 +3,28 @@ import { Value } from "typebox/value";
 import { HARNESSES, RELOAD_MODES, SNOOZE_PRESETS, VIEWS } from "./index.ts";
 
 // The coordination tools every line gives its agent, defined once. pi takes these schemas as they are; Claude Code
-// and Codex take them as JSON Schema. Each tool runs an swb command and returns its text to the model unchanged.
+// and Codex take them as JSON Schema. Each tool runs an swb command and returns its output, which every model reads
+// as the same JSON and every code-mode script receives as the same object.
 
 /**
- * `label`: what a call's row in the transcript names it by. `readOnly`: it only reads. `destructive`: it removes a
- * worktree or branch. `deferred`: loaded on demand behind tool_search / ToolSearch rather than upfront.
+ * `label`: what a call's row in the transcript names it by. `output`: the shape of what the model reads. `readOnly`: it
+ * only reads, so it neither competes with a harness's own tools nor steers the turn, and a code-mode script may call it.
+ * `destructive`: it removes a worktree or branch. `deferred`: loaded on demand behind tool_search / ToolSearch rather
+ * than upfront.
  */
 export type ToolSpec = {
 	label: string;
 	description: string;
 	guidelines: string[];
 	parameters: TSchema;
+	output: TSchema;
 	readOnly: boolean;
 	destructive?: boolean;
 	deferred?: boolean;
 };
+
+/** A reader's tools hand it transcript text, which it reads better unescaped than inside JSON. */
+type ReaderSpec = Omit<ToolSpec, "output">;
 
 /** Namespace / MCP instruction blurb for the deferred worktree tools. */
 export const WORKTREE_NAMESPACE_DESCRIPTION = "Git worktree actions. Use instead of raw git worktree commands.";
@@ -25,12 +32,61 @@ export const WORKTREE_NAMESPACE_DESCRIPTION = "Git worktree actions. Use instead
 const session = Type.String({ description: "The session's id." });
 const reportBack = Type.Boolean({ description: "Whether it should reply to you." });
 
+/** What the tool did, and what to do next, when that's all it has to say. */
+const said = Type.String();
+const response = Type.Object({ response: said });
+const listed = Type.Object({
+	id: Type.String(),
+	harness: Type.Enum(HARNESSES),
+	title: Type.String(),
+	state: Type.String({ description: "idle, working, blocked, asking, errored, cut off, or failed to start." }),
+	cwd: Type.String(),
+	group: Type.Optional(Type.String()),
+});
+const found = Type.Object({
+	id: Type.String(),
+	harness: Type.Enum(HARNESSES),
+	title: Type.String(),
+	state: Type.Enum(["open", "archived"]),
+	cwd: Type.String(),
+	lastActive: Type.String(),
+	matches: Type.Array(
+		Type.Object({
+			in: Type.String({ description: "user, agent, tool call, tool result, or summary." }),
+			subagent: Type.Optional(Type.String()),
+			at: Type.Optional(Type.String()),
+			text: Type.String(),
+		}),
+	),
+});
+const scheduled = Type.Object({
+	id: Type.String(),
+	label: Type.String(),
+	cron: Type.Optional(Type.String()),
+	next: Type.Optional(Type.String()),
+	lastRan: Type.Optional(Type.String()),
+	cancelled: Type.Optional(Type.Literal(true)),
+	to: Type.Optional(Type.String({ description: "Set on a schedule this session set: who it goes to." })),
+	from: Type.Optional(Type.String({ description: "Set on a schedule this session receives: who set it." })),
+	message: Type.String({ description: "Its first 200 characters." }),
+});
+const worktree = Type.Object({
+	repo: Type.Optional(Type.String()),
+	name: Type.String(),
+	current: Type.Boolean(),
+	branch: Type.String(),
+	parent: Type.Union([Type.String(), Type.Null()]),
+	state: Type.String(),
+	path: Type.Union([Type.String(), Type.Null()]),
+});
+
 export const TOOLS = {
 	session_list: {
 		label: "Sessions",
 		description: "List every open session but this one, in any project or harness.",
 		guidelines: ["Call session_list only for an id you don't already have."],
 		parameters: Type.Object({}),
+		output: Type.Object({ sessions: Type.Array(listed) }),
 		readOnly: true,
 	},
 	session_send_message: {
@@ -42,6 +98,7 @@ export const TOOLS = {
 			message: Type.String({ description: "Self-contained: the recipient doesn't see this conversation." }),
 			report_back: reportBack,
 		}),
+		output: response,
 		readOnly: false,
 	},
 	session_launch: {
@@ -72,6 +129,10 @@ export const TOOLS = {
 			cron: Type.Optional(Type.String()),
 			schedule_label: Type.Optional(Type.String()),
 		}),
+		output: Type.Object({
+			id: Type.String({ description: "The new session's id; launched later, the schedule's." }),
+			response: said,
+		}),
 		readOnly: false,
 	},
 	session_schedule: {
@@ -94,6 +155,7 @@ export const TOOLS = {
 			report_back: Type.Optional(reportBack),
 			snooze: Type.Optional(Type.Boolean({ description: "Snooze the recipient until it fires; only when the user asks." })),
 		}),
+		output: Type.Object({ id: Type.String({ description: "The schedule's id." }), response: said }),
 		readOnly: false,
 	},
 	session_list_schedules: {
@@ -101,6 +163,7 @@ export const TOOLS = {
 		description: "List the schedules this session set or receives.",
 		guidelines: [],
 		parameters: Type.Object({}),
+		output: Type.Object({ schedules: Type.Array(scheduled) }),
 		readOnly: true,
 	},
 	session_unschedule: {
@@ -108,6 +171,7 @@ export const TOOLS = {
 		description: "Cancel a pending schedule set on this session.",
 		guidelines: ["Unschedule only when the user asks, or when the schedule's stated completion condition is met."],
 		parameters: Type.Object({ schedule: Type.String({ description: "The schedule's id." }) }),
+		output: response,
 		readOnly: false,
 	},
 	swb_update_session: {
@@ -149,6 +213,7 @@ export const TOOLS = {
 				}),
 			),
 		}),
+		output: response,
 		readOnly: false,
 	},
 	session_search: {
@@ -162,6 +227,7 @@ export const TOOLS = {
 			query: Type.String({ description: 'Such as "redirect loop" file:src/auth.ts after:P14D.' }),
 			limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "10 by default." })),
 		}),
+		output: Type.Object({ sessions: Type.Array(found), more: Type.Integer({ description: "Matches past the limit." }) }),
 		readOnly: true,
 	},
 	session_recall: {
@@ -170,6 +236,7 @@ export const TOOLS = {
 			"Ask about another session's conversation, open or archived. A reader with its own context answers, keeping the transcript out of yours.",
 		guidelines: ["Ask session_recall focused questions, not for a recap. To ask a session still at work, message it instead."],
 		parameters: Type.Object({ session, question: Type.String({ description: "Self-contained." }) }),
+		output: response,
 		readOnly: true,
 	},
 	swb_show_session: {
@@ -177,6 +244,7 @@ export const TOOLS = {
 		description: "Switch the user's view to a session, when they ask to see it.",
 		guidelines: [],
 		parameters: Type.Object({ session, view: Type.Optional(Type.Enum(VIEWS, { description: "Omit unless the user asks for one." })) }),
+		output: response,
 		readOnly: false,
 	},
 	swb_show_file: {
@@ -187,6 +255,7 @@ export const TOOLS = {
 			path: Type.String({ description: "Absolute, or relative to your working directory." }),
 			line: Type.Optional(Type.Integer({ minimum: 1, description: "1 by default." })),
 		}),
+		output: response,
 		readOnly: false,
 	},
 	swb_ask_user: {
@@ -196,6 +265,7 @@ export const TOOLS = {
 			"Call swb_ask_user when you are blocked and need input from the user in order to proceed. Don't call it if your work is complete and only needs a review, or for a permission you can otherwise request.",
 		],
 		parameters: Type.Object({}),
+		output: response,
 		readOnly: false,
 	},
 	swb_move_session: {
@@ -205,6 +275,7 @@ export const TOOLS = {
 		parameters: Type.Object({
 			cwd: Type.String({ description: "Target directory." }),
 		}),
+		output: response,
 		readOnly: false,
 		deferred: true,
 	},
@@ -215,6 +286,7 @@ export const TOOLS = {
 		parameters: Type.Object({
 			all: Type.Optional(Type.Boolean({ description: "List worktrees across all tracked repositories." })),
 		}),
+		output: Type.Object({ worktrees: Type.Array(worktree) }),
 		readOnly: true,
 		deferred: true,
 	},
@@ -233,6 +305,7 @@ export const TOOLS = {
 				}),
 			),
 		}),
+		output: Type.Object({ path: Type.String({ description: "The new worktree." }), response: said }),
 		readOnly: false,
 		deferred: true,
 	},
@@ -252,6 +325,7 @@ export const TOOLS = {
 				}),
 			),
 		}),
+		output: Type.Object({ path: Type.String({ description: "The new worktree." }), response: said }),
 		readOnly: false,
 		deferred: true,
 	},
@@ -269,6 +343,7 @@ export const TOOLS = {
 				Type.Boolean({ description: "Discard uncommitted changes and allow non-staged merges into protected branches." }),
 			),
 		}),
+		output: response,
 		readOnly: false,
 		destructive: true,
 		deferred: true,
@@ -284,6 +359,7 @@ export const TOOLS = {
 				Type.Boolean({ description: "Remove even with uncommitted changes and force-delete an unmerged local branch." }),
 			),
 		}),
+		output: response,
 		readOnly: false,
 		destructive: true,
 		deferred: true,
@@ -298,15 +374,19 @@ export const TOOLS = {
 			branch: Type.String({ description: "New branch name." }),
 			onto: Type.Optional(Type.String({ description: "Baseline branch to rebranch onto. Omit for origin's default branch." })),
 		}),
+		output: Type.Object({ path: Type.String({ description: "The rebranched worktree." }), response: said }),
 		readOnly: false,
 		deferred: true,
 	},
 } satisfies Record<string, ToolSpec>;
 
-/** What swb_ask_user answers, in every line: a person reads the first line, the model all of it. */
-export const ASKED: ToolResult = {
-	text: "Asking: this session is waiting on you\nThis session is now marked as requiring a response from the user. End your turn with a final message starting with a one-sentence paragraph of at most 15 words that asks your question, then add any supporting context, details, and options in the paragraphs after it.",
-	details: {},
+/** What swb_ask_user answers, in every line. */
+export const ASKED: ToolResult<"swb_ask_user"> = {
+	output: {
+		response:
+			"This session is now marked as requiring a response from the user. End your turn with a final message starting with a one-sentence paragraph of at most 15 words that asks your question, then add any supporting context, details, and options in the paragraphs after it.",
+	},
+	summary: "Asking: this session is waiting on you",
 };
 
 /**
@@ -349,7 +429,7 @@ export const READER_TOOLS = {
 		}),
 		readOnly: true,
 	},
-} satisfies Record<string, ToolSpec>;
+} satisfies Record<string, ReaderSpec>;
 
 /** The reader's instructions, the same in every harness; its first message, which swb writes, maps the session. */
 export const READER_PROMPT = `You answer one question about another session's conversation, for the session that asked. Your first message has the question and a map of that session: its turns, compactions, abandoned branches, and subagents, each by ref. Find what bears on the question with recall_search, read it with recall_read, then answer.
@@ -367,6 +447,7 @@ export type ToolName = keyof typeof TOOLS;
 export type ReaderToolName = keyof typeof READER_TOOLS;
 const ALL = { ...TOOLS, ...READER_TOOLS };
 export type ToolArgs<N extends ToolName | ReaderToolName> = Static<(typeof ALL)[N]["parameters"]>;
+export type ToolOutput<N extends ToolName> = Static<(typeof TOOLS)[N]["output"]>;
 
 export function isWorktreeTool(name: ToolName): boolean {
 	return name.startsWith("swb_worktree_");
@@ -426,12 +507,20 @@ export function parsed<N extends ToolName | ReaderToolName>(name: N, args: unkno
 }
 
 /**
- * What every coordination command prints: the text the model reads, and facts for the line to render. `summary`: what a
- * person reads for the call where the text's first line is for the model, such as the legend over a list.
+ * What every coordination command prints: the output, which the model reads as JSON, and what a person reads for the
+ * call in its place, when the output alone would read badly, such as a list's length or a message's receipt.
  */
-export type ToolResult = { text: string; details: Record<string, unknown>; summary?: string };
+export type ToolResult<N extends ToolName = ToolName> = { output: ToolOutput<N>; summary?: string };
 
-function asJson<N extends string>(specs: Record<N, ToolSpec>): { name: N; description: string; inputSchema: unknown }[] {
+/** An output that's only what the tool did and what to do next. */
+export function reply(response: string, summary?: string): { output: { response: string }; summary?: string } {
+	return { output: { response }, ...(summary === undefined ? {} : { summary }) };
+}
+
+/** What a reader's tool prints: the text the reader reads. */
+export type ReaderResult = { text: string };
+
+function asJson<N extends string>(specs: Record<N, ReaderSpec>): { name: N; description: string; inputSchema: unknown }[] {
 	return (Object.keys(specs) as N[]).map((name) => ({
 		name,
 		description: [specs[name].description, ...specs[name].guidelines].join("\n"),
@@ -440,8 +529,8 @@ function asJson<N extends string>(specs: Record<N, ToolSpec>): { name: N; descri
 }
 
 /** The contract as plain JSON Schema, for the harnesses that don't take TypeBox. */
-export function toolsAsJson(): { name: ToolName; description: string; inputSchema: unknown }[] {
-	return asJson(TOOLS);
+export function toolsAsJson(): { name: ToolName; description: string; inputSchema: unknown; outputSchema: unknown }[] {
+	return asJson(TOOLS).map((tool) => ({ ...tool, outputSchema: JSON.parse(JSON.stringify(TOOLS[tool.name].output)) }));
 }
 
 /** Each tool's label, for Claude Code's line, which takes the contract as JSON. */

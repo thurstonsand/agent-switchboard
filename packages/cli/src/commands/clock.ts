@@ -192,7 +192,7 @@ export async function clock(): Promise<void> {
 						reportBack: l.reportBack,
 						scheduled: { id: l.scheduleId, at: l.scheduledFor },
 					}).then(
-						(result) => log(result.text),
+						(result) => log(`${result.output.response} (session ${result.output.id})`),
 						(error: Error) => launchFailed(l, error),
 					);
 				}

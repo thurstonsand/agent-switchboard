@@ -284,7 +284,7 @@ export async function launched(
 ): Promise<string> {
 	const { code, out, err } = await launchTry(s, briefing, options);
 	if (code !== 0) throw new Error(`swb launch exited ${code}: ${err}`);
-	const id = (JSON.parse(out) as { details: { id: string } }).details.id;
+	const id = (JSON.parse(out) as { output: { id: string } }).output.id;
 	await until(() => entry(s, id)?.activity === "idle" && entry(s, id).unseen, budgets.piReady, `${options.title ?? briefing} settled`);
 	return id;
 }

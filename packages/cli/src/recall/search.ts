@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { Db } from "@swb/shared";
-import { harnessName } from "@swb/shared/mailbox";
 import type { ToolResult } from "@swb/shared/tools";
 import { displayName, projectName, type SessionState, states } from "../derive.ts";
 import { type Filters, parseQuery, type Query } from "./query.ts";
@@ -203,7 +202,7 @@ export function rank(
 	return query.match ? found.sort((a, b) => score(b) - score(a)) : found.sort((a, b) => b.s.activityAt - a.s.activityAt);
 }
 
-export function search(db: Db, from: string | null, input: string, limit = SEARCH_LIMIT): ToolResult {
+export function search(db: Db, from: string | null, input: string, limit = SEARCH_LIMIT): ToolResult<"session_search"> {
 	if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) throw new Error(`limit: 1 to ${SEARCH_LIMIT_MAX}`);
 	const query = parseQuery(input);
 	const all = states(db);
@@ -217,39 +216,24 @@ export function search(db: Db, from: string | null, input: string, limit = SEARC
 		syncSessions(index, sessionsToIndex(db, candidates));
 		const sorted = rank(index, query, candidates, limit, Date.now(), (s) => titled(s, query));
 		const shown = sorted.slice(0, limit);
-		const describe = ({ s, own }: Ranked) =>
-			[
-				`- ${s.id} · ${harnessName(s.harness)} · "${displayName(s)}" · ${s.open ? "open" : "archived"} · ${s.cwd} · last active ${stamp(s.activityAt)}`,
-				...own
-					.slice(0, SNIPPETS)
-					.map((h) => `  - ${WHO[h.kind]}${h.subagent ? `, in subagent "${h.label}"` : ""}${h.at ? `, ${stamp(h.at)}` : ""}: ${h.snippet}`),
-			].join("\n");
-		// Codex's model reads these in place of the text, so they say everything it does.
 		const sessions = shown.map(({ s, own }) => ({
 			id: s.id,
 			harness: s.harness,
 			title: displayName(s),
-			state: s.open ? "open" : "archived",
+			state: s.open ? ("open" as const) : ("archived" as const),
 			cwd: s.cwd,
 			lastActive: stamp(s.activityAt),
 			matches: own.slice(0, SNIPPETS).map((h) => ({
-				in: WHO[h.kind],
-				...(h.subagent ? { subagent: h.label } : {}),
+				in: WHO[h.kind] as string,
+				...(h.subagent && h.label ? { subagent: h.label } : {}),
 				...(h.at ? { at: stamp(h.at) } : {}),
 				text: h.snippet,
 			})),
 		}));
 		const more = sorted.length - shown.length;
-		const text =
-			shown.length === 0
-				? "No sessions match."
-				: [
-						`Sessions (id · harness · title · open or archived · directory · last active), ${query.match ? "best match first" : "most recent first"}:`,
-						...shown.map(describe),
-						...(more > 0 ? [`${more} more match; narrow the query, or raise limit.`] : []),
-					].join("\n");
-		const summary = `${sessions.map((s) => s.title).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
-		return { text, details: { sessions, more }, ...(shown.length > 0 ? { summary } : {}) };
+		const summary =
+			shown.length === 0 ? "No sessions match" : `${sessions.map((s) => s.title).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+		return { output: { sessions, more }, summary };
 	} finally {
 		index.close();
 	}

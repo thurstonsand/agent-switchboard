@@ -35,7 +35,7 @@ for (const harness of ["pi", "claude", "codex"] as const) {
 			});
 			const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
 			expect({ code, err }).toEqual({ code: 0, err: "" });
-			const id = JSON.parse(out).details.id as string;
+			const id = JSON.parse(out).output.id as string;
 			await settled(s, id, `${label} ready`, since);
 			return id;
 		};
@@ -81,7 +81,7 @@ for (const harness of ["pi", "claude", "codex"] as const) {
 			stderr: "pipe",
 		});
 		expect(search.exitCode).toBe(0);
-		expect(JSON.parse(search.stdout.toString()).details.sessions).toContainEqual(expect.objectContaining({ id, state: "archived" }));
+		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(expect.objectContaining({ id, state: "archived" }));
 		for (const [resumed, marker, previous] of [
 			[id, "linked", subdir],
 			[child, "child", tree],
@@ -230,7 +230,7 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 	writeFileSync(join(s.home, "e2e-signals/start.release"), "");
 	const started = await starting;
 	expect(started.code).toBe(0);
-	const startingId = JSON.parse(started.out).details.id as string;
+	const startingId = JSON.parse(started.out).output.id as string;
 	await settled(s, startingId, "starting peer idle", startedAt);
 	await archive(startingId);
 	// A launch another session set into the worktree holds it; the one the archived session sets goes with it.
@@ -251,14 +251,14 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 		"Check feature",
 	);
 	expect(scheduling.code).toBe(0);
-	const schedule = JSON.parse(scheduling.out) as { details: { id: string } };
+	const schedule = JSON.parse(scheduling.out) as { output: { id: string } };
 	await cursorTo(s, id);
 	await ask();
 	clickDelete();
 	await waitState(s, "schedule refusal", (st) => st.toasts.some((t) => t.text.includes("Check feature")));
 	expect(entry(s, id).open).toBe(true);
 	expect(existsSync(tree)).toBe(true);
-	s.swb("unschedule", schedule.details.id, "--from", planner);
+	s.swb("unschedule", schedule.output.id, "--from", planner);
 	const own = await swbIn(
 		s,
 		"reply own",

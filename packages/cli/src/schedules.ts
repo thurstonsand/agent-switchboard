@@ -3,7 +3,7 @@ import { type Db, type Harness, SNOOZE_PRESETS, type Snooze, type SnoozePreset }
 import { clockTime, harnessName } from "@swb/shared/mailbox";
 import { isArchived, recordTx, titleOf } from "@swb/shared/record";
 import { PENDING_SCHEDULE } from "@swb/shared/states";
-import type { ToolResult } from "@swb/shared/tools";
+import { reply, type ToolResult } from "@swb/shared/tools";
 import { Cron } from "croner";
 import { displayName, type SessionState, sessionState, states } from "./derive.ts";
 import { checkBody, SwbError } from "./errors.ts";
@@ -135,20 +135,16 @@ function sessionName(db: Db, id: string, from: string): string {
 	return `"${titleOf(db, id) ?? id}"`;
 }
 
-function scheduled(db: Db, row: ScheduleRow, from: string, snoozed: boolean): ToolResult {
+function scheduled(db: Db, row: ScheduleRow, from: string, snoozed: boolean): ToolResult<"session_schedule"> {
 	const to = recipient(db, row, from);
 	const next = clockTime(row.next_at as number);
-	const text = row.cron
-		? `Scheduled "${row.schedule_label}" (${row.cron}) to ${to} (schedule: ${row.id}); next ${next}.`
-		: `Scheduled for ${next} to ${to} (schedule: ${row.id}).`;
-	return {
-		text: snoozed ? `${text} ${to === "this session" ? "This session is" : `${to} is`} snoozed until then.` : text,
-		details: { ...publicRow(row), snoozed },
-	};
+	const text = row.cron ? `Scheduled "${row.schedule_label}" (${row.cron}) to ${to}; next ${next}.` : `Scheduled for ${next} to ${to}.`;
+	const response = snoozed ? `${text} ${to === "this session" ? "This session is" : `${to} is`} snoozed until then.` : text;
+	return { output: { id: row.id, response } };
 }
 
 /** Accepts a schedule; with snooze, its recipient is snoozed until the first fire. */
-export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult> {
+export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult<"session_schedule">> {
 	checkBody("message", s.body);
 	if (!s.scheduleLabel.trim()) throw new SwbError("the schedule_label is empty: say when it runs, in plain words");
 	if ((s.at === null) === (s.cron === null)) throw new SwbError("give at, to run once, or cron, to recur: one of them");
@@ -162,7 +158,7 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult> {
 			const existing = db.get(`SELECT ${COLUMNS} FROM schedules WHERE source_id = ? AND request_id = ?`, s.from, s.requestId);
 			if (existing) {
 				const row = existing as ScheduleRow;
-				return { text: `Already scheduled: ${describe(db, row, s.from)}`, details: { ...publicRow(row), snoozed: false } };
+				return scheduled(db, row, s.from, false);
 			}
 		}
 		const now = Date.now();
@@ -203,51 +199,36 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult> {
 }
 
 /** The schedules a session set or receives: pending first, soonest first, then the last ten finished. */
-export function listSchedules(db: Db, from: string): ToolResult {
+export function listSchedules(db: Db, from: string): ToolResult<"session_list_schedules"> {
 	const mine = "(source_id = ?1 OR target_id = ?1)";
 	const pending = db.all(`SELECT ${COLUMNS} FROM schedules WHERE ${mine} AND ${PENDING_SCHEDULE} ORDER BY next_at`, from) as ScheduleRow[];
 	const finished = db.all(
 		`SELECT ${COLUMNS} FROM schedules WHERE ${mine} AND cancelled_at IS NULL AND next_at IS NULL ORDER BY last_fired_at DESC LIMIT 10`,
 		from,
 	) as ScheduleRow[];
-	if (pending.length + finished.length === 0) return { text: "No schedules.", details: { schedules: [] } };
-	const lines = [...pending, ...finished].map((row) => `- ${describe(db, row, from)}`);
-	const text = `Schedules (id · when · runs · recipient):\n${lines.join("\n")}`;
+	const rows = [...pending, ...finished];
 	return {
-		text,
-		details: { schedules: [...pending, ...finished].map(publicRow) },
-		summary: [...pending, ...finished].map((row) => row.schedule_label).join(", "),
+		output: { schedules: rows.map((row) => listed(db, row, from)) },
+		summary: rows.length === 0 ? "No schedules" : rows.map((row) => row.schedule_label).join(", "),
 	};
 }
 
-/** One schedule as session_list_schedules lists it: id, when, its runs, who it goes to or comes from, and its message. */
-function describe(db: Db, row: ScheduleRow, from: string): string {
-	const direction = row.source_id === from ? `to ${recipient(db, row, from)}` : `from ${sessionName(db, row.source_id, from)}`;
-	const when = row.cron ? `"${row.schedule_label}" (${row.cron})` : `"${row.schedule_label}"`;
-	const runs = [
-		...(row.next_at !== null ? [`next ${clockTime(row.next_at)}`] : []),
-		...(row.last_fired_at !== null ? [`${row.next_at === null ? "ran" : "last ran"} ${clockTime(row.last_fired_at)}`] : []),
-		...(row.cancelled_at !== null ? ["cancelled"] : []),
-	].join(" · ");
-	return `${row.id} · ${when} · ${runs} · ${direction}\n  ${row.body.replace(/\s+/g, " ").slice(0, 200)}`;
-}
-
-function publicRow(row: ScheduleRow) {
+/** One schedule as session_list_schedules lists it: when, its runs, who it goes to or comes from, and its message. */
+function listed(db: Db, row: ScheduleRow, from: string) {
 	return {
 		id: row.id,
-		source: row.source_id,
-		target: row.target_id,
-		launch: row.launch ? (JSON.parse(row.launch) as Launch) : null,
-		scheduleLabel: row.schedule_label,
-		cron: row.cron,
-		nextAt: row.next_at,
-		lastFiredAt: row.last_fired_at,
-		message: row.body,
+		label: row.schedule_label,
+		...(row.cron ? { cron: row.cron } : {}),
+		...(row.next_at !== null ? { next: clockTime(row.next_at) } : {}),
+		...(row.last_fired_at !== null ? { lastRan: clockTime(row.last_fired_at) } : {}),
+		...(row.cancelled_at !== null ? { cancelled: true as const } : {}),
+		...(row.source_id === from ? { to: recipient(db, row, from) } : { from: sessionName(db, row.source_id, from) }),
+		message: row.body.replace(/\s+/g, " ").slice(0, 200),
 	};
 }
 
 /** Cancels a pending schedule this session set or receives. A snooze it set stays; that is the snooze's own. */
-export function unschedule(db: Db, from: string, id: string): ToolResult {
+export function unschedule(db: Db, from: string, id: string): ToolResult<"session_unschedule"> {
 	return recordTx(db, () => {
 		const row = rowOf(db, id);
 		if (!row || (row.source_id !== from && row.target_id !== from))
@@ -255,7 +236,7 @@ export function unschedule(db: Db, from: string, id: string): ToolResult {
 		if (row.cancelled_at !== null) throw new SwbError(`schedule ${id} is already cancelled`);
 		if (row.next_at === null) throw new SwbError(`schedule ${id} has already run`);
 		db.run("UPDATE schedules SET cancelled_at = ? WHERE id = ?", Date.now(), id);
-		return { text: `Unscheduled "${row.schedule_label}" (schedule: ${id}).`, details: { id } };
+		return reply(`Unscheduled "${row.schedule_label}".`);
 	});
 }
 
@@ -270,7 +251,7 @@ export function markSnoozed(db: Db, id: string, at: number | null, until: number
 }
 
 /** Snoozes a session until a time or its next message, or unsnoozes it. */
-export function snooze(db: Db, from: string | null, id: string, value: Snooze): ToolResult {
+export function snooze(db: Db, from: string | null, id: string, value: Snooze): string {
 	const target = states(db).find((s) => s.id === id);
 	if (!target)
 		throw new SwbError(
@@ -281,7 +262,7 @@ export function snooze(db: Db, from: string | null, id: string, value: Snooze): 
 		if (isArchived(db, id)) throw new SwbError(`${change.name} is archived; unarchive it first`);
 		markSnoozed(db, id, change.at, change.until);
 	});
-	return change.result;
+	return change.response;
 }
 
 /** What snoozing an open session writes and says; refused when it's archived or the time can't be. */
@@ -290,17 +271,15 @@ export function snoozeChange(
 	from: string | null,
 	value: Snooze,
 	now: number,
-): { name: string; at: number | null; until: number | null; result: ToolResult } {
+): { name: string; at: number | null; until: number | null; response: string } {
 	const id = target.id;
 	const name = from === id ? "this session" : `"${displayName(target)}"`;
 	if (!target.open) throw new SwbError(`${name} is archived; unarchive it first`);
 	if (value === "off") {
-		const text = target.snoozed ? `Unsnoozed ${name}.` : `${name} wasn't snoozed.`;
-		return { name, at: null, until: null, result: { text, details: { id, snoozed: false } } };
+		return { name, at: null, until: null, response: target.snoozed ? `Unsnoozed ${name}.` : `${name} wasn't snoozed.` };
 	}
 	const until = typeof value === "string" ? presetUntil(value, now) : when(value.until, now, "snooze until");
-	const text = `Snoozed ${name} until ${until === null ? "its next message" : clockTime(until)}.`;
-	return { name, at: now, until, result: { text, details: { id, snoozed: true, until } } };
+	return { name, at: now, until, response: `Snoozed ${name} until ${until === null ? "its next message" : clockTime(until)}.` };
 }
 
 /** `swb snooze`'s value, as the tool's: a preset, off, or a time. */

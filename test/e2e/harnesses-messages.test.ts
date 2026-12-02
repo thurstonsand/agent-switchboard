@@ -32,17 +32,17 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 
 	// Idle: the message is the next turn, in every direction.
 	let since = Date.now();
-	expect((await send(s, claude.id, pi.id, "reply SWB-c2p")).details.delivered).toBe(true);
+	expect((await send(s, claude.id, pi.id, "reply SWB-c2p")).summary).toBe("delivered");
 	await replied(s, pi.id, "SWB-c2p", "pi's answer to Claude", since);
 	await until(() => pane(s, pi.id).includes("↘ from"), budgets.settle, "pi's Message drawn");
 	expect(pane(s, pi.id)).not.toContain("Message from session");
 	since = Date.now();
-	expect((await send(s, codex.id, claude.id, "SWB-x2c please ack")).details.delivered).toBe(true);
+	expect((await send(s, codex.id, claude.id, "SWB-x2c please ack")).summary).toBe("delivered");
 	await answered(s, claude.id, "got SWB-x2c please ack", "Claude's answer to Codex", since);
 	// Claude Code bypasses UserMessage hooks for plugin-submitted prompts; no duplicate receipt beside it.
 	expect(pane(s, claude.id)).not.toContain("↘ from");
 	since = Date.now();
-	expect((await send(s, pi.id, codex.id, "SWB-p2x please ack")).details.delivered).toBe(true);
+	expect((await send(s, pi.id, codex.id, "SWB-p2x please ack")).summary).toBe("delivered");
 	await answered(s, codex.id, "got SWB-p2x please ack", "Codex's answer to pi", since);
 	s.save("idle.txt", [pane(s, pi.id), pane(s, claude.id), pane(s, codex.id)].join("\n=====\n"));
 
@@ -52,7 +52,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	const toClaude = send(s, pi.id, claude.id, "SWB-mid-claude change course");
 	await Bun.sleep(1000);
 	release(s, "c1");
-	expect((await toClaude).details.delivered).toBe(true);
+	expect((await toClaude).summary).toBe("delivered");
 	// Read in the same turn, right after the held tool's result.
 	await until(
 		() => s.requests("claude").find((r) => r.prompt === "hold c1" && String(r.lastText).includes("SWB-mid-claude")),
@@ -63,14 +63,14 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 
 	since = type(s, codex.id, "hold x1");
 	await until(() => s.signal("x1.entered") !== "", ready, "Codex holding");
-	expect((await send(s, claude.id, codex.id, "SWB-mid-codex change course")).details.delivered).toBe(true);
+	expect((await send(s, claude.id, codex.id, "SWB-mid-codex change course")).summary).toBe("delivered");
 	release(s, "x1");
 	await until(() => sawMarker("codex", "SWB-mid-codex"), budgets.settle, "the steer in Codex's next request");
 	await settled(s, codex.id, "Codex idle", since);
 
 	since = type(s, pi.id, "hold p1");
 	await until(() => s.signal("p1.entered") !== "", ready, "pi holding");
-	expect((await send(s, codex.id, pi.id, "reply SWB-mid-pi")).details.delivered).toBe(true);
+	expect((await send(s, codex.id, pi.id, "reply SWB-mid-pi")).summary).toBe("delivered");
 	release(s, "p1");
 	await replied(s, pi.id, "SWB-mid-pi", "pi answering the steer", since);
 	expect(pane(s, pi.id)).not.toContain("Message from session");
@@ -78,7 +78,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, pi.id)}:`);
 	await until(() => !entry(s, pi.id).live, budgets.settle, "pi dormant");
 	since = Date.now();
-	expect((await send(s, claude.id, pi.id, "reply SWB-wake-pi")).details.delivered).toBe(true);
+	expect((await send(s, claude.id, pi.id, "reply SWB-wake-pi")).summary).toBe("delivered");
 	await replied(s, pi.id, "SWB-wake-pi", "pi answering after wake", since);
 	expect(pane(s, pi.id)).toContain("↘ from");
 	expect(pane(s, pi.id)).not.toContain("Message from session");
@@ -112,7 +112,7 @@ test("a message Codex refuses mid-compaction is delivered once the compaction en
 	// The turn that delivers it starts once the compaction ends.
 	const since = Date.now();
 	release(s, "k1");
-	expect((await sent).details.delivered).toBe(true);
+	expect((await sent).summary).toBe("delivered");
 	await answered(s, codex.id, "got SWB-after-compact please ack", "Codex answering after the compaction", since);
 	s.save("compact.txt", pane(s, codex.id));
 });
@@ -248,15 +248,15 @@ test("an agent that ends its turn on swb_ask_user stays Asking in every harness,
 	expect(pane(s, pi.id)).toContain("Asking: this session is waiting on you");
 	expect(pane(s, claude.id)).toMatch(/Ask *\n\s+⎿ {2}Asking: this session is waiting on you/);
 	expect(pane(s, codex.id)).toContain("Asking: this session is waiting on you");
-	const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { text: string };
-	expect(listed.text).toMatch(new RegExp(`${claude.id} · Claude Code · .*asking`));
+	const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { output: { sessions: { id: string }[] } };
+	expect(listed.output.sessions).toContainEqual(expect.objectContaining({ id: claude.id, harness: "claude", state: "asking" }));
 	s.save("asked.txt", [pane(s, pi.id), pane(s, claude.id), pane(s, codex.id)].join("\n=====\n"));
 
 	// A turn I type clears pi's; a message from another session clears Claude's; Codex, untouched, still asks.
 	let since = type(s, pi.id, "reply SWB-answered");
 	await replied(s, pi.id, "SWB-answered", "pi's next turn", since);
 	since = Date.now();
-	expect((await send(s, codex.id, claude.id, "SWB-from-codex go ahead")).details.delivered).toBe(true);
+	expect((await send(s, codex.id, claude.id, "SWB-from-codex go ahead")).summary).toBe("delivered");
 	await answered(s, claude.id, "got SWB-from-codex go ahead", "Claude's turn on the message", since);
 	expect(asking(pi.id)).toBe(false);
 	expect(asking(claude.id)).toBe(false);
@@ -273,17 +273,20 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 
 	let since = type(s, claude.id, `call session_list {}`);
 	const listed = await until(
-		() => s.requests("claude").find((r) => String(r.toolOutput).includes("Open sessions")),
+		() => s.requests("claude").find((r) => String(r.toolOutput).startsWith('{"sessions":')),
 		budgets.settle,
 		"Claude's listing",
 	);
-	expect(String(listed.toolOutput)).toContain(`${codex.id} · Codex`);
-	expect(String(listed.toolOutput)).toContain(`${pi.id} · pi`);
-	expect(String(listed.toolOutput)).not.toContain(`${claude.id} ·`);
+	const sessions = (JSON.parse(String(listed.toolOutput)) as { sessions: { id: string; harness: string; title: string }[] }).sessions;
+	expect(sessions.map(({ id, harness }) => ({ id, harness })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+		[
+			{ id: codex.id, harness: "codex" },
+			{ id: pi.id, harness: "pi" },
+		].sort((a, b) => a.id.localeCompare(b.id)),
+	);
 	// Claude's transcript names each swb call, and its answer, without ctrl+o: here the sessions it found by name, not
-	// the legend that opens the model's text.
-	const names = [...String(listed.toolOutput).matchAll(/^- \S+ · [^·]+ · "([^"]+)"/gm)].map((m) => m[1] as string);
-	expect(names).toHaveLength(2);
+	// the JSON the model read.
+	const names = sessions.map((session) => session.title);
 	await until(
 		() => / {2}Sessions\s*\n\s*⎿ {2}(.*)/.exec(pane(s, claude.id))?.[1]?.trim() === names.join(", "),
 		budgets.settle,
@@ -294,7 +297,7 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 	since = type(s, claude.id, `call session_send_message {"session":"${codex.id}","message":"SWB-claude-asks codex","report_back":false}`);
 	await answered(s, codex.id, "got SWB-claude-asks codex", "Codex answering Claude's tool call", since);
 	await until(
-		() => pane(s, claude.id).includes("  ⎿  Delivered to") && pane(s, claude.id).includes("  Message · SWB-claude-asks codex"),
+		() => pane(s, claude.id).includes("  ⎿  delivered") && pane(s, claude.id).includes("  Message · SWB-claude-asks codex"),
 		budgets.settle,
 		"Claude's message row",
 	);
@@ -364,7 +367,11 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 	expect(calls).toContain("  ⎿  Launched a Codex session");
 	// ctrl+o keeps Claude Code's own rows, in full.
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, claude.id)), "C-o");
-	await until(() => pane(s, claude.id).includes("session_launch (MCP)"), budgets.settle, "Claude Code's rows under ctrl+o");
+	await until(
+		() => pane(s, claude.id).includes("swb_update_session (MCP)") && pane(s, claude.id).includes(`"id": "${child.id}"`),
+		budgets.settle,
+		"Claude Code's rows under ctrl+o",
+	);
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, claude.id)), "C-o");
 
 	// Cancel from pi stops Codex's held turn.
@@ -400,7 +407,7 @@ test("a message over 100,000 characters is refused in every harness, and one at 
 		{ source_id: claude.id, target_id: codex.id },
 	]);
 	// Its row in Claude's transcript shows the start of it, which Claude Code draws without a notice.
-	await until(() => pane(s, claude.id).includes("  ⎿  Delivered to"), budgets.settle, "Claude's message row");
+	await until(() => pane(s, claude.id).includes("  ⎿  delivered"), budgets.settle, "Claude's message row");
 	expect(pane(s, claude.id)).not.toContain("are drawn up to");
 });
 
@@ -416,14 +423,15 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 		s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, target.id)));
 		await until(() => !entry(s, target.id).live, budgets.settle, `${harness} dormant`);
 		// Whether its process runs is swb's business: an agent sees it idle, and its message delivered, nothing about waking.
-		const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { text: string };
-		expect(listed.text).toContain(`- ${target.id} · ${harness === "claude" ? "Claude Code" : "Codex"} · "`);
-		expect(listed.text.split("\n").find((line) => line.includes(target.id))).toContain(" · idle · ");
-		expect(listed.text).not.toMatch(/dormant|wake/);
+		const listed = s.swb("list", "--from", pi.id);
+		expect((JSON.parse(listed) as { output: { sessions: { id: string }[] } }).output.sessions).toContainEqual(
+			expect.objectContaining({ id: target.id, harness, state: "idle" }),
+		);
+		expect(listed).not.toMatch(/dormant|wake/);
 		const since = Date.now();
 		const receipt = await send(s, pi.id, target.id, `SWB-wake-${harness} are you there`);
-		expect(receipt.details).toMatchObject({ delivered: true, woke: true });
-		expect(receipt.text).toMatch(/^Delivered to "[^"]+"\.$/);
+		expect(receipt.summary).toBe("delivered");
+		expect(receipt.output.response).toMatch(/^Delivered to "[^"]+"\.$/);
 		await answered(s, target.id, `got SWB-wake-${harness} are you there`, `${harness} answering`, since);
 		// The request that answered the wake still carries the session's first turn: it resumed, not started over.
 		const answering = s.requests(harness).filter((r) => JSON.stringify(r).includes(`SWB-wake-${harness}`));
@@ -449,7 +457,7 @@ test("a Codex session woken after config.toml changes provider resumes on the pr
 	);
 	const since = Date.now();
 	const receipt = await send(s, pi.id, codex.id, "SWB-provider are you there");
-	expect(receipt.details).toMatchObject({ delivered: true, woke: true });
+	expect(receipt.summary).toBe("delivered");
 	await answered(s, codex.id, "got SWB-provider are you there", "codex answering", since);
 	const answering = s.requests("codex").filter((r) => JSON.stringify(r).includes("SWB-provider"));
 	expect(JSON.stringify(answering[0])).toContain("SWB-first-codex");

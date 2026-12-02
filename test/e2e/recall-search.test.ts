@@ -52,6 +52,13 @@ async function searched(caller: { id: string; harness: Harness }, query: string)
 	return output;
 }
 
+/** The sessions a search found, from the JSON its tool returned; Codex prefixes a call's output with its timing. */
+function hits(output: string): { id: string; matches: { subagent?: string }[] }[] {
+	return (JSON.parse(output.slice(output.indexOf("{"))) as { sessions: { id: string; matches: { subagent?: string }[] }[] }).sessions;
+}
+
+const idsOf = (output: string) => hits(output).map((hit) => hit.id);
+
 function swbSearch(from: string, query: string): Promise<{ code: number; out: string; err: string }> {
 	const proc = Bun.spawn([`${s.bin}/swb`, "search", "--from", from], {
 		env: s.env,
@@ -78,21 +85,20 @@ test("each harness's session_search finds the others' conversations, filters the
 		[codex, pi, "SWB-find-pi"],
 	] as const) {
 		const output = await searched(caller, marker);
-		expect(output).toContain(target.id);
-		expect(output).not.toContain(caller.id);
+		expect(idsOf(output)).toContain(target.id);
+		expect(idsOf(output)).not.toContain(caller.id);
 		console.log(`${caller.harness} → ${target.harness}: ${output.split("\n").slice(0, 3).join(" | ")}`);
 	}
 
 	const all = await searched(pi, "lantern");
-	expect(all).toContain(claude.id);
-	expect(all).toContain(codex.id);
+	expect(idsOf(all)).toContain(claude.id);
+	expect(idsOf(all)).toContain(codex.id);
 	const onlyCodex = await searched(pi, "lantern harness:codex");
-	expect(onlyCodex).toContain(codex.id);
-	expect(onlyCodex).not.toContain(claude.id);
+	expect(idsOf(onlyCodex)).toEqual([codex.id]);
 	// Claude's own conversation has the marker, as does pi's search for it; Codex's doesn't.
 	const excluded = await searched(pi, "lantern -SWB-find-claude");
-	expect(excluded).toContain(codex.id);
-	expect(excluded).not.toContain(claude.id);
+	expect(idsOf(excluded)).toContain(codex.id);
+	expect(idsOf(excluded)).not.toContain(claude.id);
 
 	// A file Claude Code read, by its name and by its path.
 	const notes = join(s.project, "notes.md");
@@ -105,23 +111,22 @@ test("each harness's session_search finds the others' conversations, filters the
 	await until(() => readFileSync(transcript, "utf8").includes("the notes"), budgets.settle, "Claude's read in its transcript");
 	for (const file of ["notes.md", notes]) {
 		const touched = await searched(codex, `file:${file}`);
-		expect(touched).toContain(claude.id);
-		expect(touched).not.toContain(pi.id);
+		expect(idsOf(touched)).toContain(claude.id);
+		expect(idsOf(touched)).not.toContain(pi.id);
 	}
 
 	// A turn that just landed, before anything else could have indexed it.
 	const fresh = type(s, codex.id, "reply SWB-fresh-codex");
 	await settled(s, codex.id, "Codex's fresh turn", fresh);
-	expect(await searched(pi, "SWB-fresh-codex")).toContain(codex.id);
+	expect(idsOf(await searched(pi, "SWB-fresh-codex"))).toContain(codex.id);
 
 	s.swb("archive", claude.id);
 	await until(() => !entry(s, claude.id).live, budgets.settle, "Claude archived and quit");
 	const archived = await searched(pi, "lantern archived:yes");
-	expect(archived).toContain(claude.id);
-	expect(archived).not.toContain(codex.id);
+	expect(idsOf(archived)).toEqual([claude.id]);
 	const open = await searched(pi, "lantern archived:no");
-	expect(open).toContain(codex.id);
-	expect(open).not.toContain(claude.id);
+	expect(idsOf(open)).toContain(codex.id);
+	expect(idsOf(open)).not.toContain(claude.id);
 
 	const malformed = await searched(pi, "lantern harness:gemini");
 	expect(malformed).toContain("harness:gemini: pi, claude, or codex");
@@ -140,11 +145,12 @@ test("a Claude Code subagent's transcript is its parent's evidence, and session_
 	await answered(s, parent.id, "recalled: reader found: SWB-subagent-target", "the reader's answer", since);
 
 	const found = await searched(searcher, "SWB-subagent-beacon");
-	expect(found).toContain(parent.id);
-	expect(found).toContain('in subagent "Find the beacon"');
+	const [hit] = hits(found);
+	expect(hit?.id).toBe(parent.id);
+	expect(hit?.matches.some((m) => m.subagent === "Find the beacon")).toBe(true);
 	// The reader's prompt names its question; only the reader's own transcript holds it.
 	const reader = await searched(searcher, '"Question about session"');
-	expect(reader).toBe("No sessions match.");
+	expect(hits(reader)).toEqual([]);
 });
 
 test("searches started at once on an empty index all answer, and index each transcript once", async () => {
@@ -175,7 +181,7 @@ test("searches started at once on an empty index all answer, and index each tran
 	const runs = await Promise.all(Array.from({ length: 6 }, () => swbSearch("nobody", "meadow")));
 	for (const run of runs) expect(run).toMatchObject({ code: 0, err: "" });
 	const listed = runs.map((run) =>
-		(JSON.parse(run.out) as { details: { sessions: { id: string }[] } }).details.sessions.map((x) => x.id).sort(),
+		(JSON.parse(run.out) as { output: { sessions: { id: string }[] } }).output.sessions.map((x) => x.id).sort(),
 	);
 	for (const list of listed) expect(list).toEqual([...ids].sort());
 	const db = new Database(recallDb(), { readonly: true });

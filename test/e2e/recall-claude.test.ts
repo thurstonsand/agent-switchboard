@@ -221,7 +221,7 @@ test("session_recall returns once its reader starts, and the answer reaches the 
 	expect(delivered?.toolResult).toBe(true);
 	expect(count(callerContext(), "session_recall's reader (agent")).toBe(1);
 	const ask = s.requests("claude").find((r) => String(r.prompt).startsWith("ask-id") && r.toolResult);
-	expect(String(ask?.toolOutput)).toStartWith("The reader started (agent ");
+	expect(String(ask?.toolOutput)).toStartWith('{"response":"The reader started (agent ');
 	// Pins Claude Code: a mod's agent finishing doesn't notify the model. Should this fail, Claude Code now delivers the
 	// answer itself, and the model reads it twice: drop the line's own delivery in turn.complete, then this check.
 	await Bun.sleep(2000);
@@ -266,7 +266,7 @@ test("an Operator's session_recall starts its reader, though its model can't sta
 		env: s.env,
 		stdin: new Blob(["reply operator up"]),
 	});
-	const { id } = JSON.parse(launch.stdout.toString()).details as { id: string };
+	const { id } = JSON.parse(launch.stdout.toString()).output as { id: string };
 	await settled(s, id, "the Operator's first turn", since);
 	expect(entry(s, id).operator).toBe(true);
 	since = type(s, id, `ask-id ${target.id} :: What markers?`);

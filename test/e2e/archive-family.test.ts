@@ -232,7 +232,7 @@ test("swb_update_session archives a whole family; one member mid-turn refuses th
 	const grand = await launched(s, "reply grand", { from: one, title: "Grand" });
 	const held = launchTry(s, "reply child fam", { from: root, title: "Held" });
 	await until(() => s.signal("child.fam.entered") !== "", budgets.piReady, "Held's turn running");
-	const heldId = (JSON.parse((await held).out) as { details: { id: string } }).details.id;
+	const heldId = (JSON.parse((await held).out) as { output: { id: string } }).output.id;
 	const family = [root, one, grand, heldId];
 	const { id: caller } = await liveSession(s, "caller");
 

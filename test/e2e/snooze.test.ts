@@ -51,12 +51,13 @@ test("a timed snooze holds through a conversation and shows while blocked or cut
 	expect(snoozeOf(s, pi.id)).toMatchObject({ snoozed: true, snoozedUntil: null });
 	// A message scheduled for later is no message yet.
 	const later = await scheduled(s, "reply later", "--from", other.id, "--to", pi.id, "--at", "PT1H", "--schedule-label", "in an hour");
+	const due = s.query("select next_at from schedules where id = ?", later.output.id);
 	expect(snoozeOf(s, pi.id).snoozed).toBe(true);
 	since = Date.now();
 	expect((await swbIn(s, "reply two", "send", "--from", other.id, "--to", pi.id)).code).toBe(0);
 	expect(snoozeOf(s, pi.id).snoozed).toBe(false);
 	await replied(s, pi.id, "two", "the second message answered", since);
-	expect(s.query("select next_at from schedules where id = ?", later.details.id)).toEqual([{ next_at: later.details.nextAt }]);
+	expect(s.query("select next_at from schedules where id = ?", later.output.id)).toEqual(due);
 
 	// A prompt typed into it ends next_message's snooze too.
 	s.swb("snooze", pi.id, "next_message");
@@ -86,7 +87,7 @@ test("a timed snooze holds through a conversation and shows while blocked or cut
 	s.swb("archive", "--yes", pi.id);
 	s.swb("unarchive", pi.id);
 	expect(
-		s.query<{ cancelled: number }>("select cancelled_at is not null as cancelled from schedules where id = ?", later.details.id),
+		s.query<{ cancelled: number }>("select cancelled_at is not null as cancelled from schedules where id = ?", later.output.id),
 	).toEqual([{ cancelled: 1 }]);
 	expect(snoozeOf(s, pi.id)).toMatchObject({ open: true, snoozed: false });
 

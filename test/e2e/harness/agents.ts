@@ -50,8 +50,8 @@ export async function launched(
 				stderr: "inherit",
 			},
 		).stdout.text(),
-	) as { details: { id: string } };
-	const id = out.details.id;
+	) as { output: { id: string } };
+	const id = out.output.id;
 	await settled(s, id, `the ${harness ?? "carried"} session's first turn to settle`, since);
 	return entry(s, id);
 }
@@ -99,7 +99,7 @@ export async function send(
 	from: string,
 	to: string,
 	body: string,
-): Promise<{ text: string; details: { delivered: boolean } }> {
+): Promise<{ output: { response: string }; summary: "delivered" | "queued" }> {
 	const proc = Bun.spawn([`${s.bin}/swb`, "send", "--from", from, "--to", to], {
 		env: s.env,
 		cwd: s.project,

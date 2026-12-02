@@ -119,7 +119,9 @@ test("Claude Code and Codex told to continue restart mid-turn and pick it back u
 		stdin: new Blob([JSON.stringify({ session: codex.id, reload: "idle" })]),
 		stdout: "pipe",
 	});
-	expect((JSON.parse(await proc.stdout.text()) as { text: string }).text).toContain("restarts when its turn ends.");
+	expect((JSON.parse(await proc.stdout.text()) as { output: { response: string } }).output.response).toContain(
+		"restarts when its turn ends.",
+	);
 	expect(entry(s, codex.id).reload).toBe("idle");
 	await Bun.sleep(2000);
 	expect(pid(codex.id)).toBe(codexPid);

@@ -29,8 +29,11 @@ import {
 	offered,
 	READER_PROMPT,
 	READER_TOOLS,
+	type ReaderResult,
+	reply,
 	TOOLS,
 	type ToolName,
+	type ToolOutput,
 	type ToolResult,
 	type ToolSpec,
 	toolAnnotations,
@@ -187,8 +190,8 @@ function groupFlags(group: string | null | undefined): string[] {
 	return group === null ? ["--no-group"] : ["--group", group];
 }
 
-/** Runs swb, feeding it stdin, and parses the tool result it prints; its stderr is the error. */
-function swb(bin: string, args: string[], stdin = "", signal?: AbortSignal): Promise<ToolResult> {
+/** Runs swb, feeding it stdin, and parses the JSON it prints, a tool result unless told otherwise; its stderr is the error. */
+function swb<T = ToolResult>(bin: string, args: string[], stdin = "", signal?: AbortSignal): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], signal });
 		let out = "";
@@ -201,7 +204,7 @@ function swb(bin: string, args: string[], stdin = "", signal?: AbortSignal): Pro
 		});
 		child.on("error", reject);
 		child.on("close", (code) => {
-			if (code === 0) resolve(JSON.parse(out) as ToolResult);
+			if (code === 0) resolve(JSON.parse(out) as T);
 			else reject(new Error(err.trim().replace(/^swb: /, "") || `swb ${args[0]} exited ${code}`));
 		});
 		child.stdin.end(stdin);
@@ -372,16 +375,13 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					try {
-						const result = (await swb(proc.launch.bin, [
+						const result = await swb<{ text: string; moved: boolean }>(proc.launch.bin, [
 							"move",
 							"--from",
 							ctx.sessionManager.getSessionId(),
 							"--defer",
 							dir,
-						])) as unknown as {
-							text: string;
-							moved: boolean;
-						};
+						]);
 						if (result.moved) ctx.shutdown();
 						else ctx.ui.notify(result.text, "info");
 					} catch (error) {
@@ -398,14 +398,11 @@ export default function (pi: ExtensionAPI) {
 				handler: async (args, ctx) => {
 					await ctx.waitForIdle();
 					try {
-						const result = (await swb(
+						const result = await swb<{ text: string; moved: boolean }>(
 							proc.launch.bin,
 							["wt", "--from", ctx.sessionManager.getSessionId(), "--defer"],
 							args,
-						)) as unknown as {
-							text: string;
-							moved: boolean;
-						};
+						);
 						if (result.moved) ctx.shutdown();
 						else ctx.ui.notify(result.text, "info");
 					} catch (error) {
@@ -560,6 +557,7 @@ export default function (pi: ExtensionAPI) {
 				promptGuidelines: spec.guidelines,
 				parameters: toolParameters(name, name === "swb_update_session" && linkedWorktree(cwd) !== null),
 				annotations: toolAnnotations(name, linkedWorktree(cwd) !== null),
+				outputSchema: spec.output,
 				renderCall(args, theme, context) {
 					const what = target(args as Record<string, unknown>);
 					const call = new Text(`${theme.fg("toolTitle", theme.bold(spec.label))}${what ? ` · ${theme.fg("accent", what)}` : ""}`, 0, 0);
@@ -567,26 +565,27 @@ export default function (pi: ExtensionAPI) {
 						? { invalidate() {}, render: (width: number) => (context.state.receipt ? [] : call.render(width)) }
 						: call;
 				},
-				// Collapsed, a call reads as swb's summary, or the text's first line; expanded, as the text the model read.
+				// Collapsed, a call reads as swb's summary, or the response's first line; expanded, as the response, or the JSON
+				// the model read. pi keeps no structuredContent on a result it renders, so this reads that JSON back; a result
+				// an older swb wrote is plain text.
 				renderResult(result, options, theme, context) {
-					const output = (result.content.find((item) => item.type === "text")?.text ?? "").trim();
-					if (context.isError) return new Text(theme.fg("error", output), 0, 0);
-					if (name === "session_send_message") {
+					const text = (result.content.find((item) => item.type === "text")?.text ?? "").trim();
+					if (context.isError) return new Text(theme.fg("error", text), 0, 0);
+					const output = text.startsWith("{") ? (JSON.parse(text) as ToolOutput<ToolName>) : undefined;
+					const { summary } = (result.details ?? {}) as { summary?: string };
+					const shown = output && "response" in output ? output.response : text;
+					if (name === "session_send_message" && output) {
 						context.state.receipt = true;
-						const details = result.details as { delivered: boolean; target: { id: string; title: string | null } };
-						const label = details.target.title ?? details.target.id;
-						const heading = `${theme.bold("Message")} → ${label} · ${details.delivered ? "delivered" : "queued"}`;
-						return new Text(options.expanded ? `${heading}\n${output}` : heading, 0, 0);
+						const heading = `${theme.bold("Message")} → ${titleOf((context.args as { session?: unknown }).session)} · ${summary}`;
+						return new Text(options.expanded ? `${heading}\n${shown}` : heading, 0, 0);
 					}
-					if (name === "session_list") {
-						const { sessions } = result.details as {
-							sessions: { id: string; title: string | null; harness: string; state: string; cwd: string; group: string | null }[];
-						};
+					if (name === "session_list" && output && "sessions" in output) {
+						const sessions = (output as ToolOutput<"session_list">).sessions;
 						context.state.receipt = true;
 						const heading = `${theme.bold("Sessions")} · ${sessions.length} found`;
 						const entries = sessions.map((s) => {
 							const cwd = shortenHome(s.cwd);
-							return `${theme.bold(s.title ?? s.id.slice(0, 8))}\n  ${s.harness} · ${s.state} · ${theme.fg("dim", s.id)}\n  ${cwd}${s.group ? ` · Group ${s.group}` : ""}`;
+							return `${theme.bold(s.title)}\n  ${s.harness} · ${s.state} · ${theme.fg("dim", s.id)}\n  ${cwd}${s.group ? ` · Group ${s.group}` : ""}`;
 						});
 						return new Text(
 							options.expanded ? [heading, ...entries].join("\n") : `${heading} · ${context.keyHint("app.tools.expand", "details")}`,
@@ -594,29 +593,24 @@ export default function (pi: ExtensionAPI) {
 							0,
 						);
 					}
-					if (name === "swb_worktree_list" && !options.expanded) {
-						const { worktrees } = (result.details ?? {}) as {
-							worktrees?: { repo?: string; name: string; current: boolean; branch: string; parent: string | null; state: string }[];
-						};
-						if (Array.isArray(worktrees)) {
-							if (worktrees.length === 0) return new Text(theme.fg("dim", "No worktrees"), 0, 0);
-							const shown = worktrees.slice(0, 3).map((w) => {
-								const head = `${w.repo ? `${w.repo}/` : ""}${w.name}${w.current ? " *" : ""}`;
-								const rel = w.parent ? `${w.branch} → ${w.parent}` : w.branch;
-								const st = w.state && w.state !== "clean" ? ` · ${w.state}` : "";
-								return theme.fg("dim", `${head}  ${rel}${st}`);
-							});
-							if (worktrees.length > 3) {
-								shown.push(
-									`${theme.fg("muted", `… ${worktrees.length - 3} more (`)}${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
-								);
-							}
-							return new Text(shown.join("\n"), 0, 0);
+					if (name === "swb_worktree_list" && !options.expanded && output && "worktrees" in output) {
+						const { worktrees } = output as ToolOutput<"swb_worktree_list">;
+						if (worktrees.length === 0) return new Text(theme.fg("dim", "No worktrees"), 0, 0);
+						const lines = worktrees.slice(0, 3).map((w) => {
+							const head = `${w.repo ? `${w.repo}/` : ""}${w.name}${w.current ? " *" : ""}`;
+							const rel = w.parent ? `${w.branch} → ${w.parent}` : w.branch;
+							const st = w.state && w.state !== "clean" ? ` · ${w.state}` : "";
+							return theme.fg("dim", `${head}  ${rel}${st}`);
+						});
+						if (worktrees.length > 3) {
+							lines.push(
+								`${theme.fg("muted", `… ${worktrees.length - 3} more (`)}${context.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+							);
 						}
+						return new Text(lines.join("\n"), 0, 0);
 					}
-					if (options.expanded) return new Text(theme.fg("dim", output), 0, 0);
-					const lines = output.split("\n");
-					const { summary } = result.details as { summary?: string };
+					if (options.expanded) return new Text(theme.fg("dim", shown), 0, 0);
+					const lines = shown.split("\n");
 					const hidden = summary === undefined ? lines.length - 1 : lines.length;
 					const more =
 						hidden > 0
@@ -627,7 +621,11 @@ export default function (pi: ExtensionAPI) {
 				async execute(toolCallId, params, signal, _onUpdate, ctx) {
 					if (proc.failure) throw new Error(`swb: not recording: ${proc.failure}`);
 					const result = await run(params as never, ctx, toolCallId, signal);
-					return { content: [{ type: "text", text: result.text }], details: { ...result.details, summary: result.summary } };
+					return {
+						content: [{ type: "text", text: JSON.stringify(result.output) }],
+						structuredContent: result.output,
+						details: { summary: result.summary },
+					};
 				},
 			});
 		register(process.cwd());
@@ -657,7 +655,12 @@ export default function (pi: ExtensionAPI) {
 		async (args: { session: string; question: string }, ctx, _toolCallId, signal) => {
 			signal?.throwIfAborted();
 			if (!ctx.model) throw new Error("No active model is available for session_recall");
-			const first = await swb(proc.launch.bin, ["recall", "begin", args.session], JSON.stringify({ question: args.question }), signal);
+			const first = await swb<ReaderResult>(
+				proc.launch.bin,
+				["recall", "begin", args.session],
+				JSON.stringify({ question: args.question }),
+				signal,
+			);
 			const { createAgentSession, DefaultResourceLoader, defineTool, getAgentDir, ModelRuntime, SessionManager } = await import(
 				"@earendil-works/pi-coding-agent"
 			);
@@ -689,8 +692,8 @@ export default function (pi: ExtensionAPI) {
 						description: [READER_TOOLS.recall_search.description, ...READER_TOOLS.recall_search.guidelines].join("\n"),
 						parameters: READER_TOOLS.recall_search.parameters,
 						async execute(_id, params, signal) {
-							const result = await swb(proc.launch.bin, ["recall", "search", args.session], JSON.stringify(params), signal);
-							return { content: [{ type: "text", text: result.text }], details: { ...result.details, summary: result.summary } };
+							const result = await swb<ReaderResult>(proc.launch.bin, ["recall", "search", args.session], JSON.stringify(params), signal);
+							return { content: [{ type: "text", text: result.text }], details: {} };
 						},
 					}),
 					defineTool({
@@ -699,8 +702,8 @@ export default function (pi: ExtensionAPI) {
 						description: READER_TOOLS.recall_read.description,
 						parameters: READER_TOOLS.recall_read.parameters,
 						async execute(_id, params, signal) {
-							const result = await swb(proc.launch.bin, ["recall", "read", args.session], JSON.stringify(params), signal);
-							return { content: [{ type: "text", text: result.text }], details: { ...result.details, summary: result.summary } };
+							const result = await swb<ReaderResult>(proc.launch.bin, ["recall", "read", args.session], JSON.stringify(params), signal);
+							return { content: [{ type: "text", text: result.text }], details: {} };
 						},
 					}),
 				],
@@ -720,7 +723,7 @@ export default function (pi: ExtensionAPI) {
 				if (last.stopReason === "error") throw new Error(last.errorMessage || "Reader failed");
 				const answer = last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 				if (!answer.trim()) throw new Error("Reader returned no answer");
-				return { text: answer, details: { session: args.session } };
+				return reply(answer);
 			} finally {
 				signal?.removeEventListener("abort", abort);
 				try {

@@ -102,7 +102,7 @@ async function launch(s: Scenario, harness: "pi" | "claude" | "codex", title: st
 		stdout: "pipe",
 		stderr: "inherit",
 	});
-	const id = (JSON.parse(await proc.stdout.text()) as { details: { id: string } }).details.id;
+	const id = (JSON.parse(await proc.stdout.text()) as { output: { id: string } }).output.id;
 	await waitLs(s, `${title} idle`, (ls) => ls.find((e) => e.id === id)?.activity === "idle");
 	return id;
 }
@@ -137,7 +137,7 @@ async function launchAs(
 		stdout: "pipe",
 		stderr: "inherit",
 	});
-	return (JSON.parse(await proc.stdout.text()) as { details: { id: string } }).details.id;
+	return (JSON.parse(await proc.stdout.text()) as { output: { id: string } }).output.id;
 }
 
 const settled = (s: Scenario, title: string, id: string) =>
@@ -1950,7 +1950,7 @@ export const directors: Record<string, Director> = {
 				group: "triage-the-flaky-integration-suite",
 			});
 			const { out } = await launchTry(s, "fail boom", { cwd: api, title: "Migrate the sessions table" });
-			const broken = (JSON.parse(out) as { details: { id: string } }).details.id;
+			const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
 			await waitLs(s, "the migration errored", (ls) => ls.some((e) => e.id === broken && e.errored && e.activity === "idle"));
 			s.query("DELETE FROM deck_layout");
 		},
@@ -1980,7 +1980,7 @@ export const directors: Record<string, Director> = {
 		setup: async (s) => {
 			await launched(s, "reply drafted", { cwd: s.project, title: "Draft the v3 changelog" });
 			const { out } = await launchTry(s, "fail boom", { cwd: s.project, title: "Bump the provider SDK" });
-			const broken = (JSON.parse(out) as { details: { id: string } }).details.id;
+			const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
 			await waitLs(s, "the bump errored", (ls) => ls.some((e) => e.id === broken && e.errored && e.activity === "idle"));
 			await launched(s, "reply bisected", { cwd: s.project, title: "Bisect the flaky login test" });
 			await launched(s, "question Rebuild the sessions table, or add a column?", { cwd: s.project, title: "Plan the sessions migration" });

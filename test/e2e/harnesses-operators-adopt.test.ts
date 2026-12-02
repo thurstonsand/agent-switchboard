@@ -265,7 +265,7 @@ test("swb adopt --all tracks every session pi, Claude Code, and Codex ran outsid
 	};
 	for (const marker of ["pi", "gone", "claude", "handoff", "review"])
 		expect(found(`SWB-import-${marker}`)).toContain(`SWB-import-${marker}`);
-	expect(found("SWB-import-child")).toContain('in subagent \\"imported\\"');
+	expect(found("SWB-import-child")).toContain('"subagent":"imported"');
 
 	// Again: nothing new.
 	expect(s.swbTry("adopt", "--all").out.trim()).toBe(

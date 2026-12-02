@@ -55,20 +55,28 @@ test("a session schedules itself a message and snoozes until then; the clock wak
 
 	since = Date.now();
 	type(s, pi.id, "call session_list_schedules {}");
-	// Collapsed, the row names the schedule; expanded, it reads as the model's listing.
+	// Collapsed, the row names the schedule; expanded, it reads as the JSON the model read.
 	await until(() => pane(s, pi.id).includes("Schedules in 8 seconds ("), budgets.settle, "the listing's row");
 	await settled(s, pi.id, "the listing's turn over", since);
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, pi.id)), "C-o");
-	await until(() => pane(s, pi.id).includes("ran "), budgets.settle, "the listing");
-	expect(pane(s, pi.id)).toContain('· "in 8 seconds" · ran ');
+	await until(() => pane(s, pi.id).includes('"lastRan":'), budgets.settle, "the listing");
 });
 
 test("a recurring schedule that missed runs while the machine slept fires once, saying when it was due", async () => {
 	s = scenario("schedules", "catch-up");
 	const pi = await launched(s, "pi", "reply up");
 	const since = Date.now();
-	const { details } = await scheduled(s, "reply tick", "--from", pi.id, "--cron", "*/5 * * * *", "--schedule-label", "Every 5 minutes");
-	expect(details.nextAt).toBeGreaterThan(Date.now());
+	const { output: details } = await scheduled(
+		s,
+		"reply tick",
+		"--from",
+		pi.id,
+		"--cron",
+		"*/5 * * * *",
+		"--schedule-label",
+		"Every 5 minutes",
+	);
+	expect(s.query<{ next_at: number }>("select next_at from schedules where id = ?", details.id)[0]?.next_at).toBeGreaterThan(Date.now());
 	// The machine slept through a dozen runs: the schedule was due an hour ago.
 	const asleep = Date.now();
 	const db = s.db();
@@ -98,21 +106,23 @@ test("an invalid saved recurrence is cancelled and reported without blocking ano
 	const db = s.db();
 	db.run("UPDATE schedules SET next_at = ? + (id = ?), cron = CASE WHEN id = ? THEN '3* 9 * * *' ELSE cron END WHERE id IN (?, ?)", [
 		since - 10_000,
-		valid.details.id,
-		broken.details.id,
-		broken.details.id,
-		valid.details.id,
+		valid.output.id,
+		broken.output.id,
+		broken.output.id,
+		valid.output.id,
 	]);
 	db.close();
-	const warning = `swb cancelled schedule "Morning digest" (${broken.details.id}): invalid recurrence. cron: "3* 9 * * *"`;
+	const warning = `swb cancelled schedule "Morning digest" (${broken.output.id}): invalid recurrence. cron: "3* 9 * * *"`;
 	await until(() => pane(s, pi.id).includes(warning), budgets.settle, "the invalid recurrence warning visible in Pi");
 	await replied(s, pi.id, "valid_payload", "the other due recurrence delivered", since);
 	expect(transcript(recipient.id)).not.toContain("reply broken_payload");
-	const stopped = s.swbTry("unschedule", broken.details.id, "--from", pi.id);
-	expect(stopped.err).toContain(`schedule ${broken.details.id} is already cancelled`);
+	const stopped = s.swbTry("unschedule", broken.output.id, "--from", pi.id);
+	expect(stopped.err).toContain(`schedule ${broken.output.id} is already cancelled`);
 	const listed = JSON.parse(s.swb("list-schedules", "--from", pi.id));
-	expect(listed.details.schedules).toEqual([expect.objectContaining({ id: valid.details.id, nextAt: expect.any(Number) })]);
-	expect(listed.details.schedules[0].nextAt).toBeGreaterThan(Date.now());
+	expect(listed.output.schedules).toEqual([expect.objectContaining({ id: valid.output.id, next: expect.any(String) })]);
+	expect(s.query<{ next_at: number }>("select next_at from schedules where id = ?", valid.output.id)[0]?.next_at).toBeGreaterThan(
+		Date.now(),
+	);
 	s.save("result.ansi", s.tmux(s.servers.sessions, "capture-pane", "-p", "-e", "-t", s.pane(host(s, pi.id))));
 });
 
@@ -196,18 +206,16 @@ test("a schedule launches a new session, refuses what can't work, unschedules, a
 		"--request-id",
 		"call-1",
 	);
-	expect(again.details.id).toBe(first.details.id);
+	expect(again.output.id).toBe(first.output.id);
 	expect(s.query("select count(*) as n from schedules where request_id = 'call-1'")).toEqual([{ n: 1 }]);
 	since = Date.now();
-	type(s, pi.id, `call session_unschedule {"schedule":"${first.details.id}"}`);
-	const unscheduled = `Unscheduled "in an hour" (schedule: ${first.details.id}).`;
+	type(s, pi.id, `call session_unschedule {"schedule":"${first.output.id}"}`);
+	const unscheduled = `Unscheduled "in an hour".`;
 	await until(() => pane(s, pi.id).includes(unscheduled), budgets.settle, "unscheduled through session_unschedule");
 	await settled(s, pi.id, "session_unschedule's turn over", since);
-	expect(s.swbTry("unschedule", first.details.id, "--from", pi.id).err.trim()).toBe(
-		`swb: schedule ${first.details.id} is already cancelled`,
-	);
-	const listed = JSON.parse(s.swb("list-schedules", "--from", pi.id)) as { details: { schedules: { scheduleLabel: string }[] } };
-	expect(listed.details.schedules.map((x) => x.scheduleLabel)).toEqual(["soon"]);
+	expect(s.swbTry("unschedule", first.output.id, "--from", pi.id).err.trim()).toBe(`swb: schedule ${first.output.id} is already cancelled`);
+	const listed = JSON.parse(s.swb("list-schedules", "--from", pi.id)) as { output: { schedules: { label: string }[] } };
+	expect(listed.output.schedules.map((x) => x.label)).toEqual(["soon"]);
 
 	// A time without an offset is the machine's local time, as cron's are; one with an offset is that instant.
 	const year = new Date().getFullYear() + 1;
@@ -219,7 +227,8 @@ test("a schedule launches a new session, refuses what can't work, unschedules, a
 			stdout: "pipe",
 			stderr: "inherit",
 		});
-		return (JSON.parse(await proc.stdout.text()) as { details: { nextAt: number } }).details.nextAt;
+		const { id } = (JSON.parse(await proc.stdout.text()) as { output: { id: string } }).output;
+		return s.query<{ next_at: number }>("select next_at from schedules where id = ?", id)[0]?.next_at;
 	};
 	expect(await inNewYork(`${year}-12-15T09:00`)).toBe(Date.parse(`${year}-12-15T09:00:00-05:00`));
 	expect(await inNewYork(`${year}-12-15T09:00Z`)).toBe(Date.parse(`${year}-12-15T09:00:00Z`));
@@ -231,7 +240,7 @@ test("an invalid config.toml doesn't stop the clock: it says why, and wakes the 
 	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, pi.id)));
 	await until(() => !entry(s, pi.id).live, budgets.settle, "dormant");
 	const since = Date.now();
-	const { details } = await scheduled(s, "reply mail", "--from", pi.id, "--at", "PT3S", "--schedule-label", "in 3 seconds");
+	const { output: details } = await scheduled(s, "reply mail", "--from", pi.id, "--at", "PT3S", "--schedule-label", "in 3 seconds");
 	config(s, "bogus = 1\n");
 	await until(
 		() => s.query("select 1 from messages where schedule_id = ?", details.id).length === 1,

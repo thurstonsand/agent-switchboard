@@ -46,7 +46,7 @@ test("Codex's /new moves its host to the new thread: that one is recorded, and t
 	expect(s.tmux(s.servers.sessions, "display", "-p", "-t", s.pane(hostName), "#{pane_title}")).toStartWith(second.id.slice(0, 29));
 	// Messages follow the thread the pane shows now.
 	const sent = Date.now();
-	expect((await send(s, first.id, second.id, "SWB-after-new please ack")).details.delivered).toBe(true);
+	expect((await send(s, first.id, second.id, "SWB-after-new please ack")).summary).toBe("delivered");
 	await answered(s, second.id, "got SWB-after-new", "the new thread answering", sent);
 });
 
@@ -351,7 +351,7 @@ test("sessions an agent starts in a worktree no harness has trusted start, and a
 			stdin: new Blob([`reply SWB-unseen-${harness}`]),
 		});
 		expect(launch.stderr.toString()).toBe("");
-		ids[harness] = (JSON.parse(launch.stdout.toString()).details as { id: string }).id;
+		ids[harness] = (JSON.parse(launch.stdout.toString()).output as { id: string }).id;
 		await settled(s, ids[harness], `${harness}'s first turn`, since);
 	}
 	expect(String(s.requests("codex").find((r) => String(r.context).includes("SWB-unseen-codex"))?.context)).toContain("SWB-trusted-codex");
@@ -363,7 +363,7 @@ test("sessions an agent starts in a worktree no harness has trusted start, and a
 	const wakeWith = async (harness: "pi" | "claude" | "codex", body: string) => {
 		s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, ids[harness])}`);
 		await until(() => !entry(s, ids[harness]).live, budgets.settle, `${harness} dormant`);
-		expect((await send(s, parent.id, ids[harness], body)).details).toMatchObject({ delivered: true, woke: true });
+		expect((await send(s, parent.id, ids[harness], body)).summary).toBe("delivered");
 	};
 	// In place: pi's --approve covered its first run only.
 	await wakeWith("pi", "reply SWB-woken-pi");
@@ -392,7 +392,7 @@ test("Claude Code sessions an agent starts in a bare clone's worktree or a submo
 			stdin: new Blob([`reply SWB-in-${dir}`]),
 		});
 		expect(launch.stderr.toString()).toBe("");
-		await settled(s, (JSON.parse(launch.stdout.toString()).details as { id: string }).id, `Claude Code's first turn in ${dir}`, since);
+		await settled(s, (JSON.parse(launch.stdout.toString()).output as { id: string }).id, `Claude Code's first turn in ${dir}`, since);
 	}
 	const { projects } = JSON.parse(readFileSync(join(s.home, ".claude.json"), "utf8")) as {
 		projects: Record<string, { hasTrustDialogAccepted?: boolean }>;
@@ -401,15 +401,32 @@ test("Claude Code sessions an agent starts in a bare clone's worktree or a submo
 	expect(trusted.sort()).toEqual([bareWorktree, sub]);
 });
 
-test("on a code-mode-only model, Codex offers swb's tools directly, beside its own subagents, and session_launch starts a session", async () => {
+test("on a code-mode-only model, Codex offers swb's tools directly, beside its own subagents, and its read-only ones to exec's scripts", async () => {
 	s = scenario("harnesses", "code-mode", { packages: [], recorder: true, harnesses: ["codex"] });
 	config(s, '[[presets]]\nharness = "codex"\nmodel = "gpt-6.2-sol"\n[[presets]]\nharness = "pi"\nprovider = "faux"\nmodel = "faux-1"\n');
 	const parent = await launched(s, "codex", "reply up", undefined, ["--model", "gpt-6.2-sol"]);
-	const requests = s.requests("codex") as { model: string; texts: string[]; tools: string[] }[];
-	const turn = requests.find((request) => request.texts.at(-1) === "reply up");
+	const requests = () =>
+		s.requests("codex") as { model: string; texts: string[]; tools: string[]; toolOutput: string | null; context: string }[];
+	const turn = requests().find((request) => request.texts.at(-1) === "reply up");
 	expect(turn?.model).toBe("gpt-6.2-sol");
 	expect(turn?.tools).toEqual(expect.arrayContaining(["exec", "spawn_agent", "session_launch", "session_send_message"]));
-	const since = type(
+	// The read-only lookups live in exec alone, typed by what they return.
+	expect(turn?.tools).not.toContain("session_list");
+	expect(turn?.context).toContain(
+		"mcp__swb_read__session_list(args: { [key: string]: unknown; }): Promise<CallToolResult<{ sessions: Array<",
+	);
+	const other = await launched(s, "pi", "reply other");
+	const script =
+		"const r = await tools.mcp__swb_read__session_list({}); text(JSON.stringify(r.structuredContent.sessions.map((x) => x.id)))";
+	let since = type(s, parent.id, `call exec ${script}`);
+	const ran = await until(
+		() => requests().find((request) => request.texts.at(-1) === `call exec ${script}` && request.toolOutput),
+		ready,
+		"exec's script output",
+	);
+	expect(ran.toolOutput).toContain(JSON.stringify([other.id]));
+	await settled(s, parent.id, "the script's turn over", since);
+	since = type(
 		s,
 		parent.id,
 		`call session_launch {"harness":"pi","briefing":"reply from code mode","title":"from code mode","report_back":false}`,
@@ -432,13 +449,15 @@ test("swb declares its MCP server in Codex's config.toml once, switched off, and
 	expect(declared.startsWith(mine)).toBe(true);
 	expect((Bun.TOML.parse(declared) as { mcp_servers: unknown }).mcp_servers).toEqual({
 		swb: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "core"], enabled: false },
+		swb_read: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "read"], enabled: false },
 		swb_workspace: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "deferred"], enabled: false },
 	});
 	const session = await launched(s, "codex", "reply up");
 	// Codex writes its own settings in as it runs; swb's declaration stays the one it added.
 	expect(readFileSync(path, "utf8").split("[mcp_servers.swb]").length).toBe(2);
 	const requests = s.requests("codex") as { texts: string[]; tools: string[] }[];
-	expect(requests.find((r) => r.texts.at(-1) === "reply up")?.tools).toContain("session_launch");
+	// A model without code mode has swb's read-only tools in its tool list too.
+	expect(requests.find((r) => r.texts.at(-1) === "reply up")?.tools).toEqual(expect.arrayContaining(["session_launch", "session_list"]));
 	// Codex's title request, on the thread that switches every MCP server off, still goes out and names the session.
 	expect(requests.some((r) => r.texts.at(-1)?.startsWith("Generate a concise"))).toBe(true);
 	await until(() => entry(s, session.id).title === "Up", ready, "Codex's own title");
@@ -490,7 +509,7 @@ test("a Claude Code session's effort carries into what it launches, live or dorm
 	expect(runs(dormant.id)).toEqual({ model: expect.stringContaining("opus"), effort: "high" });
 
 	const sent = Date.now();
-	expect((await send(s, dormant.id, opus.id, "reply woken")).text).toBeTruthy();
+	expect((await send(s, dormant.id, opus.id, "reply woken")).output.response).toBeTruthy();
 	await until(
 		() =>
 			s.requests("claude").some((r) => String(r.prompt).includes("reply woken")) &&

@@ -2,7 +2,8 @@
 //   reply <text>         answer "<text>"
 //   hold <name>          signal <name>.entered, wait for <name>.release through the shell, answer "released <name>"
 //   call <tool> <json>   call the tool whose name ends in <tool> with <json>, then answer "tool done"; after a multi-agent
-//                        v2 spawn_agent, wait for the subagent first, as a model does, so `codex exec` doesn't end it
+//                        v2 spawn_agent, wait for the subagent first, as a model does, so `codex exec` doesn't end it;
+//                        code mode's exec takes JavaScript in place of the JSON
 //   run <command>        run <command> through the shell, then answer "ran <command>"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   hold-compact <name>  the next /compact signals <name>.entered and waits for <name>.release before it summarizes
@@ -44,13 +45,13 @@ function userTexts(input: Item[]): string[] {
 		.filter((text) => !text.startsWith("<environment_context>") && !text.startsWith("# AGENTS.md"));
 }
 
-/** Tool names, with the namespace Codex nests each MCP server's tools under. */
-function toolNames(tools: Tool[], namespace?: string): { name: string; namespace?: string }[] {
+/** Tool names, with the namespace Codex nests each MCP server's tools under, and whether a tool takes free text. */
+function toolNames(tools: Tool[], namespace?: string): { name: string; namespace?: string; custom?: true }[] {
 	return tools.flatMap((tool) =>
 		tool.type === "namespace"
 			? toolNames(tool.tools ?? [], tool.name)
 			: tool.name
-				? [{ name: tool.name, ...(namespace ? { namespace } : {}) }]
+				? [{ name: tool.name, ...(namespace ? { namespace } : {}), ...(tool.type === "custom" ? { custom: true as const } : {}) }]
 				: [],
 	);
 }
@@ -112,7 +113,7 @@ const server = Bun.serve({
 		const id = `resp_${++n}`;
 		appendFileSync(
 			log,
-			`${JSON.stringify({ n, at: Date.now(), model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
+			`${JSON.stringify({ n, at: Date.now(), model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" || last?.type === "custom_tool_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
 		);
 		const prompt = (texts.at(-1) ?? "").trim();
 		const answering = last?.type === "message";
@@ -131,12 +132,7 @@ const server = Bun.serve({
 				{ status: 400 },
 			);
 		const readerProbe = /^reader-(hold|shell|exec)(?: (.+))?$/.exec(readerQuestion(prompt) ?? "");
-		let toolOutput = answering ? null : outputText(last);
-		// Codex presents an MCP result's structured content under its timing wrapper; the shared script wants the answer text.
-		if (toolOutput && /^ask(?:-id)? /.test(prompt)) {
-			const answer = /\{"answer":("(?:[^"\\]|\\.)*")\}/.exec(toolOutput)?.[1];
-			if (answer) toolOutput = JSON.parse(answer) as string;
-		}
+		const toolOutput = answering ? null : outputText(last);
 		const step = answering || last?.type === "function_call_output" ? agentStep(prompt, toolOutput) : null;
 		if (readerProbe) {
 			const [, probe, arg = ""] = readerProbe as unknown as [string, string, string?];
@@ -160,8 +156,10 @@ const server = Bun.serve({
 			output = { type: "function_call", call_id: `call_${n}`, name: call.name, arguments: JSON.stringify(call.args) };
 		} else if (answering && verb === "call") {
 			const [tool, ...json] = rest;
-			const found = tools.find((candidate) => candidate.name === tool) ?? { name: tool as string };
-			output = { type: "function_call", call_id: `call_${n}`, ...found, arguments: json.join(" ") || "{}" };
+			const { custom, ...found } = tools.find((candidate) => candidate.name === tool) ?? { name: tool as string };
+			output = custom
+				? { type: "custom_tool_call", call_id: `call_${n}`, ...found, input: json.join(" ") }
+				: { type: "function_call", call_id: `call_${n}`, ...found, arguments: json.join(" ") || "{}" };
 		} else if (verb === "discover" && (answering || last?.type === "function_call_output" || last?.type === "tool_search_output")) {
 			const [tool, ...json] = rest;
 			const found = tools.find((candidate) => candidate.name === tool);

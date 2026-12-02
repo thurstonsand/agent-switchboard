@@ -26,18 +26,26 @@ export function titleOf(prompt: string): string {
 
 export type Step = { tool: string; args: Record<string, unknown> } | { text: string } | null;
 
-/** Whether a tool's output is session_list's. */
-function isListing(toolOutput: string): boolean {
-	return /\{"sessions":/.test(toolOutput) || toolOutput.startsWith("Open sessions") || toolOutput.startsWith("No other open sessions");
+/** swb's output in what a harness hands its model, which Codex wraps in a header of its own. */
+function outputOf(toolOutput: string): Record<string, unknown> | null {
+	const json = /\{[\s\S]*\}/.exec(toolOutput)?.[0];
+	if (!json) return null;
+	try {
+		return JSON.parse(json) as Record<string, unknown>;
+	} catch {
+		return null;
+	}
 }
 
-/** The session titled `title` in session_list's output, structured or as text; undefined in any other tool's. */
+/** The session titled `title` in session_list's output; undefined in any other tool's. */
 function listedId(toolOutput: string, title: string): string | undefined {
-	const listed = /\{"sessions":.*\}/.exec(toolOutput)?.[0];
-	if (listed)
-		return (JSON.parse(listed) as { sessions: { id: string; title: string | null }[] }).sessions.find((session) => session.title === title)
-			?.id;
-	return /^- (\S+)/.exec(toolOutput.split("\n").find((line) => line.includes(` · "${title}" · `)) ?? "")?.[1];
+	const sessions = outputOf(toolOutput)?.sessions as { id: string; title: string }[] | undefined;
+	return sessions?.find((session) => session.title === title)?.id;
+}
+
+/** Whether a tool's output is session_list's. */
+function isListing(toolOutput: string): boolean {
+	return Array.isArray(outputOf(toolOutput)?.sessions);
 }
 
 /** The question in a reader's first message, between its header and the map; null in any other prompt. */
@@ -67,7 +75,7 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 		const [, verb, target, question] = asking as unknown as [string, string, string, string];
 		if (verb === "ask-id" || (toolOutput !== null && !isListing(toolOutput))) {
 			if (toolOutput === null) return { tool: "session_recall", args: { session: target, question } };
-			return { text: `asked: ${toolOutput}` };
+			return { text: `asked: ${outputOf(toolOutput)?.response ?? toolOutput}` };
 		}
 		if (toolOutput === null) return { tool: "session_list", args: {} };
 		const id = listedId(toolOutput, target);
@@ -89,21 +97,14 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 	const words = verb === "flood" ? "x".repeat(Number(rest[0])) : rest.join(" ");
 	if (verb === "launch") {
 		if (toolOutput === null) return { tool: "session_launch", args: { harness, title: words, briefing: words, report_back: false } };
-		return { text: toolOutput };
+		return { text: String(outputOf(toolOutput)?.response ?? toolOutput) };
 	}
 	if (toolOutput === null) return { tool: "session_list", args: {} };
-	// Codex gives its model an MCP result's structured content; the other harnesses, its text.
-	const listed = /\{"sessions":.*\}/.exec(toolOutput)?.[0];
-	if (listed) {
-		const sessions = (JSON.parse(listed) as { sessions: { id: string; harness: string }[] }).sessions;
+	const sessions = outputOf(toolOutput)?.sessions as { id: string; harness: string }[] | undefined;
+	if (sessions) {
 		const id = sessions.find((session) => session.harness === harness)?.id;
 		if (!id) return { text: `No ${name} session is open.` };
 		return { tool: "session_send_message", args: { session: id, message: words, report_back: false } };
 	}
-	if (toolOutput.includes("Open sessions") || toolOutput.includes("No other open sessions")) {
-		const id = new RegExp(`^- (\\S+) · ${name} · `, "m").exec(toolOutput)?.[1];
-		if (!id) return { text: `No ${name} session is open.` };
-		return { tool: "session_send_message", args: { session: id, message: words, report_back: false } };
-	}
-	return { text: toolOutput };
+	return { text: String(outputOf(toolOutput)?.response ?? toolOutput) };
 }

@@ -1,6 +1,6 @@
 import type { Db, Harness } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
-import type { ToolArgs, ToolResult } from "@swb/shared/tools";
+import type { ReaderResult, ToolArgs } from "@swb/shared/tools";
 import { displayName, sessionState } from "../derive.ts";
 import { SwbError } from "../errors.ts";
 import { activePath, type Conversation, type Entry, pathTo } from "../transcripts/conversation.ts";
@@ -123,7 +123,7 @@ function abandoned(c: Conversation): string[] {
 }
 
 /** session_recall's first message to its reader: the question, then a map of the session it's about. */
-export function recallBegin(db: Db, id: string, question: string): ToolResult {
+export function recallBegin(db: Db, id: string, question: string): ReaderResult {
 	const t = target(db, id);
 	const path = activePath(t.conversation);
 	const first = path[0];
@@ -156,11 +156,11 @@ export function recallBegin(db: Db, id: string, question: string): ToolResult {
 		...(branches.length > 0 ? ["", "Abandoned branches, which the session rewound away from:", ...branches] : []),
 		...(subagents.length > 0 ? ["", "Its subagents:", ...subagents] : []),
 	].join("\n");
-	return { text, details: { session: id, entries: t.conversation.entries.length } };
+	return { text };
 }
 
 /** recall_search: the index, within the one session. */
-export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">): ToolResult {
+export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">): ReaderResult {
 	const t = target(db, id);
 	const query = parseQuery(args.query);
 	const f = query.filters;
@@ -210,7 +210,7 @@ export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">
 			);
 		const text =
 			lines.length === 0 ? "Nothing matches." : ["Hits, best first (ref · where · size · who · time: passage):", ...lines].join("\n");
-		return { text, details: { hits: lines.length } };
+		return { text };
 	} finally {
 		index.close();
 	}
@@ -252,11 +252,11 @@ function branchThrough(c: Conversation, entry: Entry): Entry[] {
 }
 
 /** recall_read: entries in order from a ref along its branch, as many as fit, saying where to read on. */
-export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): ToolResult {
+export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): ReaderResult {
 	const t = target(db, id);
 	const { conversation: c, prefix, ref } = conversationOf(t, args.ref);
 	const start = ref === undefined ? activePath(c)[0] : find(c, ref);
-	if (!start) return { text: "The session has no entries yet.", details: { entries: 0, next: null } };
+	if (!start) return { text: "The session has no entries yet." };
 	let path: Entry[];
 	let end: number;
 	if (args.to !== undefined) {
@@ -284,5 +284,5 @@ export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): T
 		used += text.length;
 	}
 	const text = [...out, ...(next ? [`\n[more follows: recall_read from ${prefix}${next}]`] : [])].join("\n\n");
-	return { text: text || "No entries with anything in them there.", details: { entries: out.length, next: next && `${prefix}${next}` } };
+	return { text: text || "No entries with anything in them there." };
 }

@@ -1,5 +1,5 @@
 import type { Db } from "@swb/shared";
-import { parsed, READER_PROMPT, readerToolsAsJson, type ToolName, type ToolResult } from "@swb/shared/tools";
+import { parsed, READER_PROMPT, readerToolsAsJson, reply, type ToolName, type ToolResult } from "@swb/shared/tools";
 import { askUser, launchSession, list, send, show, showFile, update } from "../coordinate.ts";
 import { SwbError } from "../errors.ts";
 import { recallBegin, recallRead, recallSearch } from "../recall/read.ts";
@@ -164,7 +164,7 @@ const READER_CONFIG = {
  * A private, non-persistent turn on the caller's own authenticated app-server. It runs until it answers, or until
  * the caller stops waiting: Codex cancels the call, the caller's turn ends, or either connection closes.
  */
-async function ask(db: Db, from: string, session: string, question: string, cancelled: AbortSignal): Promise<ToolResult> {
+async function ask(db: Db, from: string, session: string, question: string, cancelled: AbortSignal): Promise<ToolResult<"session_recall">> {
 	const row = db.get("SELECT tmux_session FROM runtimes WHERE session_id = ?", from);
 	if (!row) throw new SwbError("session_recall: the caller has no running Codex host");
 	const client = await CodexClient.connect(codexSocket(row.tmux_session as string), "swb-reader");
@@ -241,7 +241,7 @@ async function ask(db: Db, from: string, session: string, question: string, canc
 		turnId = turn.id;
 		const text = await completed.promise;
 		if (!text) throw new SwbError("session_recall: reader returned no final message");
-		return { text, details: { answer: text } };
+		return reply(text);
 	} finally {
 		try {
 			await Promise.race([

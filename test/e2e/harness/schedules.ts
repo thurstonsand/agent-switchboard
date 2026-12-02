@@ -12,8 +12,8 @@ export async function launched(s: Scenario, harness: "pi" | "claude" | "codex", 
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { details: { id: string } };
-	const id = out.details.id;
+	) as { output: { id: string } };
+	const id = out.output.id;
 	return until(() => s.ls().find((e) => e.id === id && e.activity === "idle"), ready, `the ${harness} session's first turn to settle`);
 }
 
@@ -30,11 +30,7 @@ export async function swbIn(s: Scenario, body: string, ...args: string[]): Promi
 	return { code, out, err };
 }
 
-export async function scheduled(
-	s: Scenario,
-	body: string,
-	...args: string[]
-): Promise<{ text: string; details: { id: string; nextAt: number } }> {
+export async function scheduled(s: Scenario, body: string, ...args: string[]): Promise<{ output: { id: string; response: string } }> {
 	const result = await swbIn(s, body, "schedule", ...args);
 	if (result.code !== 0) throw new Error(`swb schedule: ${result.err}`);
 	return JSON.parse(result.out);

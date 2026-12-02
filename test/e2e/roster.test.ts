@@ -232,7 +232,7 @@ test("f picks one lens, a Group across Projects or what needs me, by key or mous
 	const loose = await launched(s, "reply here loose", { cwd: s.project, title: "here loose" });
 	const there = await launched(s, "reply there review", { cwd: other, title: "there review", group: "Review" });
 	const { out } = await launchTry(s, "fail boom", { cwd: other, title: "there broken", group: "triage-the-flaky-integration-suite" });
-	const broken = (JSON.parse(out) as { details: { id: string } }).details.id;
+	const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
 	await until(() => entry(s, broken)?.errored && entry(s, broken).activity === "idle", budgets.piReady, "the broken turn errored");
 	s.swb("drive", "start");
 	await waitState(s, "every session", (x) => x.ready && x.focus === "roster" && sessionRows(x).length === 4);

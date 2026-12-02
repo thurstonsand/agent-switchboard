@@ -135,7 +135,7 @@ export default function (pi: ExtensionAPI) {
 				});
 			}
 			if (prompt.startsWith("reach ") && (toolRes as { toolName?: string }).toolName === "session_list") {
-				const first = /^- (\S+) · /m.exec(text(toolRes))?.[1];
+				const first = (JSON.parse(text(toolRes)) as { sessions: { id: string }[] }).sessions[0]?.id;
 				if (!first) throw new Error(`scenario: nothing to reach in ${text(toolRes)}`);
 				return fauxAssistantMessage(
 					fauxToolCall("session_send_message", {

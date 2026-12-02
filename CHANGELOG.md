@@ -13,6 +13,8 @@ Schema v17: update swb and the pi line together.
 
 ### Changed
 
+- Every tool answers with structured JSON, the same in pi, Claude Code, and Codex, and declares its shape as an output schema. A tool that only acts answers `{ "response": … }`; `session_launch` and `session_schedule` add the `id`, worktree fork, checkout, and rebranch the `path`; `session_list`, `session_search`, `session_list_schedules`, and `swb_worktree_list` answer their lists. A code-mode script gets the same object. Before, Codex's model read only the data meant for swb's own rendering, never the text pi's and Claude Code's models read, instructions included.
+- On Codex, `session_list`, `session_search`, `session_recall`, and `session_list_schedules` come from a new `swb_read` MCP server, which code mode's `exec` can call; on a code-mode-only model, such as gpt-6-sol, they're only there. The tools that act stay out of `exec`. swb adds `[mcp_servers.swb_read]`, switched off, to `~/.codex/config.toml`.
 - Remapped Group in the Deck from `m` to `g` (`M-a g` from the Stage), freed `m` for Move, and replaced vim `g`/`G` top/bottom jumps with `Home`/`End`.
 - The Deck uses Pi TUI 1.7.0. The end-to-end tests run against Pi 1.7.0, Claude Code 2.1.332, and Codex 0.172.0.
 - The clock starts a dormant session for a waiting message or reload at most three times, 30 s and then 60 s apart, until it takes what waited. Then it stops, and the session shows a red `!` failed to start, with why, in the roster, the needs-me lens, `swb ls`, and `session_list`. Its messages and reload keep waiting until it starts, by your wake or a sender's, and takes them. Before, a session that kept failing to start was retried forever.

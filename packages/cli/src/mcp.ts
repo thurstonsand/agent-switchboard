@@ -19,13 +19,14 @@ import { callTool } from "./codex/tools.ts";
 import { UsageError } from "./errors.ts";
 import { VERSION } from "./version.ts";
 
-// `swb mcp --harness claude|codex [--tools all|core|deferred]`: swb's tools as an MCP server, which Claude Code's and
-// Codex's lines list them through. Codex calls them here (core upfront on `swb`, deferred move/worktree on `swb_workspace`).
+// `swb mcp --harness claude|codex [--tools all|core|read|deferred]`: swb's tools as an MCP server, which Claude Code's
+// and Codex's lines list them through. Codex calls them here: core upfront on `swb`, the read-only ones on `swb_read`,
+// which code mode's scripts may call, and deferred move/worktree on `swb_workspace`.
 // Claude Code's line answers every call in its mod, since session_recall's reader is a Claude subagent only the mod can
 // start, so a Claude call that reaches this server is one the mod missed.
 
 type McpHarness = "claude" | "codex";
-type ToolGroup = "all" | "core" | "deferred";
+type ToolGroup = "all" | "core" | "read" | "deferred";
 
 function listing(harness: McpHarness, group: ToolGroup) {
 	const cwd = process.cwd();
@@ -35,9 +36,9 @@ function listing(harness: McpHarness, group: ToolGroup) {
 	const tools = toolsAsJson()
 		.filter((tool) => {
 			if (!offered(tool.name, process.env, { operator, inGit })) return false;
-			if (group === "core") return !isDeferredTool(tool.name);
+			if (group === "all") return true;
 			if (group === "deferred") return isDeferredTool(tool.name);
-			return true;
+			return !isDeferredTool(tool.name) && TOOLS[tool.name].readOnly === (group === "read");
 		})
 		.map((tool) => ({
 			...tool,
@@ -70,20 +71,27 @@ export async function mcp(args: string[]): Promise<void> {
 	const { values } = parseArgs({ args, options: { harness: { type: "string" }, tools: { type: "string" } } });
 	if (values.harness !== "claude" && values.harness !== "codex") throw new UsageError("mcp: --harness claude|codex is required");
 	const group = (values.tools ?? "all") as ToolGroup;
-	if (group !== "all" && group !== "core" && group !== "deferred") throw new UsageError("mcp: --tools must be all, core, or deferred");
+	if (group !== "all" && group !== "core" && group !== "read" && group !== "deferred")
+		throw new UsageError("mcp: --tools must be all, core, read, or deferred");
 	const harness: McpHarness = values.harness;
 	const cwd = process.cwd();
 	const hasWorktreeTools =
-		group !== "core" && process.env.SWB_OPERATOR !== "1" && cwd !== operatorDir() && process.env.SWB_WT === "1" && inGitRepo(cwd);
+		(group === "all" || group === "deferred") &&
+		process.env.SWB_OPERATOR !== "1" &&
+		cwd !== operatorDir() &&
+		process.env.SWB_WT === "1" &&
+		inGitRepo(cwd);
 	const instructions =
 		group === "deferred"
 			? ["Move this session to another directory.", ...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : [])].join(" ")
-			: [
-					"Agent Switchboard: the other sessions the user runs, in pi, Claude Code, and Codex. Use these tools to reach them; messages from them arrive as user messages that start 'Message from session'.",
-					...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : []),
-				].join("\n\n");
+			: group === "read"
+				? "Agent Switchboard's lookups: find the user's other sessions and this session's schedules, and ask about a session's conversation."
+				: [
+						"Agent Switchboard: the other sessions the user runs, in pi, Claude Code, and Codex. Use these tools to reach them; messages from them arrive as user messages that start 'Message from session'.",
+						...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : []),
+					].join("\n\n");
 	const server = new Server(
-		{ name: group === "deferred" ? "swb_workspace" : "swb", version: VERSION },
+		{ name: group === "deferred" ? "swb_workspace" : group === "read" ? "swb_read" : "swb", version: VERSION },
 		{ capabilities: { tools: {} }, instructions },
 	);
 	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group) }));
@@ -96,7 +104,9 @@ export async function mcp(args: string[]): Promise<void> {
 		try {
 			const callId = typeof meta.callId === "string" ? meta.callId : null;
 			const result = await callTool(params.name as ToolName, params.arguments ?? {}, meta.threadId, callId, signal);
-			return { content: [{ type: "text", text: result.text }], structuredContent: result.details };
+			// Codex hands its model, and code mode's scripts, structuredContent; content is only the row the user reads.
+			const shown = result.summary ?? ("response" in result.output ? result.output.response : JSON.stringify(result.output));
+			return { content: [{ type: "text", text: shown }], structuredContent: result.output };
 		} catch (error) {
 			return fail((error as Error).message);
 		}

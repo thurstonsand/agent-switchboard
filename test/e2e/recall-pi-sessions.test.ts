@@ -98,11 +98,11 @@ test("managed pi yields recall to swb, keeps subagents, and stays yielded after 
 		() => {
 			const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", "nobody"], { env: s.env, stdin: Buffer.from('"child recall"') });
 			const out = search.stdout.toString();
-			return out.includes('in subagent \\"child recall\\"') && out;
+			return out.includes('"subagent":"child recall"') && out;
 		},
 		budgets.piReady,
 		"the subagent's turn in the index",
 	);
 	s.save("subagent-search.json", found);
-	expect(JSON.parse(found).details.sessions.map((x: { id: string }) => x.id)).toEqual([parent]);
+	expect(JSON.parse(found).output.sessions.map((x: { id: string }) => x.id)).toEqual([parent]);
 });
