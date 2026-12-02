@@ -1,7 +1,8 @@
+import { parseArgs } from "node:util";
 import type { Db } from "@swb/shared";
-import { parsed, READER_PROMPT, readerToolsAsJson, reply, type ToolName, type ToolResult } from "@swb/shared/tools";
+import { parsed, READER_PROMPT, readerToolsAsJson, reply, TOOLS, type ToolName, type ToolResult } from "@swb/shared/tools";
 import { askUser, launchSession, list, send, show, showFile, update } from "../coordinate.ts";
-import { SwbError } from "../errors.ts";
+import { SwbError, UsageError } from "../errors.ts";
 import { recallBegin, recallRead, recallSearch } from "../recall/read.ts";
 import { search } from "../recall/search.ts";
 import { listSchedules, schedule, unschedule } from "../schedules.ts";
@@ -10,7 +11,7 @@ import { moveSession, worktreeCheckout, worktreeFork, worktreeList, worktreeMerg
 import { CodexClient } from "./client.ts";
 import { codexSocket, READER_SOURCE } from "./host.ts";
 
-// The Codex line's tools, as `swb mcp` runs them for the app-server that swb's Codex host runs. Codex puts the calling
+// The Codex line's tools, as the clock's server (serve.ts) runs them for the app-server that swb's Codex host runs. Codex puts the calling
 // thread in every tools/call's _meta, so the sender is the caller's own session, never a tool argument.
 
 export async function callTool(
@@ -257,4 +258,29 @@ async function ask(db: Db, from: string, session: string, question: string, canc
 			client.close();
 		}
 	}
+}
+
+/**
+ * `swb __call TOOL --from ID [--call-id ID]`, the arguments as JSON on stdin: one call from a Codex session, which the
+ * clock's server runs in a process of its own, and stops with SIGTERM when Codex stops waiting for it.
+ */
+export async function callCommand(args: string[]): Promise<void> {
+	const { values, positionals } = parseArgs({
+		args,
+		options: { from: { type: "string" }, "call-id": { type: "string" } },
+		allowPositionals: true,
+	});
+	const [name] = positionals;
+	if (!name || !values.from) throw new UsageError("__call: TOOL and --from ID are required");
+	if (!Object.hasOwn(TOOLS, name)) throw new UsageError(`__call: no tool ${name}`);
+	const stopped = new AbortController();
+	process.once("SIGTERM", () => stopped.abort());
+	const result = await callTool(
+		name as ToolName,
+		JSON.parse(await Bun.stdin.text()),
+		values.from,
+		values["call-id"] ?? null,
+		stopped.signal,
+	);
+	console.log(JSON.stringify(result));
 }

@@ -429,7 +429,7 @@ test("on a code-mode-only model, Codex offers swb's tools directly, beside its o
 	since = type(
 		s,
 		parent.id,
-		`call session_launch {"harness":"pi","briefing":"reply from code mode","title":"from code mode","report_back":false}`,
+		`call session_launch {"harness":"pi","briefing":"reply from code mode","title":"from code mode","report_back":false,"cwd":"."}`,
 	);
 	const child = await until(
 		() => s.ls().find((e) => e.parentId === parent.id && e.title === "from code mode" && e.activity === "idle" && e.activityAt >= since),
@@ -437,21 +437,31 @@ test("on a code-mode-only model, Codex offers swb's tools directly, beside its o
 		"the child launched",
 	);
 	expect(child.harness).toBe("pi");
+	// A relative directory is the caller's, not that of the clock that runs its call.
+	expect(child.cwd).toBe(entry(s, parent.id).cwd);
 });
 
 test("swb declares its MCP server in Codex's config.toml once, switched off, and only swb's own Codex sessions offer its tools", async () => {
 	s = scenario("harnesses", "codex-declared", { packages: [], recorder: true, harnesses: ["codex"] });
 	const path = join(s.home, ".codex/config.toml");
 	const mine = readFileSync(path, "utf8");
-	// Finding Codex declares it, below what was there.
+	// An swb that ran these servers over stdio declared swb's this way; Codex refuses one with both a command and a URL.
+	writeFileSync(
+		path,
+		`${mine}\n# Agent Switchboard's tools, switched on only in the Codex sessions swb hosts, which pass the rest of it.\n[mcp_servers.swb]\ncommand = "swb"\nargs = ["mcp", "--harness", "codex", "--tools", "core"]\nenabled = false\n`,
+	);
+	// Finding Codex declares them, below what was there, in place of the stdio one.
 	s.swb("models");
 	const declared = readFileSync(path, "utf8");
+	s.save("declared.toml", declared);
 	expect(declared.startsWith(mine)).toBe(true);
+	expect(declared).not.toContain("command =");
 	expect((Bun.TOML.parse(declared) as { mcp_servers: unknown }).mcp_servers).toEqual({
-		swb: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "core"], enabled: false },
-		swb_read: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "read"], enabled: false },
-		swb_workspace: { command: "swb", args: ["mcp", "--harness", "codex", "--tools", "deferred"], enabled: false },
+		swb: { url: "http://127.0.0.1/swb", enabled: false },
+		swb_read: { url: "http://127.0.0.1/swb_read", enabled: false },
+		swb_workspace: { url: "http://127.0.0.1/swb_workspace", enabled: false },
 	});
+	expect(declared.split("# Agent Switchboard's tools,").length).toBe(2);
 	const session = await launched(s, "codex", "reply up");
 	// Codex writes its own settings in as it runs; swb's declaration stays the one it added.
 	expect(readFileSync(path, "utf8").split("[mcp_servers.swb]").length).toBe(2);

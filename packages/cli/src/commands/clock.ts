@@ -160,6 +160,8 @@ export async function clock(): Promise<void> {
 	};
 
 	log(`clock started (pid ${process.pid})`);
+	// The MCP SDK costs every other command 40 ms of startup; only the clock and `swb mcp` load it.
+	(await import("../codex/serve.ts")).serveCodexTools(log);
 	for (;;) {
 		const now = Date.now();
 		// A tick that fails, as one reading an invalid config.toml does, is tried again: a clock that exited would leave

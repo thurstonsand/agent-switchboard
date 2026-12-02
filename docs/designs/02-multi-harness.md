@@ -45,15 +45,15 @@ Research ([thread](https://ampcode.com/threads/T-01a13611-7076-75bb-b88f-f1d6a01
 
 ### Lines
 
-|                      | pi                                                                                           | Claude Code                                                                                                                          | Codex                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| Lives in             | `packages/lines/pi`, the pi package `@thurstonsand/pi-agent-switchboard` (was `packages/pi`) | `packages/lines/claude`, a plugin with a mod, written by `swb` into `${state}/lines/claude` at launch and loaded with `--plugin-dir` | `packages/lines/codex`, compiled into `swb`: a host process per session plus `swb mcp` |
-| Managed by           | the consumed `SWB_*` env token                                                               | being launched with `--plugin-dir`, plus the `SWB_*` env                                                                             | being launched by `swb __codex`                                                        |
-| Records through      | `@swb/shared`'s recorder, in process                                                         | `swb __record`, from mod hooks                                                                                                       | the host process, from app-server notifications and the pane title                     |
-| Tools reach `swb` by | running `swb`                                                                                | `$.process.run` of `swb`                                                                                                             | MCP, served by `swb mcp`                                                               |
-| Incoming messages    | the line polls the mailbox                                                                   | `swb __inbox`, spawned by the mod, streams them                                                                                      | the host process polls the mailbox                                                     |
-| Mid-turn delivery    | steer                                                                                        | at the next tool result                                                                                                              | `turn/start` steers                                                                    |
-| Draft kept on stop   | yes                                                                                          | yes, the last `prompt.edit`                                                                                                          | no: Codex sessions stop like the others and lose an unsent prompt                      |
+|                      | pi                                                                                           | Claude Code                                                                                                                          | Codex                                                                                               |
+| -------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Lives in             | `packages/lines/pi`, the pi package `@thurstonsand/pi-agent-switchboard` (was `packages/pi`) | `packages/lines/claude`, a plugin with a mod, written by `swb` into `${state}/lines/claude` at launch and loaded with `--plugin-dir` | `packages/lines/codex`, compiled into `swb`: a host process per session plus the clock's MCP server |
+| Managed by           | the consumed `SWB_*` env token                                                               | being launched with `--plugin-dir`, plus the `SWB_*` env                                                                             | being launched by `swb __codex`                                                                     |
+| Records through      | `@swb/shared`'s recorder, in process                                                         | `swb __record`, from mod hooks                                                                                                       | the host process, from app-server notifications and the pane title                                  |
+| Tools reach `swb` by | running `swb`                                                                                | `$.process.run` of `swb`                                                                                                             | MCP over HTTP, served by the clock                                                                  |
+| Incoming messages    | the line polls the mailbox                                                                   | `swb __inbox`, spawned by the mod, streams them                                                                                      | the host process polls the mailbox                                                                  |
+| Mid-turn delivery    | steer                                                                                        | at the next tool result                                                                                                              | `turn/start` steers                                                                                 |
+| Draft kept on stop   | yes                                                                                          | yes, the last `prompt.edit`                                                                                                          | no: Codex sessions stop like the others and lose an unsent prompt                                   |
 
 ### Tools
 
@@ -75,7 +75,8 @@ New or changed, for lines and scripts:
 swb send --from ID --to ID [--request-response] [--request-id KEY] [--cancel]   body on stdin; prints the receipt as JSON
 swb launch --harness pi|claude|codex --cwd DIR [--from ID] [--title T] [--model M]   goal on stdin; prints the new session as JSON
 swb archive ID [--from ID]        from the session itself, it may run mid-turn and quits when the turn ends
-swb mcp                           the MCP server Codex's app-server runs for the Codex line
+swb mcp                           the MCP server Claude Code's plugin runs
+swb __call TOOL --from ID         one Codex tool call, which the clock's MCP server runs
 swb __record EVENT …              the Claude line's recorder
 swb __inbox --host NAME           streams a host's incoming messages as JSON lines
 swb __ack ID                      marks a message delivered
@@ -156,10 +157,10 @@ swb launch --harness H --cwd D --from A    goal on stdin
 ```text
 swb __codex --host NAME [--resume ID]      the pane's process
   spawn codex app-server --listen unix://${state}/codex/NAME.sock   in its own process group
-    -c mcp_servers.swb.enabled=true -c mcp_servers.swb.command=SWB …   switches on the [mcp_servers.swb] stub
+    -c mcp_servers.swb.enabled=true -c mcp_servers.swb.url=http://127.0.0.1:PORT/swb?cwd=… …   switches on the [mcp_servers.swb] stub
       swb appends to $CODEX_HOME/config.toml, enabled = false, when it finds Codex or starts one and the stub is missing.
-      Not -c alone: Codex's title generator replaces the whole mcp_servers table, which strips a -c-only server's command
-      and fails the title thread; the file layer underneath keeps the stub's command. Not a plugin: a managed
+      Not -c alone: Codex's title generator replaces the whole mcp_servers table, which strips a -c-only server's url
+      and fails the title thread; the file layer underneath keeps the stub's url. Not a plugin: a managed
       marketplace allowlist drops plugins from anywhere else, with no word in the TUI.
   mcpServerStatus/list serverName=swb: no tools → die before the TUI starts, saying why; the Deck shows its last words
   connect as an observer
@@ -169,8 +170,9 @@ swb __codex --host NAME [--resume ID]      the pane's process
   thread/name/updated → title
   thread/archived for the bound thread → mark archived, stop the TUI    native /archive
   TUI exits → delete the runtime row, stop the server, exit with its code
-swb mcp (spawned by the server per thread)
-  tools/call _meta.threadId → the caller's session id
+swb __clock serves every Codex session's MCP servers over HTTP, port and token in ${state}/codex/mcp.json
+  path → server (swb, swb_read, swb_workspace); query → the session's cwd and what its host was started with
+  tools/call _meta.threadId → the caller's session id; each call runs as swb __call TOOL --from ID
 ```
 
 ### The Claude line

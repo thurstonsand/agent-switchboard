@@ -18,12 +18,13 @@ import {
 import { mark, now, since } from "@swb/shared/trace";
 import { readTranscript } from "../deck/transcript.ts";
 import { SwbError, UsageError } from "../errors.ts";
-import { codexServerOverrides, declareCodexServer } from "../lines.ts";
+import { CODEX_TOKEN_VAR, codexServerOverrides, declareCodexServer, toolContext } from "../lines.ts";
 import { codexOperatorConfig } from "../operator.ts";
 import { openStore } from "../store.ts";
-import { listHosts, SWB } from "../tmux.ts";
+import { listHosts } from "../tmux.ts";
 import { archivedInCodex, codexProvider } from "../transcripts/codex.ts";
 import { CodexClient, type Notification } from "./client.ts";
+import { codexToolsEndpoint } from "./endpoint.ts";
 
 // A Codex session's host: the process in its tmux pane. It owns a private app-server, runs the real Codex TUI
 // against it on this pane's tty, and is the Codex line: it learns which thread the TUI shows from the pane title,
@@ -131,6 +132,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	const dir = dirname(socket);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	rmSync(socket, { force: true });
+	const tools = await codexToolsEndpoint();
 	const starting = now();
 	const server = Bun.spawn(
 		[
@@ -143,12 +145,17 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			"app-server",
 			"--listen",
 			`unix://${socket}`,
-			...codexServerOverrides(SWB, { deferred }),
+			...codexServerOverrides(tools.port, toolContext(), { deferred }),
 			...trust,
 			...operator,
 			...(provider ? ["-c", `model_provider=${JSON.stringify(provider)}`] : []),
 		],
-		{ stdin: "pipe", stdout: "ignore", stderr: openSync(join(dir, `${host}.log`), "w") },
+		{
+			stdin: "pipe",
+			stdout: "ignore",
+			stderr: openSync(join(dir, `${host}.log`), "w"),
+			env: { ...process.env, [CODEX_TOKEN_VAR]: tools.token },
+		},
 	);
 	const deadline = Date.now() + 15_000;
 	while (!existsSync(socket)) {
@@ -345,7 +352,7 @@ class CodexLine {
 	}
 
 	/**
-	 * A reader only answers a call in some session's running turn. swb mcp stops its own, but if it died first the
+	 * A reader only answers a call in some session's running turn. Its `swb __call` stops its own, but if it died first the
 	 * reader would run on, so once no session here is mid-turn, any reader still running is interrupted.
 	 */
 	reap(): void {

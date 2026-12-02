@@ -221,6 +221,8 @@ async function main(args: string[]): Promise<void> {
 			return clock();
 		case "__codex":
 			return codexHost(rest);
+		case "__call":
+			return (await import("./codex/tools.ts")).callCommand(rest);
 		case "__record":
 			return span(`record.${rest[0]}`, () => record(rest));
 		case "__inbox":

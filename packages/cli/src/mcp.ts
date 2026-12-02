@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { describeTool, inGitRepo, launchGuide, linkedWorktree, operatorDir } from "@swb/shared";
+import { describeTool, inGitRepo, launchGuide, linkedWorktree } from "@swb/shared";
 import {
 	isDeferredTool,
 	isWorktreeTool,
@@ -10,6 +10,7 @@ import {
 	readerToolsAsJson,
 	TOOLS,
 	type ToolName,
+	type ToolResult,
 	toolAnnotations,
 	toolParameters,
 	toolsAsJson,
@@ -18,25 +19,28 @@ import {
 } from "@swb/shared/tools";
 import { callTool } from "./codex/tools.ts";
 import { UsageError } from "./errors.ts";
+import { type ToolContext, toolContext } from "./lines.ts";
 import { VERSION } from "./version.ts";
 
-// `swb mcp --harness claude|codex [--tools all|core|read|deferred]`: swb's tools as an MCP server, which Claude Code's
-// and Codex's lines list them through. Codex calls them here: core upfront on `swb`, the read-only ones on `swb_read`,
-// which code mode's scripts may call, and deferred move/worktree on `swb_workspace`.
-// Claude Code's line answers every call in its mod, since session_recall's reader is a Claude subagent only the mod can
-// start, so a Claude call that reaches this server is one the mod missed.
+// swb's tools as MCP servers. `swb mcp --harness claude|codex [--tools all|core|read|deferred]` serves them over stdio:
+// Claude Code's line lists them there, and answers every call in its mod, since session_recall's reader is a Claude
+// subagent only the mod can start, so a Claude call that reaches this server is one the mod missed. The Codex sessions
+// swb hosts reach the same servers over HTTP, from the clock (codex/serve.ts): core upfront on `swb`, the read-only
+// ones on `swb_read`, which code mode's scripts may call, and deferred move/worktree on `swb_workspace`.
 
 type McpHarness = "claude" | "codex";
-type ToolGroup = "all" | "core" | "read" | "deferred";
+export type ToolGroup = "all" | "core" | "read" | "deferred";
 
-function listing(harness: McpHarness, group: ToolGroup) {
-	const cwd = process.cwd();
-	const worktree = linkedWorktree(cwd) !== null;
-	const inGit = inGitRepo(cwd);
-	const operator = process.env.SWB_OPERATOR === "1" || cwd === operatorDir();
+/** Answers one tools/call, as callTool does. */
+export type CallTool = (name: ToolName, args: unknown, from: string, callId: string | null, signal: AbortSignal) => Promise<ToolResult>;
+
+function listing(harness: McpHarness, group: ToolGroup, ctx: ToolContext) {
+	const worktree = linkedWorktree(ctx.cwd) !== null;
+	const inGit = inGitRepo(ctx.cwd);
+	const env = { SWB_WT: ctx.wt ? "1" : undefined, SWB_SHOW_FILE: ctx.showFile ? "1" : undefined };
 	const tools = toolsAsJson()
 		.filter((tool) => {
-			if (!offered(tool.name, process.env, { operator, inGit })) return false;
+			if (!offered(tool.name, env, { operator: ctx.operator, inGit })) return false;
 			if (group === "all") return true;
 			if (group === "deferred") return isDeferredTool(tool.name);
 			return !isDeferredTool(tool.name) && TOOLS[tool.name].readOnly === (group === "read");
@@ -68,20 +72,9 @@ function listing(harness: McpHarness, group: ToolGroup) {
 	return [...tools, ...reader];
 }
 
-export async function mcp(args: string[]): Promise<void> {
-	const { values } = parseArgs({ args, options: { harness: { type: "string" }, tools: { type: "string" } } });
-	if (values.harness !== "claude" && values.harness !== "codex") throw new UsageError("mcp: --harness claude|codex is required");
-	const group = (values.tools ?? "all") as ToolGroup;
-	if (group !== "all" && group !== "core" && group !== "read" && group !== "deferred")
-		throw new UsageError("mcp: --tools must be all, core, read, or deferred");
-	const harness: McpHarness = values.harness;
-	const cwd = process.cwd();
-	const hasWorktreeTools =
-		(group === "all" || group === "deferred") &&
-		process.env.SWB_OPERATOR !== "1" &&
-		cwd !== operatorDir() &&
-		process.env.SWB_WT === "1" &&
-		inGitRepo(cwd);
+/** One of swb's MCP servers, for a session in `ctx`, whose calls `call` answers. */
+export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolContext, call: CallTool): Server {
+	const hasWorktreeTools = (group === "all" || group === "deferred") && !ctx.operator && ctx.wt && inGitRepo(ctx.cwd);
 	const instructions =
 		group === "deferred"
 			? ["Move this session to another directory.", ...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : [])].join(" ")
@@ -95,7 +88,7 @@ export async function mcp(args: string[]): Promise<void> {
 		{ name: group === "deferred" ? "swb_workspace" : group === "read" ? "swb_read" : "swb", version: VERSION },
 		{ capabilities: { tools: {} }, instructions },
 	);
-	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group) }));
+	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group, ctx) }));
 	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
 		const fail = (text: string) => ({ content: [{ type: "text", text }], isError: true });
 		if (harness === "claude") return fail(`swb: ${params.name} reached swb mcp, but swb's Claude Code line answers its tools`);
@@ -105,11 +98,20 @@ export async function mcp(args: string[]): Promise<void> {
 		try {
 			const callId = typeof meta.callId === "string" ? meta.callId : null;
 			const name = params.name as ToolName;
-			const result = await callTool(name, params.arguments ?? {}, meta.threadId, callId, signal);
+			const result = await call(name, params.arguments ?? {}, meta.threadId, callId, signal);
 			return { content: [{ type: "text", text: toolText(name, result.output) }], structuredContent: result.output };
 		} catch (error) {
 			return fail((error as Error).message);
 		}
 	});
-	await server.connect(new StdioServerTransport());
+	return server;
+}
+
+export async function mcp(args: string[]): Promise<void> {
+	const { values } = parseArgs({ args, options: { harness: { type: "string" }, tools: { type: "string" } } });
+	if (values.harness !== "claude" && values.harness !== "codex") throw new UsageError("mcp: --harness claude|codex is required");
+	const group = (values.tools ?? "all") as ToolGroup;
+	if (group !== "all" && group !== "core" && group !== "read" && group !== "deferred")
+		throw new UsageError("mcp: --tools must be all, core, read, or deferred");
+	await toolServer(values.harness, group, toolContext(), callTool).connect(new StdioServerTransport());
 }

@@ -253,7 +253,7 @@ test("Esc in the caller stops its reader at once: no more model requests, no ter
 	}
 });
 
-test("A reader whose swb mcp dies is stopped by the host once the caller's turn ends", async () => {
+test("A reader whose call dies is stopped by the host once the caller's turn ends", async () => {
 	s = codexScenario("codex-orphan");
 	const caller = await launched(s, "codex", "reply SWB-orphan");
 	const client = await observer(caller.id);
@@ -262,29 +262,22 @@ test("A reader whose swb mcp dies is stopped by the host once the caller's turn 
 	try {
 		const since = Date.now();
 		const readerId = await heldReader(caller.id, client, notes);
-		// The caller's own swb mcp: a descendant of its pane, beside other scenarios' running in parallel.
-		const procs = Bun.spawnSync(["ps", "-eo", "pid=,ppid=,args="])
+		// The process the clock runs the caller's session_recall in, beside other scenarios' running in parallel.
+		const call = Bun.spawnSync(["ps", "-eo", "pid=,args="])
 			.stdout.toString()
 			.split("\n")
-			.map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
-			.filter((m): m is RegExpExecArray => m !== null);
-		const tree = new Set([s.tmux(s.servers.sessions, "display", "-p", "-t", s.pane(host(s, caller.id)), "#{pane_pid}").trim()]);
-		for (let size = 0; size !== tree.size; ) {
-			size = tree.size;
-			for (const [, pid, ppid] of procs) if (tree.has(ppid as string)) tree.add(pid as string);
-		}
-		const mcp = procs
-			.filter(([, pid, , args]) => tree.has(pid as string) && /\/swb mcp --harness codex\b/.test(args as string))
+			.map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
+			.filter((m): m is RegExpExecArray => m !== null && (m[2] as string).includes(` __call session_recall --from ${caller.id}`))
 			.map(([, pid]) => pid as string);
-		expect(mcp.length).toBeGreaterThan(0);
+		expect(call.length).toBe(1);
 		const killed = Date.now();
-		Bun.spawnSync(["kill", "-9", ...mcp]);
+		Bun.spawnSync(["kill", "-9", ...call]);
 		const idle = await until(() => readerIdle(notes, readerId, killed), ready, "the orphaned reader interrupted");
 		const requests = readerRequests().length;
 		await Bun.sleep(3000);
 		expect(readerRequests().length).toBe(requests);
 		await settled(s, caller.id, "the caller idle", since);
-		s.save("orphan.json", JSON.stringify({ readerId, killed, readerIdle: idle, stopMs: idle - killed, mcp }, null, 2));
+		s.save("orphan.json", JSON.stringify({ readerId, killed, readerIdle: idle, stopMs: idle - killed, call }, null, 2));
 		s.save("orphan.txt", pane(s, caller.id));
 	} finally {
 		s.save("notifications.json", JSON.stringify(notes, null, 2));
