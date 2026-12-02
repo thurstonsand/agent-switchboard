@@ -19,7 +19,8 @@ export function nav(k: "h" | "j" | "k" | "l"): string {
 	const narrow = k === "h" ? "select-pane -Z -t :.0" : k === "l" ? "select-pane -Z -t :.1" : "";
 	const [edge, flag] = { h: ["left", "L"], j: ["bottom", "D"], k: ["top", "U"], l: ["right", "R"] }[k];
 	// Past the left edge is always the roster: hidden, or still joining back after M-a z, the roster queues the move behind that.
-	const off = k === "h" ? roster("focus") : "";
+	// From the roster itself there's nowhere to go, and a focus that lands after the next key would pull it back.
+	const off = k === "h" ? `if -F '${IN_ROSTER}' {} { ${roster("focus")} }` : "";
 	return `if -F '#{@swb_narrow}' { ${narrow} } { if -F '#{pane_at_${edge}}' { ${off} } { select-pane -${flag} } }`;
 }
 
