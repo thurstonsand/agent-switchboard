@@ -52,9 +52,24 @@ async function searched(caller: { id: string; harness: Harness }, query: string)
 	return output;
 }
 
-/** The sessions a search found, from the JSON its tool returned; Codex prefixes a call's output with its timing. */
-function hits(output: string): { id: string; matches: { subagent?: string }[] }[] {
-	return (JSON.parse(output.slice(output.indexOf("{"))) as { sessions: { id: string; matches: { subagent?: string }[] }[] }).sessions;
+type Hit = { id: string; matches: { subagent?: string }[] };
+
+/**
+ * The sessions a search found, as its caller's model read them: the JSON Claude Code and Codex hand theirs, which Codex
+ * prefixes with its timing, or the text pi hands its own.
+ */
+function hits(output: string): Hit[] {
+	if (output === "No sessions match.") return [];
+	if (output.startsWith("Sessions (")) {
+		const found: Hit[] = [];
+		for (const line of output.split("\n")) {
+			const session = /^- (\S+) · /.exec(line)?.[1];
+			if (session) found.push({ id: session, matches: [] });
+			else if (line.startsWith("  - ")) found.at(-1)?.matches.push({ subagent: /, in subagent "([^"]+)"/.exec(line)?.[1] });
+		}
+		return found;
+	}
+	return (JSON.parse(output.slice(output.indexOf("{"))) as { sessions: Hit[] }).sessions;
 }
 
 const idsOf = (output: string) => hits(output).map((hit) => hit.id);

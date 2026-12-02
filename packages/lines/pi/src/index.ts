@@ -38,6 +38,7 @@ import {
 	type ToolSpec,
 	toolAnnotations,
 	toolParameters,
+	toolText,
 	WORKTREE_NAMESPACE_DESCRIPTION,
 } from "@swb/shared/tools";
 import { mark, span } from "@swb/shared/trace";
@@ -565,15 +566,13 @@ export default function (pi: ExtensionAPI) {
 						? { invalidate() {}, render: (width: number) => (context.state.receipt ? [] : call.render(width)) }
 						: call;
 				},
-				// Collapsed, a call reads as swb's summary, or the response's first line; expanded, as the response, or the JSON
-				// the model read. pi keeps no structuredContent on a result it renders, so this reads that JSON back; a result
-				// an older swb wrote is plain text.
+				// Collapsed, a call reads as swb's summary, or the text's first line; expanded, as the text the model read. pi
+				// keeps no structuredContent on a result it renders, so the output rides in details; a result an older swb
+				// wrote has only its text.
 				renderResult(result, options, theme, context) {
-					const text = (result.content.find((item) => item.type === "text")?.text ?? "").trim();
-					if (context.isError) return new Text(theme.fg("error", text), 0, 0);
-					const output = text.startsWith("{") ? (JSON.parse(text) as ToolOutput<ToolName>) : undefined;
-					const { summary } = (result.details ?? {}) as { summary?: string };
-					const shown = output && "response" in output ? output.response : text;
+					const shown = (result.content.find((item) => item.type === "text")?.text ?? "").trim();
+					if (context.isError) return new Text(theme.fg("error", shown), 0, 0);
+					const { output, summary } = (result.details ?? {}) as { output?: ToolOutput<ToolName>; summary?: string };
 					if (name === "session_send_message" && output) {
 						context.state.receipt = true;
 						const heading = `${theme.bold("Message")} → ${titleOf((context.args as { session?: unknown }).session)} · ${summary}`;
@@ -622,9 +621,9 @@ export default function (pi: ExtensionAPI) {
 					if (proc.failure) throw new Error(`swb: not recording: ${proc.failure}`);
 					const result = await run(params as never, ctx, toolCallId, signal);
 					return {
-						content: [{ type: "text", text: JSON.stringify(result.output) }],
+						content: [{ type: "text", text: toolText(name, result.output) }],
 						structuredContent: result.output,
-						details: { summary: result.summary },
+						details: { output: result.output, summary: result.summary },
 					};
 				},
 			});

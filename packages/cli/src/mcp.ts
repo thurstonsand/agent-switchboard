@@ -13,6 +13,7 @@ import {
 	toolAnnotations,
 	toolParameters,
 	toolsAsJson,
+	toolText,
 	WORKTREE_NAMESPACE_DESCRIPTION,
 } from "@swb/shared/tools";
 import { callTool } from "./codex/tools.ts";
@@ -103,10 +104,9 @@ export async function mcp(args: string[]): Promise<void> {
 		if (!Object.hasOwn(TOOLS, params.name)) return fail(`swb: no tool ${params.name}`);
 		try {
 			const callId = typeof meta.callId === "string" ? meta.callId : null;
-			const result = await callTool(params.name as ToolName, params.arguments ?? {}, meta.threadId, callId, signal);
-			// Codex hands its model, and code mode's scripts, structuredContent; content is only the row the user reads.
-			const shown = result.summary ?? ("response" in result.output ? result.output.response : JSON.stringify(result.output));
-			return { content: [{ type: "text", text: shown }], structuredContent: result.output };
+			const name = params.name as ToolName;
+			const result = await callTool(name, params.arguments ?? {}, meta.threadId, callId, signal);
+			return { content: [{ type: "text", text: toolText(name, result.output) }], structuredContent: result.output };
 		} catch (error) {
 			return fail((error as Error).message);
 		}

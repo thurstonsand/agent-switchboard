@@ -55,11 +55,12 @@ test("a session schedules itself a message and snoozes until then; the clock wak
 
 	since = Date.now();
 	type(s, pi.id, "call session_list_schedules {}");
-	// Collapsed, the row names the schedule; expanded, it reads as the JSON the model read.
+	// Collapsed, the row names the schedule; expanded, it reads as the model's listing.
 	await until(() => pane(s, pi.id).includes("Schedules in 8 seconds ("), budgets.settle, "the listing's row");
 	await settled(s, pi.id, "the listing's turn over", since);
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, pi.id)), "C-o");
-	await until(() => pane(s, pi.id).includes('"lastRan":'), budgets.settle, "the listing");
+	await until(() => pane(s, pi.id).includes("ran "), budgets.settle, "the listing");
+	expect(pane(s, pi.id)).toContain('· "in 8 seconds" · ran ');
 });
 
 test("a recurring schedule that missed runs while the machine slept fires once, saying when it was due", async () => {

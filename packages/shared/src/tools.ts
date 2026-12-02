@@ -1,13 +1,15 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import { HARNESSES, RELOAD_MODES, SNOOZE_PRESETS, VIEWS } from "./index.ts";
+import { harnessName } from "./mailbox.ts";
 
 // The coordination tools every line gives its agent, defined once. pi takes these schemas as they are; Claude Code
-// and Codex take them as JSON Schema. Each tool runs an swb command and returns its output, which every model reads
-// as the same JSON and every code-mode script receives as the same object.
+// and Codex take them as JSON Schema. Each tool runs an swb command and returns its output twice, as every MCP tool
+// with an output schema does: as structured content, the object, and as content, the same in text (toolText). Each
+// harness picks which its model and its code-mode scripts read.
 
 /**
- * `label`: what a call's row in the transcript names it by. `output`: the shape of what the model reads. `readOnly`: it
+ * `label`: what a call's row in the transcript names it by. `output`: the shape of its structured content. `readOnly`: it
  * only reads, so it neither competes with a harness's own tools nor steers the turn, and a code-mode script may call it.
  * `destructive`: it removes a worktree or branch. `deferred`: loaded on demand behind tool_search / ToolSearch rather
  * than upfront.
@@ -507,10 +509,86 @@ export function parsed<N extends ToolName | ReaderToolName>(name: N, args: unkno
 }
 
 /**
- * What every coordination command prints: the output, which the model reads as JSON, and what a person reads for the
- * call in its place, when the output alone would read badly, such as a list's length or a message's receipt.
+ * What every coordination command prints: the output, and what a person reads for the call in its place where a line
+ * draws the call's row, when the output alone would read badly, such as a list's length or a message's receipt.
  */
 export type ToolResult<N extends ToolName = ToolName> = { output: ToolOutput<N>; summary?: string };
+
+const spoken = ({ response }: { response: string }) => response;
+const withId = ({ id, response }: { id: string; response: string }) => `${response}\nid: ${id}`;
+const withPath = ({ path, response }: { path: string; response: string }) => `${response}\npath: ${path}`;
+
+const TEXT: { [N in ToolName]: (output: ToolOutput<N>) => string } = {
+	session_list: ({ sessions }) =>
+		sessions.length === 0
+			? "No other open sessions."
+			: [
+					"Open sessions (id · harness · title · state · directory · Group):",
+					...sessions.map(
+						(s) =>
+							`- ${s.id} · ${harnessName(s.harness)} · ${JSON.stringify(s.title)} · ${s.state} · ${s.cwd}${s.group ? ` · Group ${JSON.stringify(s.group)}` : ""}`,
+					),
+				].join("\n"),
+	session_search: ({ sessions, more }) =>
+		sessions.length === 0
+			? "No sessions match."
+			: [
+					"Sessions (id · harness · title · open or archived · directory · last active):",
+					...sessions.flatMap((s) => [
+						`- ${s.id} · ${harnessName(s.harness)} · ${JSON.stringify(s.title)} · ${s.state} · ${s.cwd} · last active ${s.lastActive}`,
+						...s.matches.map((m) => `  - ${m.in}${m.subagent ? `, in subagent "${m.subagent}"` : ""}${m.at ? `, ${m.at}` : ""}: ${m.text}`),
+					]),
+					...(more > 0 ? [`${more} more match; narrow the query, or raise limit.`] : []),
+				].join("\n"),
+	session_list_schedules: ({ schedules }) =>
+		schedules.length === 0
+			? "No schedules."
+			: [
+					"Schedules (id · when · runs · recipient):",
+					...schedules.map((s) => {
+						const runs = [
+							...(s.next ? [`next ${s.next}`] : []),
+							...(s.lastRan ? [`${s.next ? "last ran" : "ran"} ${s.lastRan}`] : []),
+							...(s.cancelled ? ["cancelled"] : []),
+						];
+						return `- ${[s.id, `"${s.label}"${s.cron ? ` (${s.cron})` : ""}`, ...runs, s.to ? `to ${s.to}` : `from ${s.from}`].join(" · ")}\n  ${s.message}`;
+					}),
+				].join("\n"),
+	swb_worktree_list: ({ worktrees }) => {
+		if (worktrees.length === 0) return "No worktrees found.";
+		const repos = worktrees.some((w) => w.repo);
+		return [
+			`Worktrees (${repos ? "repo · " : ""}name · branch · parent · state · path):`,
+			...worktrees.map(
+				(w) =>
+					`- ${[...(repos && w.repo ? [w.repo] : []), w.current ? `${w.name} *` : w.name, w.branch, w.parent ?? "-", w.state, ...(w.path ? [w.path] : [])].join(" · ")}`,
+			),
+		].join("\n");
+	},
+	session_launch: withId,
+	session_schedule: withId,
+	swb_worktree_fork: withPath,
+	swb_worktree_checkout: withPath,
+	swb_worktree_rebranch: withPath,
+	session_send_message: spoken,
+	session_unschedule: spoken,
+	swb_update_session: spoken,
+	session_recall: spoken,
+	swb_show_session: spoken,
+	swb_show_file: spoken,
+	swb_ask_user: spoken,
+	swb_move_session: spoken,
+	swb_worktree_merge: spoken,
+	swb_worktree_remove: spoken,
+};
+
+/**
+ * A tool's output as text, holding everything the output does: what a harness hands a model that reads a result's
+ * content rather than its structured content.
+ */
+export function toolText<N extends ToolName>(name: N, output: ToolOutput<N>): string {
+	return TEXT[name](output);
+}
 
 /** An output that's only what the tool did and what to do next. */
 export function reply(response: string, summary?: string): { output: { response: string }; summary?: string } {

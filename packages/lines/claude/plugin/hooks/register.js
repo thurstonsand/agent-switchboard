@@ -781,7 +781,8 @@ export function register(on) {
 				if (tool.name === "session_recall") return { result: JSON.stringify({ response: await ask($, e) }) };
 				const { output, summary } = JSON.parse(await useTool($, tool.name, e));
 				if (summary !== undefined) summaries.set(e.tool_use_id, summary);
-				// The same JSON every harness's model reads; a Code Mode script gets it parsed.
+				// A mod's answer to an MCP call holds content only, with no structuredContent beside it. Claude Code hands its
+				// model an MCP result's structuredContent over its text, so this answers with that.
 				return { result: JSON.stringify(output) };
 			} catch (error) {
 				return { deny: error.message };

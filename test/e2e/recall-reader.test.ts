@@ -43,7 +43,7 @@ async function ask(caller: string, target: string, question: string): Promise<st
 		"the reader's answer",
 	);
 	await settled(s, caller, "caller idle", since);
-	return (JSON.parse(answer) as { response: string }).response;
+	return answer;
 }
 
 test("a reader's map marks a compaction, and it reads the turns from before it", async () => {

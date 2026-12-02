@@ -26,7 +26,7 @@ export function titleOf(prompt: string): string {
 
 export type Step = { tool: string; args: Record<string, unknown> } | { text: string } | null;
 
-/** swb's output in what a harness hands its model, which Codex wraps in a header of its own. */
+/** swb's output where a harness hands its model the JSON, which Codex wraps in a header of its own; null where it hands the text. */
 function outputOf(toolOutput: string): Record<string, unknown> | null {
 	const json = /\{[\s\S]*\}/.exec(toolOutput)?.[0];
 	if (!json) return null;
@@ -37,15 +37,31 @@ function outputOf(toolOutput: string): Record<string, unknown> | null {
 	}
 }
 
-/** The session titled `title` in session_list's output; undefined in any other tool's. */
-function listedId(toolOutput: string, title: string): string | undefined {
-	const sessions = outputOf(toolOutput)?.sessions as { id: string; title: string }[] | undefined;
-	return sessions?.find((session) => session.title === title)?.id;
+type Listed = { id: string; harness: string; title: string };
+
+/** The sessions in session_list's output, as JSON or as its text; null in any other tool's. */
+function listing(toolOutput: string): Listed[] | null {
+	if (toolOutput.startsWith("No other open sessions")) return [];
+	if (toolOutput.startsWith("Open sessions")) {
+		const harnesses = Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [name, key]));
+		return [...toolOutput.matchAll(/^- (\S+) · (.+?) · ("(?:[^"\\]|\\.)*") · /gm)].map(([, id, name, title]) => ({
+			id: id as string,
+			harness: harnesses[name as string] as string,
+			title: JSON.parse(title as string) as string,
+		}));
+	}
+	const sessions = outputOf(toolOutput)?.sessions;
+	return Array.isArray(sessions) ? (sessions as Listed[]) : null;
 }
 
-/** Whether a tool's output is session_list's. */
-function isListing(toolOutput: string): boolean {
-	return Array.isArray(outputOf(toolOutput)?.sessions);
+/** The session titled `title` in session_list's output; undefined in any other tool's. */
+function listedId(toolOutput: string, title: string): string | undefined {
+	return listing(toolOutput)?.find((session) => session.title === title)?.id;
+}
+
+/** What a tool that only acts said, from its JSON or its text. */
+function said(toolOutput: string): string {
+	return String(outputOf(toolOutput)?.response ?? toolOutput);
 }
 
 /** The question in a reader's first message, between its header and the map; null in any other prompt. */
@@ -73,9 +89,9 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 	const asking = /^(ask|ask-id) (.+?) :: (.+)$/s.exec(prompt.trim());
 	if (asking) {
 		const [, verb, target, question] = asking as unknown as [string, string, string, string];
-		if (verb === "ask-id" || (toolOutput !== null && !isListing(toolOutput))) {
+		if (verb === "ask-id" || (toolOutput !== null && listing(toolOutput) === null)) {
 			if (toolOutput === null) return { tool: "session_recall", args: { session: target, question } };
-			return { text: `asked: ${outputOf(toolOutput)?.response ?? toolOutput}` };
+			return { text: `asked: ${said(toolOutput)}` };
 		}
 		if (toolOutput === null) return { tool: "session_list", args: {} };
 		const id = listedId(toolOutput, target);
@@ -97,14 +113,14 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 	const words = verb === "flood" ? "x".repeat(Number(rest[0])) : rest.join(" ");
 	if (verb === "launch") {
 		if (toolOutput === null) return { tool: "session_launch", args: { harness, title: words, briefing: words, report_back: false } };
-		return { text: String(outputOf(toolOutput)?.response ?? toolOutput) };
+		return { text: said(toolOutput) };
 	}
 	if (toolOutput === null) return { tool: "session_list", args: {} };
-	const sessions = outputOf(toolOutput)?.sessions as { id: string; harness: string }[] | undefined;
+	const sessions = listing(toolOutput);
 	if (sessions) {
 		const id = sessions.find((session) => session.harness === harness)?.id;
 		if (!id) return { text: `No ${name} session is open.` };
 		return { tool: "session_send_message", args: { session: id, message: words, report_back: false } };
 	}
-	return { text: String(outputOf(toolOutput)?.response ?? toolOutput) };
+	return { text: said(toolOutput) };
 }
