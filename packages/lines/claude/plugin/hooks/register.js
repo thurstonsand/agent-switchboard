@@ -3,10 +3,13 @@
 // other sessions: mid-turn as context on the next tool result, or as a new turn when idle.
 //
 // claude plugin validate only accepts `$` passed to top-level functions, so every call goes through one.
-import { LABELS, READER_PROMPT, READER_TOOLS, TOOLS } from "./tools.js";
+import { LABELS, READER_PROMPT, READER_TOOLS, summarize, TOOLS } from "./tools.js";
 
 // What Claude calls the tools of this plugin's swb MCP server, every swb tool among them.
 const PREFIX = "mcp__plugin_swb_swb__";
+// What Claude calls the tools this mod registers itself: session_recall's reader's.
+const OWN = "mcp__swb__";
+const READER = "swb:reader";
 
 function shorten(path) {
 	if (!path || !line.home) return path ?? "";
@@ -63,13 +66,6 @@ function target(name, args) {
 	}
 }
 
-/**
- * swb's summary of each call that has one, by tool_use_id: what a person reads in place of the output. The transcript
- * stores only the output, which the model reads, so these last as long as this process; a row drawn again after a
- * restart shows the output's response.
- */
-const summaries = new Map();
-
 /** A call's output as the model read it: swb's JSON, or text from an swb before it, which reads as its own response. */
 function outputOf(call) {
 	const text = String(call.output).trim();
@@ -115,7 +111,7 @@ function drawCalls($, e) {
 				const output = outputOf(call);
 				if (name === "swb_worktree_list" && Array.isArray(output.worktrees)) answerLines = formatWorktreeLines(output.worktrees);
 				else {
-					const single = (summaries.get(call.tool_use_id) ?? String(output.response ?? "").split("\n")[0]).slice(0, 500);
+					const single = (summarize(name, call.input, output, line.home) ?? String(output.response ?? "").split("\n")[0]).slice(0, 500);
 					if (single) answerLines = [single];
 				}
 			}
@@ -145,39 +141,76 @@ function drawCalls($, e) {
 	});
 }
 
+/**
+ * session_recall's reader: a subagent of this session, with its own two tools beside Read, Grep, and Glob, which the
+ * mod registers and answers since only it knows which session each reader reads. The model never sees either.
+ */
 async function registerReader($) {
+	for (const tool of READER_TOOLS)
+		await $.tool.register({
+			name: tool.name,
+			description: tool.description,
+			inputSchema: tool.inputSchema,
+			isReadOnly: true,
+			isConcurrencySafe: true,
+		});
 	await $.agent.register({
 		name: "reader",
 		description: "Answer a question about a switchboard session's conversation.",
 		prompt: READER_PROMPT,
-		tools: [...READER_TOOLS.map((tool) => `${PREFIX}${tool.name}`), "Read", "Grep", "Glob"],
+		tools: [...READER_TOOLS.map((tool) => `${OWN}${tool.name}`), "Read", "Grep", "Glob"],
 		model: "inherit",
 	});
 }
 
 /**
- * Readers session_recall started, by agentId: the session each reads, and the caller and question its answer goes back
- * to. Only they may read transcripts, until their turn.complete.
+ * Readers the clock asked for, by agentId: the ask each answers, and the session it reads.
+ * Only they may read transcripts, until their turn.complete.
  */
 const readers = new Map();
 
+/** Asks the clock cancelled before their reader started, by ask id: the reader is stopped as it starts. */
+const cancelled = new Set();
+
 /**
- * Starts a reader in the background and returns at once, as the Agent tool does; the answer arrives as a message once
- * the reader is done. In auto mode Claude Code delivers it, since it makes a subagent report through SubagentHandback;
- * otherwise a mod's agent answers only to the mod, so the line delivers it as it does a message from another session.
+ * Starts the reader a session_recall call waits on, which the clock's server asked for through swb's inbox; its answer
+ * goes back the same way, from turn.complete.
  */
-async function ask($, e) {
-	const first = JSON.parse(await swb($, ["recall", "begin", e.session], JSON.stringify({ question: e.question })));
-	const { agentId, deny } = await $.agent.spawn({
-		subagentType: "swb:reader",
-		prompt: first.text,
-		description: "Read session conversation",
-	});
-	if (deny) throw new Error(deny);
-	if (!agentId) throw new Error("Claude did not start a reader");
-	readers.set(agentId, { session: e.session, question: e.question, caller: await $.session.id(), handedBack: false });
-	// Worded after the Agent tool's own result for a background agent, which Claude models already know how to wait on.
-	return `The reader started (agent ${agentId}) in the background. Its answer arrives in a later message once it's done. You know nothing about it until then: don't report, assume, or predict it, and don't ask again; continue other work or respond to the user in the meantime.`;
+async function startReader($, ask) {
+	let started;
+	try {
+		started = await $.agent.spawn({ subagentType: READER, prompt: ask.text, description: "Read session conversation" });
+	} catch (error) {
+		started = { deny: error.message };
+	}
+	const { agentId, deny } = started;
+	if (cancelled.delete(ask.id)) return agentId && stop($, agentId);
+	if (deny || !agentId) return answerReader($, ask.id, { error: deny ?? "Claude did not start a reader" });
+	readers.set(agentId, { id: ask.id, session: ask.session });
+}
+
+async function answerReader($, id, answer) {
+	try {
+		await swb($, ["__reader_answer", "--host", line.host, id], JSON.stringify(answer));
+	} catch (error) {
+		$.ui.log(`swb: reader ${id} not answered: ${error.message}`);
+	}
+}
+
+/** The call stopped waiting: Esc, or its harness gave up on it. */
+async function stopReader($, id) {
+	const agentId = [...readers].find(([, reader]) => reader.id === id)?.[0];
+	if (!agentId) {
+		cancelled.add(id);
+		return;
+	}
+	readers.delete(agentId);
+	await stop($, agentId);
+}
+
+async function stop($, agentId) {
+	const stopped = await $.tool.call({ tool: "TaskStop", task_id: agentId });
+	if (stopped.deny || stopped.isError) $.ui.log(`swb: reader ${agentId} not stopped: ${stopped.deny ?? stopped.text}`);
 }
 
 /** A reader's tool, on the session it reads, with the arguments its schema names. */
@@ -202,6 +235,8 @@ const line = {
 	cwd: "",
 	/** The session whose start swb has recorded, so a late environment records it once. */
 	recorded: "",
+	/** The session swb has as running here, which swb's tools act for. */
+	hosted: "",
 	busy: false,
 	/** A turn for held messages is being started: they're marked delivered, and Claude Code hasn't begun it yet. */
 	submitting: false,
@@ -261,7 +296,8 @@ function record($, args) {
 async function recordNow($, args) {
 	for (let said = false; ; said = true) {
 		try {
-			return await swb($, ["__record", ...args, "--host", line.host]);
+			await swb($, ["__record", ...args, "--host", line.host]);
+			return true;
 		} catch (error) {
 			if (error.exitCode === BUSY_EXIT) {
 				if (!said) $.ui.toast(`swb: recording waits for a busy db: ${error.message}`);
@@ -270,7 +306,7 @@ async function recordNow($, args) {
 			}
 			$.ui.toast(`swb: not recording: ${error.message}`);
 			$.ui.log(`swb: not recording: ${error.message}`, { to: "debug" });
-			return "";
+			return false;
 		}
 	}
 }
@@ -415,6 +451,14 @@ async function drain($) {
 			buffer = buffer.slice(nl + 1);
 			if (!raw.trim()) continue;
 			const m = JSON.parse(raw);
+			if (m.kind === "recall") {
+				void startReader($, m);
+				continue;
+			}
+			if (m.kind === "recall_cancel") {
+				void stopReader($, m.id);
+				continue;
+			}
 			if (line.taken.has(m.id) || line.pending.some((held) => held.id === m.id)) continue;
 			if (m.kind === "cancel") {
 				line.taken.add(m.id);
@@ -437,103 +481,6 @@ async function drain($) {
 				void submitPending($);
 			}
 		}
-	}
-}
-
-/** A launch's Group as swb's flags take it: omitted, named, or none. */
-function groupFlags(group) {
-	if (group === undefined) return [];
-	return group === null ? ["--no-group"] : ["--group", group];
-}
-
-async function useTool($, name, e) {
-	// The caller is whoever Claude Code says this session is now, never a value cached from an event that can be missed.
-	const self = await $.session.id();
-	const from = ["--from", self];
-	// Every call waits for this turn's records: a snooze or archive made before its turn recorded would be undone by it,
-	// and a launch carries forward the model and effort swb reads from them.
-	await line.recording;
-	switch (name) {
-		case "session_list":
-			return swb($, ["list", ...from]);
-		case "session_search":
-			return swb($, ["search", ...from, ...(e.limit ? ["--limit", String(e.limit)] : [])], e.query);
-		case "session_send_message":
-			return swb(
-				$,
-				["send", ...from, "--to", e.session, "--request-id", e.tool_use_id, ...(e.report_back ? ["--report-back"] : [])],
-				e.message,
-			);
-		case "session_launch":
-			return swb(
-				$,
-				[
-					"launch",
-					...from,
-					...["harness", "model", "effort", "agent"].flatMap((k) => (e[k] ? [`--${k}`, e[k]] : [])),
-					"--cwd",
-					e.cwd ?? line.cwd,
-					"--title",
-					e.title,
-					...groupFlags(e.group),
-					...(e.report_back ? ["--report-back"] : []),
-					...(e.at !== undefined ? ["--at", e.at] : []),
-					...(e.cron !== undefined ? ["--cron", e.cron] : []),
-					...(e.schedule_label !== undefined ? ["--schedule-label", e.schedule_label] : []),
-					"--request-id",
-					e.tool_use_id,
-				],
-				e.briefing,
-			);
-		case "session_schedule":
-			return swb(
-				$,
-				[
-					"schedule",
-					...from,
-					"--schedule-label",
-					e.schedule_label,
-					"--request-id",
-					e.tool_use_id,
-					...(e.at !== undefined ? ["--at", e.at] : []),
-					...(e.cron !== undefined ? ["--cron", e.cron] : []),
-					...(e.session !== undefined ? ["--to", e.session] : []),
-					...(e.report_back ? ["--report-back"] : []),
-					...(e.snooze ? ["--snooze"] : []),
-				],
-				e.message,
-			);
-		case "session_list_schedules":
-			return swb($, ["list-schedules", ...from]);
-		case "session_unschedule":
-			return swb($, ["unschedule", e.schedule, ...from]);
-		case "swb_show_session":
-			return swb($, ["show", e.session, ...from, ...(e.view ? ["--view", e.view] : [])]);
-		case "swb_show_file":
-			return swb($, ["show-file", e.path, ...from, ...(e.line ? ["--line", String(e.line)] : [])]);
-		case "swb_ask_user":
-			return swb($, ["ask-user", ...from]);
-		case "swb_move_session":
-			return swb($, ["move", "--agent", ...from, e.cwd]);
-		case "swb_worktree_list":
-		case "swb_worktree_fork":
-		case "swb_worktree_checkout":
-		case "swb_worktree_merge":
-		case "swb_worktree_remove":
-		case "swb_worktree_rebranch": {
-			const op = name.slice("swb_worktree_".length);
-			const { properties } = TOOLS.find((t) => t.name === name).inputSchema;
-			const args = Object.fromEntries(Object.keys(properties).flatMap((key) => (e[key] === undefined ? [] : [[key, e[key]]])));
-			return swb($, ["worktree", op, ...from], JSON.stringify(args));
-		}
-		case "swb_update_session": {
-			// The event carries the call's own fields beside its arguments; swb checks only the arguments.
-			const { properties } = TOOLS.find((t) => t.name === name).inputSchema;
-			const args = Object.fromEntries(Object.keys(properties).flatMap((key) => (e[key] === undefined ? [] : [[key, e[key]]])));
-			return swb($, ["update", ...from], JSON.stringify(args));
-		}
-		default:
-			throw new Error(`swb: no tool ${name}`);
 	}
 }
 
@@ -628,16 +575,14 @@ async function follow($) {
 async function begin($) {
 	if (line.recorded === line.session) return;
 	line.recorded = line.session;
-	await record($, ["start", "--session", line.session, "--cwd", line.cwd]);
+	if (await record($, ["start", "--session", line.session, "--cwd", line.cwd])) line.hosted = line.session;
 	await restoreDraft($);
 	void submitPending($);
 }
 
 /**
- * The tools come from the plugin's swb MCP server, which swb's clock serves, rather than $.tool.register, which can't mark a tool read-only, and
- * Claude runs only read-only MCP tools in parallel; the reader's are deferred there, since only it needs their schemas.
  * Claude doesn't wait for a plugin's server before the first turn, so this does. swb is the only thing that loads this
- * plugin; a call outside swb says so.
+ * plugin; outside swb the server's address is unset, and it says so.
  */
 async function connectTools($) {
 	const connected = await $.mcp.connect("swb");
@@ -680,7 +625,7 @@ export function register(on) {
 	on("command.run", { command: "mv" }, ($, e) => runMv($, e));
 	on("command.run", { command: "wt" }, ($, e) => runWt($, e));
 
-	on("agent.offer", { agent: "swb:reader" }, () => ({ isOffered: false }));
+	on("agent.offer", { agent: READER }, () => ({ isOffered: false }));
 	// An Operator's model starts no subagents, which the Deck can't see; the Agent tool stays, for session_recall's reader.
 	on("agent.offer", async ($, e, next) => ((await env($, "SWB_OPERATOR")) ? { isOffered: false } : next(e)));
 	on("tool.describe", { tool: "Agent" }, async ($, e, next) => {
@@ -741,16 +686,7 @@ export function register(on) {
 		const reader = e.agentId && readers.get(e.agentId);
 		if (reader) {
 			readers.delete(e.agentId);
-			if (!reader.handedBack) {
-				// Worded after the Agent tool's own notification for a background agent.
-				const about = `"${reader.question}" about session ${reader.session}`;
-				const body = e.answer ?? "";
-				const text = body
-					? `session_recall's reader (agent ${e.agentId}) finished. Its answer to ${about}:\n\n${body}`
-					: `session_recall's reader (agent ${e.agentId}) stopped without an answer to ${about}.`;
-				line.pending.push({ target: reader.caller, title: "session_recall's answer", body: body || text, text });
-				void submitPending($);
-			}
+			await answerReader($, reader.id, e.answer ? { answer: e.answer } : { error: `the reader stopped without an answer (${e.reason})` });
 		}
 		if (line.managed && !e.agentId) {
 			line.busy = false;
@@ -762,31 +698,25 @@ export function register(on) {
 		return result;
 	});
 
-	// A reader's SubagentHandback, in auto mode, delivers its answer itself.
-	on("tool.call", { tool: "SubagentHandback" }, async (_$, e, next) => {
-		const result = await next(e);
-		const reader = readers.get(e.agentId);
-		if (reader && result.result?.success) reader.handedBack = true;
-		return result;
-	});
+	// In auto mode a subagent reports through SubagentHandback, which Claude Code delivers to the model as a message.
+	// Not offered it, a reader's final text is its report, which the waiting call returns instead.
+	on("tool.offer", { tool: "SubagentHandback" }, (_$, e, next) => (e.subagentType === READER ? { isOffered: false } : next(e)));
 
-	for (const tool of READER_TOOLS) on("tool.call", { tool: `${PREFIX}${tool.name}` }, ($, e) => readerTool($, tool, e));
+	for (const tool of READER_TOOLS) {
+		on("tool.offer", { tool: `${OWN}${tool.name}` }, (_$, e) => ({ isOffered: e.subagentType === READER }));
+		on("tool.call", { tool: `${OWN}${tool.name}` }, ($, e) => readerTool($, tool, e));
+	}
 
 	on("tool.call", async ($, e, next) => {
-		const tool = TOOLS.find((t) => e.tool === `${PREFIX}${t.name}`);
-		if (tool) {
+		const ours = e.tool.startsWith(PREFIX);
+		if (ours) {
+			// Every call waits for this turn's records: a snooze or archive made before its turn recorded would be undone by
+			// it, and a launch carries forward the model and effort swb reads from them.
 			await init($);
-			if (!line.managed) return { deny: "this Claude Code session isn't on the switchboard: swb didn't start it" };
-			try {
-				if (tool.name === "session_recall") return { result: JSON.stringify({ response: await ask($, e) }) };
-				const { output, summary } = JSON.parse(await useTool($, tool.name, e));
-				if (summary !== undefined) summaries.set(e.tool_use_id, summary);
-				// A mod's answer to an MCP call holds content only, with no structuredContent beside it. Claude Code hands its
-				// model an MCP result's structuredContent over its text, so this answers with that.
-				return { result: JSON.stringify(output) };
-			} catch (error) {
-				return { deny: error.message };
-			}
+			await line.recording;
+			// The clock's server answers for whichever session swb has running in this tmux session.
+			if (line.hosted !== line.session)
+				return { deny: "swb couldn't record this session as running here, so its tools would act for another" };
 		}
 		const result = await next(e);
 		// Messages that arrived mid-turn ride on the next main-loop tool result, which Claude reads before going on.

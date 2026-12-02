@@ -1,11 +1,10 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, CancelledNotificationSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describeTool, inGitRepo, launchGuide, linkedWorktree } from "@swb/shared";
 import {
 	isDeferredTool,
 	isWorktreeTool,
 	offered,
-	readerToolsAsJson,
 	TOOLS,
 	type ToolName,
 	type ToolResult,
@@ -18,16 +17,21 @@ import {
 import type { ToolContext } from "./endpoint.ts";
 import { VERSION } from "./version.ts";
 
-// swb's tools as MCP servers, which the clock serves over HTTP (serve.ts). Claude Code's line lists them from one, and
-// answers every call in its mod, since session_recall's reader is a Claude subagent only the mod can start, so a Claude
-// call that reaches this server is one the mod missed. Codex's sessions get three: core upfront on `swb`, the read-only
-// ones on `swb_read`, which code mode's scripts may call, and deferred move/worktree on `swb_workspace`.
+// swb's tools as MCP servers, which the clock serves over HTTP (serve.ts). A Claude Code session gets one, all its tools;
+// a Codex session three: core upfront on `swb`, the read-only ones on `swb_read`, which code mode's scripts may call,
+// and deferred move/worktree on `swb_workspace`.
 
 export type McpHarness = "claude" | "codex";
 export type ToolGroup = "all" | "core" | "read" | "deferred";
 
+/**
+ * Who calls: Codex names the calling thread in each call; Claude Code names none to a server it doesn't ship, so its
+ * caller is whichever session its tmux session runs now.
+ */
+export type Caller = { from: string } | { host: string };
+
 /** Answers one tools/call, as callTool does. */
-export type CallTool = (name: ToolName, args: unknown, from: string, callId: string | null, signal: AbortSignal) => Promise<ToolResult>;
+export type CallTool = (name: ToolName, args: unknown, caller: Caller, callId: string | null, signal: AbortSignal) => Promise<ToolResult>;
 
 function listing(harness: McpHarness, group: ToolGroup, ctx: ToolContext) {
 	const worktree = linkedWorktree(ctx.cwd) !== null;
@@ -56,16 +60,14 @@ function listing(harness: McpHarness, group: ToolGroup, ctx: ToolContext) {
 					}
 				: {}),
 		}));
-	if (harness === "codex" || group === "deferred") return tools;
-	// Claude's reader takes its tools from here too, deferred, since only it needs their schemas. Codex's reader gets
-	// them as dynamic tools on its own thread.
-	const reader = readerToolsAsJson().map((tool) => ({
-		...tool,
-		annotations: { readOnlyHint: true },
-		_meta: { "anthropic/alwaysLoad": false },
-	}));
-	return [...tools, ...reader];
+	return tools;
 }
+
+/**
+ * The calls running now, by server, caller, and request id. A server keeps no MCP session, so a call's cancel arrives
+ * on a request of its own, to another instance of it.
+ */
+const running = new Map<string, AbortController>();
 
 /** One of swb's MCP servers, for a session in `ctx`, whose calls `call` answers. */
 export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolContext, call: CallTool): Server {
@@ -83,20 +85,34 @@ export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolConte
 		{ name: group === "deferred" ? "swb_workspace" : group === "read" ? "swb_read" : "swb", version: VERSION },
 		{ capabilities: { tools: {} }, instructions },
 	);
+	const key = (id: string | number) => JSON.stringify([harness, group, ctx.host, id]);
+	server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
+		if (params.requestId !== undefined) running.get(key(params.requestId))?.abort();
+	});
 	server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listing(harness, group, ctx) }));
-	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+	server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal, requestId }) => {
 		const fail = (text: string) => ({ content: [{ type: "text", text }], isError: true });
-		if (harness === "claude") return fail(`swb: ${params.name} reached swb's MCP server, but swb's Claude Code line answers its tools`);
-		const meta = params._meta as { threadId?: unknown; callId?: unknown } | undefined;
-		if (typeof meta?.threadId !== "string") return fail("swb: the caller's thread is unknown");
+		const meta = (params._meta ?? {}) as Record<string, unknown>;
+		let caller: Caller;
+		if (harness === "claude") caller = { host: ctx.host };
+		else if (typeof meta.threadId === "string") caller = { from: meta.threadId };
+		else return fail("swb: the caller's thread is unknown");
 		if (!Object.hasOwn(TOOLS, params.name)) return fail(`swb: no tool ${params.name}`);
+		const cancel = new AbortController();
+		running.set(key(requestId), cancel);
 		try {
-			const callId = typeof meta.callId === "string" ? meta.callId : null;
+			const callId = meta[harness === "claude" ? "claudecode/toolUseId" : "callId"];
 			const name = params.name as ToolName;
-			const result = await call(name, params.arguments ?? {}, meta.threadId, callId, signal);
-			return { content: [{ type: "text", text: toolText(name, result.output) }], structuredContent: result.output };
+			const stopped = AbortSignal.any([signal, cancel.signal]);
+			const result = await call(name, params.arguments ?? {}, caller, typeof callId === "string" ? callId : null, stopped);
+			return {
+				content: [{ type: "text", text: toolText(name, result.output) }],
+				structuredContent: result.output,
+			};
 		} catch (error) {
 			return fail((error as Error).message);
+		} finally {
+			if (running.get(key(requestId)) === cancel) running.delete(key(requestId));
 		}
 	});
 	return server;

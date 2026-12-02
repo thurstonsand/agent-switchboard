@@ -218,6 +218,8 @@ async function main(args: string[]): Promise<void> {
 			return codexHost(rest);
 		case "__mcp_env":
 			return (await import("./endpoint.ts")).mcpEnv();
+		case "__reader_answer":
+			return (await import("./claude/reader.ts")).readerAnswer(rest);
 		case "__call":
 			return (await import("./call.ts")).callCommand(rest);
 		case "__record":

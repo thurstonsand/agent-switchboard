@@ -231,9 +231,7 @@ export function search(db: Db, from: string | null, input: string, limit = SEARC
 			})),
 		}));
 		const more = sorted.length - shown.length;
-		const summary =
-			shown.length === 0 ? "No sessions match" : `${sessions.map((s) => s.title).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
-		return { output: { sessions, more }, summary };
+		return { output: { sessions, more } };
 	} finally {
 		index.close();
 	}

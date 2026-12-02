@@ -52,7 +52,7 @@ export function list(db: Db, from: string): ToolResult<"session_list"> {
 		cwd: s.cwd,
 		...(s.group ? { group: s.group } : {}),
 	}));
-	return { output: { sessions }, summary: open.length === 0 ? "No other open sessions" : open.map(displayName).join(", ") };
+	return { output: { sessions } };
 }
 
 export type Send = { from: string; to: string; body: string; reportBack: boolean; requestId: string | null; kind: MessageKind };
@@ -63,7 +63,7 @@ export async function send(db: Db, m: Send): Promise<ToolResult<"session_send_me
 	if (m.kind === "message") checkBody("message", m.body);
 	const target = sessionState(db, m.to);
 	if (m.kind === "cancel" && !(target.live && target.activity !== "idle")) {
-		return reply(`"${displayName(target)}" has no running turn to cancel.`);
+		return { output: { response: `"${displayName(target)}" has no running turn to cancel.`, delivered: false } };
 	}
 	const id = recordTx(db, () => {
 		// Checked with the write, so an archive can't land between them and leave this waiting on an archived session. An
@@ -105,7 +105,7 @@ export async function send(db: Db, m: Send): Promise<ToolResult<"session_send_me
 			: delivered
 				? `Delivered to ${name}.${m.reportBack ? " Its reply will arrive as a message; end your turn rather than waiting." : ""}`
 				: `Queued for ${name}.`;
-	return reply(text, delivered ? "delivered" : "queued");
+	return { output: { response: text, delivered } };
 }
 
 /** A live line delivers within milliseconds of the ring, which the sending agent waits for; a lookup costs microseconds. */
@@ -314,10 +314,7 @@ export async function showFile(db: Db, from: string, path: string, line: number)
 		if (saved === "agent") setView(db, from, !deck || deck.layout.width >= SPLIT_FROM ? "split" : "editor");
 	}
 	// While I'm away, "looking at it now" comes true only once I'm back; the agent should stop on it all the same.
-	return reply(
-		`Showing ${where} in the user's Editor. They're looking at it now, so end your turn with one short line.`,
-		"Opened in the Editor",
-	);
+	return reply(`Showing ${where} in the user's Editor. They're looking at it now, so end your turn with one short line.`);
 }
 
 export type Update = Omit<ToolArgs<"swb_update_session">, "session">;

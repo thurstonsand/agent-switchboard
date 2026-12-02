@@ -419,6 +419,8 @@ function harnessCommand(spec: LaunchSpec, host: string): string[] {
 			const name = spec.title ? ["--name", spec.title] : [];
 			// /loop's self-pacing wakeup outlives CLAUDE_CODE_DISABLE_CRON. Its flag takes a list, so another option follows.
 			const scheduler = ["--disallowed-tools", "ScheduleWakeup"];
+			// swb's tools run without asking, as pi's and Codex's do. This flag takes a list too.
+			const swbTools = ["--allowed-tools", "mcp__plugin_swb_swb"];
 			const agent = spec.agent ? ["--agent", spec.agent] : [];
 			return [
 				// The clock's address and token, once it answers, from a pane's process rather than a command line.
@@ -429,6 +431,7 @@ function harnessCommand(spec: LaunchSpec, host: string): string[] {
 				"claude",
 				...id,
 				...scheduler,
+				...swbTools,
 				"--plugin-dir",
 				writeClaudeLine(SWB),
 				...operator,
@@ -515,7 +518,7 @@ export function launch(db: Db, spec: LaunchSpec): string {
 		...(showFile ? ["-e", "SWB_SHOW_FILE=1"] : []),
 		// Claude Code's and Codex's swb tools come from the clock's server, which lists them as the query says.
 		"-e",
-		`${MCP_ENV.query}=${toolsQuery({ cwd, operator, wt, showFile })}`,
+		`${MCP_ENV.query}=${toolsQuery({ host: name, cwd, operator, wt, showFile })}`,
 		`exec env -u TMUX -u TMUX_PANE SHELL=${shell} ${shell} -lic ${quote(command)}`,
 		";",
 		"set",

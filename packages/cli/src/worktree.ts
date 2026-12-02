@@ -132,7 +132,7 @@ export async function moveSession(db: Db, from: string, target: string): Promise
 	if (session.operator) throw new SwbError("Operator sessions cannot be moved.");
 	const dest = validateDestination(target, session.cwd, session.cwd);
 	await scheduleAgentMove(db, session, dest);
-	return reply(`Moving this session to ${dest}. End your turn now, it will continue after the move.`, "Restarting when turn ends");
+	return reply(`Moving this session to ${dest}. End your turn now, it will continue after the move.`);
 }
 
 /** swb_worktree_list (agent tool): lists git worktrees with branch, parent, state, and path. */
@@ -141,12 +141,7 @@ export async function worktreeList(db: Db, from: string, args: ToolArgs<"swb_wor
 	assertWorktreeCapable(session);
 	const all = args.all ?? false;
 	const { entries } = await listWorktrees(session.cwd, all);
-	if (entries.length === 0) return { output: { worktrees: [] }, summary: "No worktrees" };
-	const preview = entries
-		.slice(0, 3)
-		.map((e) => `${e.name}${e.current ? " *" : ""} (${e.branch}${e.state !== "clean" ? `, ${e.state}` : ""})`);
-	const extra = entries.length > 3 ? ` … +${entries.length - 3} more` : "";
-	return { output: { worktrees: entries }, summary: `${preview.join(" · ")}${extra}` };
+	return { output: { worktrees: entries } };
 }
 
 /** swb_worktree_fork (agent tool): creates a new git worktree on a new branch. */
@@ -170,10 +165,9 @@ export async function worktreeFork(db: Db, from: string, args: ToolArgs<"swb_wor
 				path: dest,
 				response: `Created worktree "${args.name}". Moving this session there. End your turn now, it will continue after the move.`,
 			},
-			summary: `Created ${shortenHome(dest)}`,
 		};
 	}
-	return { output: { path: dest, response: `Created worktree "${args.name}".` }, summary: `Created ${shortenHome(dest)}` };
+	return { output: { path: dest, response: `Created worktree "${args.name}".` } };
 }
 
 /** swb_worktree_checkout (agent tool): checks out an existing branch into a new worktree. */
@@ -200,10 +194,9 @@ export async function worktreeCheckout(
 				path: dest,
 				response: `Checked out "${args.branch}". Moving this session there. End your turn now, it will continue after the move.`,
 			},
-			summary: `Checked out ${shortenHome(dest)}`,
 		};
 	}
-	return { output: { path: dest, response: `Checked out "${args.branch}".` }, summary: `Checked out ${shortenHome(dest)}` };
+	return { output: { path: dest, response: `Checked out "${args.branch}".` } };
 }
 
 /** swb_worktree_merge (agent tool): merges a worktree back into its parent branch and deletes it. */
@@ -234,11 +227,10 @@ export async function worktreeMerge(db: Db, from: string, args: ToolArgs<"swb_wo
 		});
 		return reply(
 			`Merged "${args.name}" (${args.mode}) and queued worktree removal. Moving this session to ${landing}. End your turn now, it will continue after the move.`,
-			`Merged · moving to ${shortenHome(landing)}`,
 		);
 	}
 	await runWt(["rm", "--force"], sourcePath);
-	return reply(`Merged "${args.name}" (${args.mode}) and removed its worktree.`, "Merged");
+	return reply(`Merged "${args.name}" (${args.mode}) and removed its worktree.`);
 }
 
 /** swb_worktree_remove (agent tool): removes a git worktree and its local branch. */
@@ -264,11 +256,10 @@ export async function worktreeRemove(
 		});
 		return reply(
 			`Validated removal of "${args.name}". Moving this session to ${landing} before removing it. End your turn now, it will continue after the move.`,
-			`Removed · moving to ${shortenHome(landing)}`,
 		);
 	}
 	await runWt(rmArgs, sourcePath);
-	return reply(`Removed worktree "${args.name}"${args.preserve_branch ? " (kept local branch)" : ""}.`, "Removed");
+	return reply(`Removed worktree "${args.name}"${args.preserve_branch ? " (kept local branch)" : ""}.`);
 }
 
 /** swb_worktree_rebranch (agent tool): re-creates a worktree on a fresh baseline under a new branch. */
@@ -288,17 +279,15 @@ export async function worktreeRebranch(
 	const newPath = realpathSync(result.cd);
 	const conflict = result.code !== 0 ? result.stderr.trim() || `wt rebranch exited ${result.code}` : null;
 	const rebranched = `Rebranched "${args.name}" as "${args.branch}".${conflict ? ` Warning: ${conflict}` : ""}`;
-	const summary = args.onto ? `Rebranched onto ${args.onto}` : `Rebranched · ${shortenHome(newPath)}`;
 	if (inTarget) {
 		await scheduleAgentMove(db, session, newPath, {
 			prompt: conflict ? `Session moved to ${newPath}. Note: ${conflict}` : `Session moved to ${newPath}.`,
 		});
 		return {
 			output: { path: newPath, response: `${rebranched} Moving this session there. End your turn now, it will continue after the move.` },
-			summary,
 		};
 	}
-	return { output: { path: newPath, response: rebranched }, summary };
+	return { output: { path: newPath, response: rebranched } };
 }
 
 /** Human /mv slash command or CLI `swb move`: moves a session to `dir` with 0 LLM tokens. */

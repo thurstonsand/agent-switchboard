@@ -31,6 +31,7 @@ import {
 	READER_TOOLS,
 	type ReaderResult,
 	reply,
+	summarize,
 	TOOLS,
 	type ToolName,
 	type ToolOutput,
@@ -572,7 +573,8 @@ export default function (pi: ExtensionAPI) {
 				renderResult(result, options, theme, context) {
 					const shown = (result.content.find((item) => item.type === "text")?.text ?? "").trim();
 					if (context.isError) return new Text(theme.fg("error", shown), 0, 0);
-					const { output, summary } = (result.details ?? {}) as { output?: ToolOutput<ToolName>; summary?: string };
+					const { output } = (result.details ?? {}) as { output?: ToolOutput<ToolName> };
+					const summary = output && summarize(name, context.args as Record<string, unknown>, output, homedir());
 					if (name === "session_send_message" && output) {
 						context.state.receipt = true;
 						const heading = `${theme.bold("Message")} → ${titleOf((context.args as { session?: unknown }).session)} · ${summary}`;
@@ -623,7 +625,7 @@ export default function (pi: ExtensionAPI) {
 					return {
 						content: [{ type: "text", text: toolText(name, result.output) }],
 						structuredContent: result.output,
-						details: { output: result.output, summary: result.summary },
+						details: { output: result.output },
 					};
 				},
 			});

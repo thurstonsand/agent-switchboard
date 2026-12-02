@@ -28,7 +28,7 @@ import {
 	worktreeRemove,
 } from "../worktree.ts";
 
-// The lines' commands: each prints { output, summary } as JSON, the output being what the calling model reads.
+// The lines' commands: each prints { output } as JSON, what the calling model reads.
 
 function print(result: unknown): void {
 	console.log(JSON.stringify(result));

@@ -8,8 +8,11 @@ import { SwbError } from "./errors.ts";
 
 export type Endpoint = { port: number; token: string };
 
-/** What a session's list of tools depends on: its directory, and what it was launched with. */
-export type ToolContext = { cwd: string; operator: boolean; wt: boolean; showFile: boolean };
+/**
+ * What a session's tools depend on: its tmux session, by which a Claude Code session's calls name their caller, its
+ * directory, and what it was launched with.
+ */
+export type ToolContext = { host: string; cwd: string; operator: boolean; wt: boolean; showFile: boolean };
 
 /**
  * The environment a harness reaches the clock with: its address and token, set in the pane once the clock answers, and
@@ -38,7 +41,7 @@ export function saveEndpoint(endpoint: Endpoint): void {
 export const endpointUrl = (endpoint: Endpoint) => `http://127.0.0.1:${endpoint.port}`;
 
 export function toolsQuery(ctx: ToolContext): string {
-	const query = new URLSearchParams({ cwd: ctx.cwd });
+	const query = new URLSearchParams({ host: ctx.host, cwd: ctx.cwd });
 	if (ctx.operator) query.set("operator", "1");
 	if (ctx.wt) query.set("wt", "1");
 	if (ctx.showFile) query.set("show_file", "1");

@@ -46,7 +46,7 @@ test("Codex's /new moves its host to the new thread: that one is recorded, and t
 	expect(s.tmux(s.servers.sessions, "display", "-p", "-t", s.pane(hostName), "#{pane_title}")).toStartWith(second.id.slice(0, 29));
 	// Messages follow the thread the pane shows now.
 	const sent = Date.now();
-	expect((await send(s, first.id, second.id, "SWB-after-new please ack")).summary).toBe("delivered");
+	expect((await send(s, first.id, second.id, "SWB-after-new please ack")).output.delivered).toBe(true);
 	await answered(s, second.id, "got SWB-after-new", "the new thread answering", sent);
 });
 
@@ -363,7 +363,7 @@ test("sessions an agent starts in a worktree no harness has trusted start, and a
 	const wakeWith = async (harness: "pi" | "claude" | "codex", body: string) => {
 		s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, ids[harness])}`);
 		await until(() => !entry(s, ids[harness]).live, budgets.settle, `${harness} dormant`);
-		expect((await send(s, parent.id, ids[harness], body)).summary).toBe("delivered");
+		expect((await send(s, parent.id, ids[harness], body)).output.delivered).toBe(true);
 	};
 	// In place: pi's --approve covered its first run only.
 	await wakeWith("pi", "reply SWB-woken-pi");

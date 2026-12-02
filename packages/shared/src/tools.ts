@@ -100,7 +100,10 @@ export const TOOLS = {
 			message: Type.String({ description: "Self-contained: the recipient doesn't see this conversation." }),
 			report_back: reportBack,
 		}),
-		output: response,
+		output: Type.Object({
+			response: said,
+			delivered: Type.Boolean({ description: "Whether the session took it; if not, it's queued until it can." }),
+		}),
 		readOnly: false,
 	},
 	session_launch: {
@@ -388,7 +391,6 @@ export const ASKED: ToolResult<"swb_ask_user"> = {
 		response:
 			"This session is now marked as requiring a response from the user. End your turn with a final message starting with a one-sentence paragraph of at most 15 words that asks your question, then add any supporting context, details, and options in the paragraphs after it.",
 	},
-	summary: "Asking: this session is waiting on you",
 };
 
 /**
@@ -508,11 +510,8 @@ export function parsed<N extends ToolName | ReaderToolName>(name: N, args: unkno
 	throw new Error(`${name}: ${problems.join("; ")}`);
 }
 
-/**
- * What every coordination command prints: the output, and what a person reads for the call in its place where a line
- * draws the call's row, when the output alone would read badly, such as a list's length or a message's receipt.
- */
-export type ToolResult<N extends ToolName = ToolName> = { output: ToolOutput<N>; summary?: string };
+/** What every coordination command prints: the output, what the calling model reads. */
+export type ToolResult<N extends ToolName = ToolName> = { output: ToolOutput<N> };
 
 const spoken = ({ response }: { response: string }) => response;
 const withId = ({ id, response }: { id: string; response: string }) => `${response}\nid: ${id}`;
@@ -591,8 +590,57 @@ export function toolText<N extends ToolName>(name: N, output: ToolOutput<N>): st
 }
 
 /** An output that's only what the tool did and what to do next. */
-export function reply(response: string, summary?: string): { output: { response: string }; summary?: string } {
-	return { output: { response }, ...(summary === undefined ? {} : { summary }) };
+export function reply(response: string): { output: { response: string } } {
+	return { output: { response } };
+}
+
+/**
+ * What a line draws for a call that answered, in place of its output, where the output reads badly as one row: a
+ * list's names, a message's receipt. Undefined where the output's response reads well enough. Claude Code's line gets
+ * it as source text (summarizeSource), so it uses nothing outside its own body.
+ */
+export function summarize(
+	name: ToolName,
+	args: Record<string, unknown>,
+	output: Record<string, unknown>,
+	home: string,
+): string | undefined {
+	const short = (path: string) => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
+	const titles = (rows: { title: string }[], none: string, more = 0) =>
+		rows.length === 0 ? none : `${rows.map((row) => row.title).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+	switch (name) {
+		case "session_list":
+			return titles((output as ToolOutput<"session_list">).sessions, "No other open sessions");
+		case "session_search": {
+			const { sessions, more } = output as ToolOutput<"session_search">;
+			return titles(sessions, "No sessions match", more);
+		}
+		case "session_list_schedules": {
+			const { schedules } = output as ToolOutput<"session_list_schedules">;
+			return schedules.length === 0 ? "No schedules" : schedules.map((s) => s.label).join(", ");
+		}
+		case "session_send_message":
+			return (output as ToolOutput<"session_send_message">).delivered ? "delivered" : "queued";
+		case "swb_ask_user":
+			return "Asking: this session is waiting on you";
+		case "swb_show_file":
+			return "Opened in the Editor";
+		case "swb_move_session":
+			return "Restarting when turn ends";
+		case "swb_worktree_fork":
+			return `Created ${short((output as ToolOutput<"swb_worktree_fork">).path)}`;
+		case "swb_worktree_checkout":
+			return `Checked out ${short((output as ToolOutput<"swb_worktree_checkout">).path)}`;
+		case "swb_worktree_rebranch":
+			return args.onto ? `Rebranched onto ${args.onto}` : `Rebranched · ${short((output as ToolOutput<"swb_worktree_rebranch">).path)}`;
+		default:
+			return undefined;
+	}
+}
+
+/** summarize's source, for Claude Code's line, which takes swb's shared code as text. */
+export function summarizeSource(): string {
+	return summarize.toString();
 }
 
 /** What a reader's tool prints: the text the reader reads. */

@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { operatorDir, projectRoot, stateDir } from "@swb/shared";
+import { projectRoot, stateDir } from "@swb/shared";
 // Macros inline the tool schemas as JSON at build time, rather than bundling their TypeBox objects here.
-import { readerToolsAsJson, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
+import { readerToolsAsJson, summarizeSource, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
 import { READER_PROMPT } from "@swb/shared/tools";
 import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
@@ -22,8 +22,9 @@ function write(path: string, text: string): void {
 
 /**
  * The Claude line's plugin, written from the copy this swb carries, so a session always loads its own swb's line. Its
- * coordination tools come from the plugin's swb MCP server, which the clock serves at the URL and with the token
- * its launch put in the session's environment. It marks the read-only ones so Claude runs them in parallel; the mod still answers every call, since session_recall's reader is a Claude subagent only the mod can start.
+ * coordination tools come from the plugin's swb MCP server, which the clock serves, and answers, at the URL and with
+ * the token in the session's environment. The mod starts session_recall's reader, a Claude subagent only it can start,
+ * when the clock asks, and draws swb's calls.
  * A title set through swb and a resume's recovery notice reach Claude Code through command hooks, the one kind an
  * organization's cc-plugin-sec-default doesn't send on past the line.
  */
@@ -36,6 +37,8 @@ export function writeClaudeLine(swb: string): string {
 			type: "http",
 			url: `\${${MCP_ENV.url}}/claude?\${${MCP_ENV.query}}`,
 			headers: { Authorization: `Bearer \${${MCP_ENV.token}}` },
+			// session_recall answers once its reader does; Claude Code's own limit is 5 idle minutes.
+			timeout: 3_600_000,
 		},
 	};
 	write(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify({ ...manifest, mcpServers }, null, "\t")}\n`);
@@ -47,9 +50,10 @@ export function writeClaudeLine(swb: string): string {
 	write(join(dir, "hooks", "register.js"), register as string);
 	write(
 		join(dir, "hooks", "tools.js"),
-		`// Written by swb: the contracts, labels, and reader instructions every line shares.
+		`// Written by swb: the contracts, labels, summaries, and reader instructions every line shares.
 export const TOOLS = ${JSON.stringify(toolsAsJson(), null, "\t")};
 export const LABELS = ${JSON.stringify(toolLabels(), null, "\t")};
+export const summarize = ${summarizeSource()};
 export const READER_TOOLS = ${JSON.stringify(readerToolsAsJson(), null, "\t")};
 export const READER_PROMPT = ${JSON.stringify(READER_PROMPT)};
 `,

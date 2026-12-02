@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { parsed, TOOLS, type ToolName, type ToolResult } from "@swb/shared/tools";
+import { askClaude } from "./claude/reader.ts";
 import { askCodex } from "./codex/tools.ts";
 import { askUser, launchSession, list, send, show, showFile, update } from "./coordinate.ts";
 import { SwbError, UsageError } from "./errors.ts";
@@ -105,7 +106,8 @@ export async function callTool(
 		}
 		case "session_recall": {
 			const a = parsed(name, args);
-			return askCodex(db, from, a.session, a.question, signal);
+			const harness = db.get("SELECT harness FROM sessions WHERE session_id = ?", from)?.harness;
+			return (harness === "claude" ? askClaude : askCodex)(db, from, a.session, a.question, signal);
 		}
 		case "swb_update_session": {
 			const a = parsed(name, args);
@@ -140,26 +142,26 @@ function callerId(callId: string | null): string {
 }
 
 /**
- * `swb __call TOOL --from ID [--call-id ID]`, the arguments as JSON on stdin: one call from a session, which the
- * clock's server runs in a process of its own, and stops with SIGTERM when Codex stops waiting for it.
+ * `swb __call TOOL --from ID|--host NAME [--call-id ID]`, the arguments as JSON on stdin: one call from a session, or
+ * from whichever session a tmux session runs, which the clock's server runs in a process of its own, and stops with
+ * SIGTERM when the harness stops waiting for it.
  */
 export async function callCommand(args: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({
 		args,
-		options: { from: { type: "string" }, "call-id": { type: "string" } },
+		options: { from: { type: "string" }, host: { type: "string" }, "call-id": { type: "string" } },
 		allowPositionals: true,
 	});
 	const [name] = positionals;
-	if (!name || !values.from) throw new UsageError("__call: TOOL and --from ID are required");
+	if (!name || !(values.from || values.host)) throw new UsageError("__call: TOOL and --from ID or --host NAME are required");
 	if (!Object.hasOwn(TOOLS, name)) throw new UsageError(`__call: no tool ${name}`);
+	const from =
+		values.from ??
+		(openStore().get("SELECT session_id FROM runtimes WHERE tmux_session = ?", values.host as string)?.session_id as string | undefined);
+	if (!from) throw new SwbError(`no session runs in ${values.host}`);
 	const stopped = new AbortController();
-	process.once("SIGTERM", () => stopped.abort());
-	const result = await callTool(
-		name as ToolName,
-		JSON.parse(await Bun.stdin.text()),
-		values.from,
-		values["call-id"] ?? null,
-		stopped.signal,
-	);
+	// Only a recall can stop partway; any other call dies with the signal, before or after it acted.
+	if (name === "session_recall") process.once("SIGTERM", () => stopped.abort());
+	const result = await callTool(name as ToolName, JSON.parse(await Bun.stdin.text()), from, values["call-id"] ?? null, stopped.signal);
 	console.log(JSON.stringify(result));
 }

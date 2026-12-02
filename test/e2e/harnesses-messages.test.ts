@@ -32,17 +32,17 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 
 	// Idle: the message is the next turn, in every direction.
 	let since = Date.now();
-	expect((await send(s, claude.id, pi.id, "reply SWB-c2p")).summary).toBe("delivered");
+	expect((await send(s, claude.id, pi.id, "reply SWB-c2p")).output.delivered).toBe(true);
 	await replied(s, pi.id, "SWB-c2p", "pi's answer to Claude", since);
 	await until(() => pane(s, pi.id).includes("↘ from"), budgets.settle, "pi's Message drawn");
 	expect(pane(s, pi.id)).not.toContain("Message from session");
 	since = Date.now();
-	expect((await send(s, codex.id, claude.id, "SWB-x2c please ack")).summary).toBe("delivered");
+	expect((await send(s, codex.id, claude.id, "SWB-x2c please ack")).output.delivered).toBe(true);
 	await answered(s, claude.id, "got SWB-x2c please ack", "Claude's answer to Codex", since);
 	// Claude Code bypasses UserMessage hooks for plugin-submitted prompts; no duplicate receipt beside it.
 	expect(pane(s, claude.id)).not.toContain("↘ from");
 	since = Date.now();
-	expect((await send(s, pi.id, codex.id, "SWB-p2x please ack")).summary).toBe("delivered");
+	expect((await send(s, pi.id, codex.id, "SWB-p2x please ack")).output.delivered).toBe(true);
 	await answered(s, codex.id, "got SWB-p2x please ack", "Codex's answer to pi", since);
 	s.save("idle.txt", [pane(s, pi.id), pane(s, claude.id), pane(s, codex.id)].join("\n=====\n"));
 
@@ -52,7 +52,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	const toClaude = send(s, pi.id, claude.id, "SWB-mid-claude change course");
 	await Bun.sleep(1000);
 	release(s, "c1");
-	expect((await toClaude).summary).toBe("delivered");
+	expect((await toClaude).output.delivered).toBe(true);
 	// Read in the same turn, right after the held tool's result.
 	await until(
 		() => s.requests("claude").find((r) => r.prompt === "hold c1" && String(r.lastText).includes("SWB-mid-claude")),
@@ -63,14 +63,14 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 
 	since = type(s, codex.id, "hold x1");
 	await until(() => s.signal("x1.entered") !== "", ready, "Codex holding");
-	expect((await send(s, claude.id, codex.id, "SWB-mid-codex change course")).summary).toBe("delivered");
+	expect((await send(s, claude.id, codex.id, "SWB-mid-codex change course")).output.delivered).toBe(true);
 	release(s, "x1");
 	await until(() => sawMarker("codex", "SWB-mid-codex"), budgets.settle, "the steer in Codex's next request");
 	await settled(s, codex.id, "Codex idle", since);
 
 	since = type(s, pi.id, "hold p1");
 	await until(() => s.signal("p1.entered") !== "", ready, "pi holding");
-	expect((await send(s, codex.id, pi.id, "reply SWB-mid-pi")).summary).toBe("delivered");
+	expect((await send(s, codex.id, pi.id, "reply SWB-mid-pi")).output.delivered).toBe(true);
 	release(s, "p1");
 	await replied(s, pi.id, "SWB-mid-pi", "pi answering the steer", since);
 	expect(pane(s, pi.id)).not.toContain("Message from session");
@@ -78,7 +78,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, pi.id)}:`);
 	await until(() => !entry(s, pi.id).live, budgets.settle, "pi dormant");
 	since = Date.now();
-	expect((await send(s, claude.id, pi.id, "reply SWB-wake-pi")).summary).toBe("delivered");
+	expect((await send(s, claude.id, pi.id, "reply SWB-wake-pi")).output.delivered).toBe(true);
 	await replied(s, pi.id, "SWB-wake-pi", "pi answering after wake", since);
 	expect(pane(s, pi.id)).toContain("↘ from");
 	expect(pane(s, pi.id)).not.toContain("Message from session");
@@ -112,7 +112,7 @@ test("a message Codex refuses mid-compaction is delivered once the compaction en
 	// The turn that delivers it starts once the compaction ends.
 	const since = Date.now();
 	release(s, "k1");
-	expect((await sent).summary).toBe("delivered");
+	expect((await sent).output.delivered).toBe(true);
 	await answered(s, codex.id, "got SWB-after-compact please ack", "Codex answering after the compaction", since);
 	s.save("compact.txt", pane(s, codex.id));
 });
@@ -256,7 +256,7 @@ test("an agent that ends its turn on swb_ask_user stays Asking in every harness,
 	let since = type(s, pi.id, "reply SWB-answered");
 	await replied(s, pi.id, "SWB-answered", "pi's next turn", since);
 	since = Date.now();
-	expect((await send(s, codex.id, claude.id, "SWB-from-codex go ahead")).summary).toBe("delivered");
+	expect((await send(s, codex.id, claude.id, "SWB-from-codex go ahead")).output.delivered).toBe(true);
 	await answered(s, claude.id, "got SWB-from-codex go ahead", "Claude's turn on the message", since);
 	expect(asking(pi.id)).toBe(false);
 	expect(asking(claude.id)).toBe(false);
@@ -430,7 +430,7 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 		expect(listed).not.toMatch(/dormant|wake/);
 		const since = Date.now();
 		const receipt = await send(s, pi.id, target.id, `SWB-wake-${harness} are you there`);
-		expect(receipt.summary).toBe("delivered");
+		expect(receipt.output.delivered).toBe(true);
 		expect(receipt.output.response).toMatch(/^Delivered to "[^"]+"\.$/);
 		await answered(s, target.id, `got SWB-wake-${harness} are you there`, `${harness} answering`, since);
 		// The request that answered the wake still carries the session's first turn: it resumed, not started over.
@@ -457,7 +457,7 @@ test("a Codex session woken after config.toml changes provider resumes on the pr
 	);
 	const since = Date.now();
 	const receipt = await send(s, pi.id, codex.id, "SWB-provider are you there");
-	expect(receipt.summary).toBe("delivered");
+	expect(receipt.output.delivered).toBe(true);
 	await answered(s, codex.id, "got SWB-provider are you there", "codex answering", since);
 	const answering = s.requests("codex").filter((r) => JSON.stringify(r).includes("SWB-provider"));
 	expect(JSON.stringify(answering[0])).toContain("SWB-first-codex");

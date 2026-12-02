@@ -9,9 +9,8 @@ import { SWB } from "./tmux.ts";
 // Every Claude Code and Codex session swb hosts reaches swb's tools over HTTP, from one server the clock runs for them
 // all. Each of a session's servers is a path, its context the query, and the harness sends the bearer token from an
 // environment variable, so it's in no command line or file. The server keeps no MCP session, and its port and token
-// outlast a clock's restart, so a session started before it carries on. Each Codex call runs in a process of its own,
-// `swb __call`, so a tool that blocks holds up neither the clock nor anyone else's call; Claude Code's line answers its
-// own, so its server only lists them.
+// outlast a clock's restart, so a session started before it carries on. Each call runs in a process of its own,
+// `swb __call`, so a tool that blocks holds up neither the clock nor anyone else's call.
 
 const SERVERS: Record<string, [McpHarness, ToolGroup]> = {
 	"/claude": ["claude", "all"],
@@ -20,10 +19,11 @@ const SERVERS: Record<string, [McpHarness, ToolGroup]> = {
 	"/codex/swb_workspace": ["codex", "deferred"],
 };
 
-/** Runs one call as `swb __call`, stopping it when Codex stops waiting. */
-const callOut = async (cwd: string, ...[name, args, from, callId, signal]: Parameters<CallTool>): Promise<ToolResult> => {
+/** Runs one call as `swb __call`, stopping it when its harness stops waiting. */
+const callOut = async (cwd: string, ...[name, args, caller, callId, signal]: Parameters<CallTool>): Promise<ToolResult> => {
 	signal.throwIfAborted();
-	const child = Bun.spawn([SWB, "__call", name, "--from", from, ...(callId ? ["--call-id", callId] : [])], {
+	const who = "from" in caller ? ["--from", caller.from] : ["--host", caller.host];
+	const child = Bun.spawn([SWB, "__call", name, ...who, ...(callId ? ["--call-id", callId] : [])], {
 		cwd,
 		stdin: new Blob([JSON.stringify(args)]),
 		stdout: "pipe",
@@ -45,18 +45,19 @@ async function answer(request: Request, server: Bun.Server<undefined>, token: st
 	const url = new URL(request.url);
 	if (url.pathname === "/health") return new Response("swb");
 	const served = SERVERS[url.pathname];
-	const cwd = url.searchParams.get("cwd");
-	if (!served || !cwd) return new Response("not found", { status: 404 });
+	const [host, cwd] = [url.searchParams.get("host"), url.searchParams.get("cwd")];
+	if (!served || !host || !cwd) return new Response("not found", { status: 404 });
 	// session_recall answers once its reader does.
 	server.timeout(request, 0);
 	const ctx = {
+		host,
 		cwd,
 		operator: url.searchParams.get("operator") === "1",
 		wt: url.searchParams.get("wt") === "1",
 		showFile: url.searchParams.get("show_file") === "1",
 	};
-	const tools = toolServer(...served, ctx, (name, args, from, callId, signal) =>
-		callOut(cwd, name, args, from, callId, AbortSignal.any([signal, request.signal])),
+	const tools = toolServer(...served, ctx, (name, args, caller, callId, signal) =>
+		callOut(cwd, name, args, caller, callId, AbortSignal.any([signal, request.signal])),
 	);
 	const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 	await tools.connect(transport);

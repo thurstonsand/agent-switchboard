@@ -11,10 +11,7 @@ export const ready = 60_000;
  * Through a gateway, as the fake is, auto mode first stops on a note about how it bills, acknowledged here.
  */
 export function claudeAutoMode(s: Scenario): void {
-	writeFileSync(
-		join(s.home, ".claude/settings.json"),
-		JSON.stringify({ permissions: { allow: ["mcp__plugin_swb_swb"], defaultMode: "auto" } }),
-	);
+	writeFileSync(join(s.home, ".claude/settings.json"), JSON.stringify({ permissions: { defaultMode: "auto" } }));
 	const claudeJson = join(s.home, ".claude.json");
 	writeFileSync(
 		claudeJson,
@@ -99,7 +96,7 @@ export async function send(
 	from: string,
 	to: string,
 	body: string,
-): Promise<{ output: { response: string }; summary: "delivered" | "queued" }> {
+): Promise<{ output: { response: string; delivered: boolean } }> {
 	const proc = Bun.spawn([`${s.bin}/swb`, "send", "--from", from, "--to", to], {
 		env: s.env,
 		cwd: s.project,

@@ -397,10 +397,7 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 			// behind a gateway depends on feature flags it fetches at runtime.
 			env.CLAUDE_CODE_AUTO_MODE_SERVER = "0";
 			mkdirSync(join(home, ".claude"), { recursive: true });
-			writeFileSync(
-				join(home, ".claude/settings.json"),
-				JSON.stringify({ permissions: { allow: ["Bash", "mcp__plugin_swb_swb"], defaultMode: "default" } }),
-			);
+			writeFileSync(join(home, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash"], defaultMode: "default" } }));
 		} else {
 			env.FAKE_OPENAI_KEY = "fake";
 			mkdirSync(join(home, ".codex"), { recursive: true });

@@ -207,10 +207,7 @@ export function listSchedules(db: Db, from: string): ToolResult<"session_list_sc
 		from,
 	) as ScheduleRow[];
 	const rows = [...pending, ...finished];
-	return {
-		output: { schedules: rows.map((row) => listed(db, row, from)) },
-		summary: rows.length === 0 ? "No schedules" : rows.map((row) => row.schedule_label).join(", "),
-	};
+	return { output: { schedules: rows.map((row) => listed(db, row, from)) } };
 }
 
 /** One schedule as session_list_schedules lists it: when, its runs, who it goes to or comes from, and its message. */

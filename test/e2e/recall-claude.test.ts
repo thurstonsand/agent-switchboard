@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answered, claudeAutoMode, host, launched, pane, ready, recalled, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
-import { release, type Scenario, scenario, until } from "./harness/index.ts";
+import { type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 
@@ -34,7 +34,7 @@ async function screenshot(id: string): Promise<void> {
 		host(s, id),
 	);
 	try {
-		await cli("wait", "recalled: reader found:", "--timeout", "10000");
+		await cli("wait", "asked: reader found:", "--timeout", "10000");
 		s.save("screenshot.txt", await cli("snapshot", "--trim"));
 		await cli(
 			"screenshot",
@@ -98,11 +98,11 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 	const start = Date.now();
 	let since = type(s, caller.id, `ask ${target.title} :: What markers did it mention?`);
 	// The pane alone first, for the latency, then the turn's end as answered waits for it.
-	await until(() => pane(s, caller.id).includes("recalled: reader found: SWB-target-secret"), 30000, "reader answer in caller TUI");
+	await until(() => pane(s, caller.id).includes("asked: reader found: SWB-target-secret"), 30000, "reader answer in caller TUI");
 	s.save("latency.json", JSON.stringify({ elapsedMs: Date.now() - start }));
 	await settled(s, caller.id, "live answer settled", since);
 	since = type(s, caller.id, `ask-id ${pi.id} :: What markers did the pi session mention?`);
-	await answered(s, caller.id, "recalled: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
+	await answered(s, caller.id, "asked: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
 	s.swb("archive", target.id);
 	since = type(s, caller.id, `ask-id ${target.id} :: What markers were in the archived session?`);
 	await until(
@@ -111,8 +111,8 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 				.requests("claude")
 				.some(
 					(r) =>
-						String(r.prompt).includes('Its answer to "What markers were in the archived session?"') &&
-						String(r.prompt).includes("reader found: SWB-target-secret"),
+						String(r.prompt).startsWith(`ask-id ${target.id} :: What markers were in the archived session?`) &&
+						String(r.toolOutput).includes("reader found: SWB-target-secret"),
 				),
 		30000,
 		"archived reader result",
@@ -133,13 +133,13 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 			"Glob",
 			"Grep",
 			"Read",
-			"mcp__plugin_swb_swb__recall_read",
-			"mcp__plugin_swb_swb__recall_search",
+			"mcp__swb__recall_read",
+			"mcp__swb__recall_search",
 		]);
 		expect(r.model).toBe("claude-opus-5-5");
 	}
 	const main = s.requests("claude").find((r) => String(r.prompt).startsWith("ask "));
-	for (const tool of ["mcp__plugin_swb_swb__recall_search", "mcp__plugin_swb_swb__recall_read"]) expect(main?.tools).not.toContain(tool);
+	expect(String(main?.tools)).not.toMatch(/__recall_(search|read)\b/);
 	expect(main?.tools).toContain("DeferredToolPlaceholder");
 	expect(JSON.stringify(main?.toolSpecs)).not.toContain("swb:reader");
 	expect(String(main?.context)).not.toContain("swb:reader");
@@ -152,33 +152,31 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 	expect(own).toContain("reader found: SWB-pi-target");
 	expect(own).not.toContain("Question about session");
 	await screenshot(caller.id);
-	since = type(s, caller.id, `call mcp__plugin_swb_swb__recall_read {"ref":"1"}`);
+	since = type(s, caller.id, `call mcp__swb__recall_read {"ref":"1"}`);
 	await until(
 		() =>
 			s
 				.requests("claude")
 				.some(
 					(r) =>
-						String(r.prompt).startsWith("call mcp__plugin_swb_swb__recall_read") &&
-						String(r.toolOutput).includes("only available to session_recall's reader"),
+						String(r.prompt).startsWith("call mcp__swb__recall_read") &&
+						String(r.toolOutput).includes("No such tool available: mcp__swb__recall_read"),
 				),
 		10000,
-		"reader-only tool denied in main loop",
+		"reader-only tool refused in main loop",
 	);
 	await settled(s, caller.id, "main-loop denial settled", since);
 	const subagent = {
 		description: "Read a session",
 		subagent_type: "general-purpose",
-		prompt: `call mcp__plugin_swb_swb__recall_read {"ref":"1"}`,
+		prompt: `call mcp__swb__recall_read {"ref":"1"}`,
 	};
 	type(s, caller.id, `call Agent ${JSON.stringify(subagent)}`);
 	await until(
 		() =>
 			s
 				.requests("claude")
-				.some(
-					(r) => r.prompt === subagent.prompt && String(r.toolOutput).includes("recall_read is only available to session_recall's reader"),
-				),
+				.some((r) => r.prompt === subagent.prompt && String(r.toolOutput).includes("No such tool available: mcp__swb__recall_read")),
 		30000,
 		"reader-only tool denied to another subagent",
 	);
@@ -193,59 +191,68 @@ const callerContext = () =>
 			.at(-1)?.context,
 	);
 
+/** The caller's request that carried session_recall's result: its conversation up to the answer. */
+const askContext = () => String(s.requests("claude").find((r) => String(r.prompt).startsWith("ask") && r.toolResult)?.context);
+
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 /**
  * Whether any request to Claude carried a task-notification for a reader. The Agent tool's background agents notify the
- * model when they finish; one a mod spawns, as session_recall's reader is, doesn't in Claude Code 2.1.316 or 2.1.318, so the line
- * delivers its answer instead.
+ * model when they finish; one a mod spawns, as session_recall's reader is, doesn't in Claude Code 2.1.332, so the answer
+ * reaches the model once, as the call's result.
  */
 const readerNotified = () => s.requests("claude").some((r) => String(r.context).includes("<task-notification>"));
 
-test("session_recall returns once its reader starts, and the answer reaches the caller mid-turn, once", async () => {
-	s = scenario("recall-claude", "background", { packages: [], recorder: true, harnesses: ["claude"] });
+test("session_recall holds the caller's turn until its reader answers, and returns the answer once", async () => {
+	s = scenario("recall-claude", "blocking", { packages: [], recorder: true, harnesses: ["claude"] });
 	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-slow-target"), launched(s, "claude", "reply caller ready")]);
-	let since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
-	await until(() => /[●⏺] asked: The reader started/.test(pane(s, caller.id)), 10000, "the ask answered at once");
-	await settled(s, caller.id, "caller idle while the reader works", since);
-	expect(readerRequests().some((r) => r.toolResult)).toBe(false);
-	// A turn the caller starts meanwhile gets the answer on its tool's result.
-	since = type(s, caller.id, "hold meanwhile");
-	await until(() => s.signal("meanwhile.entered"), 10000, "the caller's next turn running");
-	await until(() => readerRequests().filter((r) => r.toolResult).length >= 2, 15000, "the reader done");
-	await Bun.sleep(1000);
-	release(s, "meanwhile");
-	await answered(s, caller.id, "recalled: reader found: SWB-slow-target", "the answer delivered", since);
-	const delivered = s.requests("claude").find((r) => String(r.lastText).includes("session_recall's reader (agent"));
-	expect(delivered?.prompt).toBe("hold meanwhile");
-	expect(delivered?.toolResult).toBe(true);
-	expect(count(callerContext(), "session_recall's reader (agent")).toBe(1);
+	const since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
+	await until(() => readerRequests().length > 0, 10000, "the reader started");
+	await Bun.sleep(2000);
+	expect(entry(s, caller.id).activity).toBe("working");
+	expect(s.requests("claude").some((r) => String(r.prompt).startsWith("ask-id") && r.toolResult)).toBe(false);
+	await answered(s, caller.id, "asked: reader found: SWB-slow-target", "the answer returned", since);
 	const ask = s.requests("claude").find((r) => String(r.prompt).startsWith("ask-id") && r.toolResult);
-	expect(String(ask?.toolOutput)).toStartWith('{"response":"The reader started (agent ');
-	// Pins Claude Code: a mod's agent finishing doesn't notify the model. Should this fail, Claude Code now delivers the
-	// answer itself, and the model reads it twice: drop the line's own delivery in turn.complete, then this check.
+	expect(String(ask?.toolOutput)).toContain("reader found: SWB-slow-target");
+	expect(count(askContext(), "reader found: SWB-slow-target")).toBe(1);
+	// Pins Claude Code: a mod's agent finishing doesn't notify the model. Should this fail, the model reads the answer
+	// twice: once as the call's result, once as the notification.
 	await Bun.sleep(2000);
 	expect(readerNotified()).toBe(false);
 });
 
-test("in auto mode, Claude Code's handback delivers the reader's answer, and swb doesn't again", async () => {
+test("Esc in the caller stops its reader: no more reader requests, and the caller carries on", async () => {
+	s = scenario("recall-claude", "escape", { packages: [], recorder: true, harnesses: ["claude"] });
+	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-escaped-target"), launched(s, "claude", "reply caller ready")]);
+	let since = type(s, caller.id, `ask-id ${target.id} :: reader-hold 6000 What markers?`);
+	await until(() => readerRequests().length > 0, 10000, "the reader started");
+	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, caller.id)), "Escape");
+	await settled(s, caller.id, "the caller stopped by Esc", since);
+	// Past the held request: a reader still running would search next.
+	await Bun.sleep(8000);
+	s.save("escape.txt", pane(s, caller.id));
+	expect(readerRequests()).toHaveLength(1);
+	expect(callerContext()).not.toContain("reader found");
+	since = type(s, caller.id, "reply after the escape");
+	await answered(s, caller.id, "after the escape", "the caller's next turn", since);
+	expect(callerContext()).not.toContain("reader found");
+});
+
+test("in auto mode, the reader answers the call, not through a hand-back the caller would read as a message", async () => {
 	s = scenario("recall-claude", "auto", { packages: [], recorder: true, harnesses: ["claude"] });
 	claudeAutoMode(s);
 	const [target, caller] = await Promise.all([launched(s, "pi", "reply SWB-auto-target"), launched(s, "claude", "reply caller ready")]);
 	let since = type(s, caller.id, `ask-id ${target.id} :: What markers?`);
-	await answered(s, caller.id, "recalled: reader found: SWB-auto-target", "the answer delivered", since);
+	await answered(s, caller.id, "asked: reader found: SWB-auto-target", "the answer returned", since);
 	since = type(s, caller.id, "reply after the ask");
 	await until(() => /[●⏺] after the ask/.test(pane(s, caller.id)), 30000, "the next turn");
 	await settled(s, caller.id, "the next turn over", since);
 	await screenshot(caller.id);
-	// Pins Claude Code: in auto mode a mod's agent, too, must report through SubagentHandback. Should this fail, the reader
-	// answers in plain text and the line delivers it, as in default mode: the SubagentHandback hook and handedBack can go,
-	// with this check.
-	expect(readerRequests().some((r) => (r.tools as string[]).includes("SubagentHandback"))).toBe(true);
-	// Pins Claude Code: the handback reaches the model as a message. Should this fail while the check above passes, the
-	// handback no longer delivers, and the answer is lost: the line must deliver it even after a handback.
-	expect(count(callerContext(), "[Subagent hand-back]")).toBe(1);
-	expect(callerContext()).not.toContain("session_recall's reader (agent");
+	// Claude Code offers every subagent SubagentHandback in auto mode; the line takes it from the reader, whose final text
+	// is then its answer.
+	expect(readerRequests().some((r) => (r.tools as string[]).includes("SubagentHandback"))).toBe(false);
+	expect(callerContext()).not.toContain("[Subagent hand-back]");
+	expect(count(askContext(), "reader found: SWB-auto-target")).toBe(1);
 	expect(readerNotified()).toBe(false);
 	expect(pane(s, caller.id)).not.toContain("Prompt dropped");
 	expect(pane(s, caller.id)).not.toContain("Prompt not submitted");
@@ -270,7 +277,7 @@ test("an Operator's session_recall starts its reader, though its model can't sta
 	await settled(s, id, "the Operator's first turn", since);
 	expect(entry(s, id).operator).toBe(true);
 	since = type(s, id, `ask-id ${target.id} :: What markers?`);
-	await answered(s, id, "recalled: reader found: SWB-operator-target", "the reader's answer", since);
+	await answered(s, id, "asked: reader found: SWB-operator-target", "the reader's answer", since);
 	const subagent = { description: "Read a session", subagent_type: "Explore", prompt: "reply SWB-operator-subagent" };
 	type(s, id, `call Agent ${JSON.stringify(subagent)}`);
 	await until(
@@ -297,13 +304,7 @@ test("two session_recalls in one response run their readers at once", async () =
 		"target transcripts on disk",
 	);
 	const since = type(s, caller.id, `ask-both ${a.id} ${b.id} :: reader-hold 4000 What markers?`);
-	await until(() => /[●⏺] asked both/.test(pane(s, caller.id)), 10000, "both readers started");
-	await settled(s, caller.id, "both readers started, the ask's turn over", since);
-	await until(
-		() => ["SWB-parallel-a", "SWB-parallel-b"].every((marker) => callerContext().includes(`reader found: ${marker}`)),
-		30000,
-		"both answers delivered",
-	);
+	await answered(s, caller.id, "asked both", "both answers returned", since);
 	const starts = readerRequests()
 		.filter((r) => !r.toolResult)
 		.map((r) => Number(r.at));
@@ -311,5 +312,5 @@ test("two session_recalls in one response run their readers at once", async () =
 	expect(starts).toHaveLength(2);
 	// Run one after the other, the second reader would start once the first's 4 s request returned.
 	expect(Math.abs((starts[1] as number) - (starts[0] as number))).toBeLessThan(1000);
-	for (const id of [a.id, b.id]) expect(count(callerContext(), `about session ${id}:`)).toBe(1);
+	for (const marker of ["SWB-parallel-a", "SWB-parallel-b"]) expect(count(askContext(), `reader found: ${marker}`)).toBe(1);
 });
