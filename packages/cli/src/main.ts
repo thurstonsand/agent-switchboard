@@ -219,7 +219,7 @@ async function main(args: string[]): Promise<void> {
 		case "__mcp_env":
 			return (await import("./endpoint.ts")).mcpEnv();
 		case "__call":
-			return (await import("./codex/tools.ts")).callCommand(rest);
+			return (await import("./call.ts")).callCommand(rest);
 		case "__record":
 			return span(`record.${rest[0]}`, () => record(rest));
 		case "__inbox":
