@@ -26,7 +26,11 @@ install_packages() {
 }
 
 install_mise() {
-  command -v mise >/dev/null || curl -fsSL https://mise.run | MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=3d sh
+  if command -v mise >/dev/null; then
+    MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=3d mise self-update --yes
+  else
+    curl -fsSL https://mise.run | MISE_SELF_UPDATE_MINIMUM_RELEASE_AGE=3d sh
+  fi
   mise --version
 }
 
