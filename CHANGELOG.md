@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- swb needs Claude Code 2.1.333 or later. On an older one, Settings says so and a Claude Code launch fails with the reason, instead of starting a session that never reaches the roster.
+
 ## [0.19.0] - 2026-12-04
 
 Agents can move sessions and manage git worktrees and link clickable sessions in the transcript. Schema bumped to v17: update swb and the pi line together, and quit swb's sessions before upgrading.
