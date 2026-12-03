@@ -1,4 +1,4 @@
-import { decodeKittyPrintable, type Input, type KeyId, matchesKey, visibleWidth } from "@earendil-works/pi-tui";
+import { decodePrintableKey, type Input, type KeyId, matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 import type { View } from "@swb/shared";
 import type { Config, ConfigError, Loaded } from "../config.ts";
 import type { Target, TargetTree } from "../dirs.ts";
@@ -143,7 +143,7 @@ export type Binding<C> = {
 
 /** The binding a key runs, if any. */
 export function bindingFor<C>(bindings: Binding<C>[], data: string): Binding<C> | undefined {
-	const typed = decodeKittyPrintable(data) ?? data;
+	const typed = decodePrintableKey(data) ?? data;
 	return bindings.find((b) => b.keys.some((k) => (k.length === 1 ? typed === k : matchesKey(data, k as KeyId))));
 }
 

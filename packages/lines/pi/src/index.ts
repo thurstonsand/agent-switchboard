@@ -221,6 +221,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("project_trust", (event) => ({ trusted: event.cwd === operatorDir() ? "yes" : "undecided" }));
 	const claimed = claim();
 	if (!claimed) return;
+	if (typeof pi.appendUsage !== "function") throw new Error("The swb pi line requires Pi 1.8.0 or newer");
 	const proc: Process = claimed;
 	let ui: Ui | undefined;
 	let ctxNow: ExtensionContext | undefined;
@@ -678,13 +679,14 @@ export default function (pi: ExtensionAPI) {
 			});
 			await resourceLoader.reload();
 			signal?.throwIfAborted();
+			const sessionManager = SessionManager.inMemory(ctx.cwd);
 			const { session } = await createAgentSession({
 				cwd: ctx.cwd,
 				model: ctx.model,
 				modelRuntime,
 				thinkingLevel: pi.getThinkingLevel(),
 				resourceLoader,
-				sessionManager: SessionManager.inMemory(ctx.cwd),
+				sessionManager,
 				tools: ["read", "grep", "find", "ls", "recall_search", "recall_read"],
 				customTools: [
 					defineTool({
@@ -729,6 +731,11 @@ export default function (pi: ExtensionAPI) {
 				signal?.removeEventListener("abort", abort);
 				try {
 					if (aborting) await aborting;
+					for (const entry of sessionManager.getEntries()) {
+						if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+						const { provider, model, usage } = entry.message;
+						if (usage.totalTokens > 0 || usage.cost.total > 0) pi.appendUsage({ kind: "session_recall", provider, model, usage });
+					}
 				} finally {
 					session.dispose();
 				}

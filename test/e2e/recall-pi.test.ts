@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answered, host, launched, pane, ready, recalled, replied, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
@@ -62,6 +62,18 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 	await ask(caller.id, "ask Pi history :: What marker did the session record?", "reader found: SWB-pi-history");
 	expect(snapshot()).toEqual(before);
 	expect(recalled(s, caller.id)).not.toContain("reply SWB-pi-history");
+	const transcript = before.files.find((file) => file.endsWith(`_${caller.id}.jsonl`));
+	if (!transcript) throw new Error("No caller transcript");
+	const usage = readFileSync(join(s.home, transcript), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line))
+		.filter((entry) => entry.type === "usage");
+	expect(usage).toHaveLength(3);
+	for (const entry of usage) {
+		expect(entry).toMatchObject({ kind: "session_recall", provider: "faux", model: "faux-1" });
+		expect(entry.usage.totalTokens).toBeGreaterThan(0);
+	}
 	const log = requests();
 	const parent = log[0];
 	if (!parent) throw new Error("No faux requests recorded");

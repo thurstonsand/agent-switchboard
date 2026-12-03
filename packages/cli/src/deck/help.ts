@@ -1,4 +1,4 @@
-import { decodeKittyPrintable, matchesKey, StdinBuffer, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { decodePrintableKey, matchesKey, StdinBuffer, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { loadConfig } from "../config.ts";
 import { blockedMark, blue, bold, cyan, dim, gray, green, keyName, red, yellow } from "./style.ts";
 
@@ -176,7 +176,7 @@ function scroll(data: string, page: number): number | null {
 		const button = data.slice(3).split(";")[0];
 		return button === "64" ? -1 : button === "65" ? 1 : null;
 	}
-	const k = decodeKittyPrintable(data) ?? data;
+	const k = decodePrintableKey(data) ?? data;
 	if (k === "j" || matchesKey(data, "down")) return 1;
 	if (k === "k" || matchesKey(data, "up")) return -1;
 	if (k === " " || matchesKey(data, "pageDown")) return page;

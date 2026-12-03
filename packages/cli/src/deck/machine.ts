@@ -1,7 +1,7 @@
 import { mkdirSync, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import {
-	decodeKittyPrintable,
+	decodePrintableKey,
 	Input,
 	isKeyRelease,
 	matchesKey,
@@ -2079,7 +2079,7 @@ function typeInto(data: string): void {
 		naming.choice = 0;
 	} else if (choosing?.menu) {
 		const menu = choosing.menu;
-		const k = decodeKittyPrintable(data) ?? data;
+		const k = decodePrintableKey(data) ?? data;
 		if (matchesKey(data, "backspace")) menu.query = menu.query.slice(0, -1);
 		else if (k.length === 1 && k >= " ") menu.query += k;
 		else return;

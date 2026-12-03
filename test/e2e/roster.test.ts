@@ -34,6 +34,17 @@ afterEach(async () => {
 	await s.cleanup();
 });
 
+test("shifted xterm keys open Deck help without treating Ctrl+A as archive", async () => {
+	s = scenario("phase4", "xterm-keys");
+	const [id] = (await seed(s, { turns: ["keep me open"] })) as [string];
+	s.swb("drive", "start");
+	await cursorTo(s, id);
+	// Inject the reports into the roster's tty so tmux doesn't translate them into a different key protocol.
+	s.tmux(s.servers.sessions, "send-keys", "-t", "=deck:.0", "-l", "\x1b[27;5;97~\x1b[27;2;63~");
+	await until(() => s.screen().includes("Start here"), budgets.settle, "Deck help opened by xterm Shift+?");
+	expect(entry(s, id).open).toBe(true);
+});
+
 test("the roster holds roster_width, or a dragged width, through resizes; clicking a sleeping session's Stage or splitting it wakes pi", async () => {
 	s = scenario("phase4", "roster-width-wake");
 	config(s, 'editor = "cat -v"\nroster_width = "25%"');

@@ -1,5 +1,5 @@
 import {
-	decodeKittyPrintable,
+	decodePrintableKey,
 	Editor,
 	Input,
 	matchesKey,
@@ -747,7 +747,7 @@ export class SettingsPane {
 		const paste = data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~");
 		const typed = paste
 			? undefined
-			: (decodeKittyPrintable(data) ?? (!data.startsWith("\x1b") && data.charCodeAt(0) >= 32 && data !== "\x7f" ? data : undefined));
+			: (decodePrintableKey(data) ?? (!data.startsWith("\x1b") && data.charCodeAt(0) >= 32 && data !== "\x7f" ? data : undefined));
 		// Writing wants new lines more than it wants to submit, and a paste in full, not pi's [paste #1] marker.
 		if (matchesKey(data, "enter") || matchesKey(data, "shift+enter")) {
 			if (room > 0) editor.handleInput("\n");
