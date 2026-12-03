@@ -1,6 +1,6 @@
 // Agent Switchboard's Claude Code line, written by swb into its state directory and loaded with --plugin-dir.
 // It records this session's lifecycle, gives Claude the switchboard's coordination tools, and delivers messages from
-// other sessions: mid-turn as context on the next tool result, or as a new turn when idle.
+// other sessions as prompts: into the running turn at its next step, or as a new turn when idle.
 //
 // claude plugin validate only accepts `$` passed to top-level functions, so every call goes through one.
 import { LABELS, READER_PROMPT, READER_TOOLS, REPORT_BACK, summarize, TOOLS } from "./tools.js";
@@ -209,8 +209,6 @@ const line = {
 	/** The session swb has as running here, which swb's tools act for. */
 	hosted: "",
 	busy: false,
-	/** A turn for held messages is being started: they're marked delivered, and Claude Code hasn't begun it yet. */
-	submitting: false,
 	turnId: "",
 	blocked: false,
 	draft: "",
@@ -293,21 +291,6 @@ async function ack($, batch) {
 	if (ids.length > 0) await swb($, ["__ack", ...ids]);
 }
 
-/**
- * The only trace of a message delivered mid-turn: it rides as context on a tool result, which the transcript doesn't show.
- * One that starts a turn shows as that turn's prompt.
- */
-function receipt($, m) {
-	// Claude Code draws a log's trailing newline as �.
-	$.ui.log(
-		`↘ from \x1b[1m${m.title}\x1b[22m\n${m.body
-			.trim()
-			.split("\n")
-			.map((line) => `  ${line}`)
-			.join("\n")}`,
-	);
-}
-
 /** The persisted mailbox frame, including launch briefings, drawn without its model-only reply address. */
 function drawMessage($, e, next) {
 	const messages = e.props.text
@@ -355,35 +338,34 @@ async function delivering($, batch) {
 	} catch (error) {
 		putBack(batch);
 		$.ui.log(`swb: holding ${batch.length} message(s): ${error.message}`, { to: "debug" });
-		// Mid-turn the next tool result tries again; idle, nothing would.
 		if (error.exitCode === BUSY_EXIT) $.clock.after(RETRY_MS, () => void submitPending($));
 		return false;
 	}
 }
 
 /**
- * Starts a turn with what arrived while idle. submit resolves once that turn starts; awaited inside a hook that runs
- * while Claude works, it never would, so callers don't await this.
+ * Hands Claude what arrived: the running turn reads it at its next step, after the tool calls under way; an idle session
+ * starts a turn with it. Batches sent while another waits enter with it. submit resolves as it enters, which a hook
+ * holding that step would wait on forever, so callers don't await this. A Stop drops a prompt still waiting to enter,
+ * and refuses new ones until the person's next input; either way it's held again, for the turn.complete after that input.
  */
 async function submitPending($) {
-	if (line.busy || line.submitting || !line.session) return;
+	if (!line.session) return;
 	const batch = take();
 	if (batch.length === 0) return;
-	line.submitting = true;
 	try {
 		if (!(await delivering($, batch))) return;
-		await $.prompt.submit({ text: batch.map((m) => m.text).join("\n\n---\n\n") });
+		const { drop } = await $.prompt.submit({ text: batch.map((m) => m.text).join("\n\n---\n\n"), wait: false });
+		if (drop) throw Object.assign(new Error(drop), { isDrop: true });
 	} catch (error) {
-		$.ui.log(`swb: couldn't start a turn for ${batch.length} message(s): ${error.message}`);
-		// Unmarked before it's held again: a tool result could otherwise take and deliver it, and the unmark land after.
+		$.ui.log(`swb: holding ${batch.length} message(s): ${error.message}`, error.isDrop ? { to: "debug" } : undefined);
+		// Unmarked before it's held again: the next submit could otherwise take and deliver it, and the unmark land after.
 		const ids = inboxIds(batch);
 		if (ids.length > 0)
 			await swb($, ["__unack", ...ids]).catch((unacked) =>
 				$.ui.log(`swb: ${batch.length} held message(s) stay marked delivered: ${unacked.message}`, { to: "debug" }),
 			);
 		putBack(batch);
-	} finally {
-		line.submitting = false;
 	}
 }
 
@@ -685,13 +667,7 @@ export function register(on) {
 			if (line.hosted !== line.session)
 				return { deny: "swb couldn't record this session as running here, so its tools would act for another" };
 		}
-		const result = e.tool === `${PREFIX}session_recall` ? await recall($, e) : await next(e);
-		// Messages that arrived mid-turn ride on the next main-loop tool result, which Claude reads before going on.
-		if (!line.managed || e.agentId || next.origin.plugin !== "engine" || !("result" in result)) return result;
-		const batch = take();
-		if (batch.length === 0 || !(await delivering($, batch))) return result;
-		for (const m of batch) receipt($, m);
-		return { ...result, context: [...(result.context ?? []), ...batch.map((m) => m.text)] };
+		return e.tool === `${PREFIX}session_recall` ? await recall($, e) : await next(e);
 	});
 
 	// Only the folded line: unfolded, under ctrl+o or --verbose, each call draws Claude Code's own row, in full. A run

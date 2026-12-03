@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answered, host, launched, pane, ready, send, type } from "./harness/agents.ts";
+import { answered, host, launched, pane, ready, send, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
 import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -18,6 +18,35 @@ afterEach(async () => {
 		for (const harness of ["claude", "codex"] as const) s.save(`${harness}-requests.json`, JSON.stringify(s.requests(harness), null, 1));
 	} catch {}
 	await s.cleanup();
+});
+
+test("messages a Stop leaves with Claude Code wait for the person's next input, then reach Claude once", async () => {
+	s = scenario("harnesses", "claude-stopped", { harnesses: ["claude", "codex"] });
+	const [codex, claude] = await Promise.all([launched(s, "codex", "reply codex up"), launched(s, "claude", "reply claude up")]);
+	const esc = () => s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, claude.id)), "Escape");
+	const pending = () => s.query("select id from messages where target_id = ? and delivered_at is null", claude.id).length;
+	const read = (marker: string) => s.requests("claude").filter((r) => JSON.stringify(r.context).includes(marker)).length;
+	const times = (text: string, marker: string) => text.split(marker).length - 1;
+
+	// One waits to enter the turn at its next step when Esc ends it; the other lands while it's stopped.
+	let since = type(s, claude.id, "hold c1");
+	await until(() => s.signal("c1.entered") !== "", ready, "Claude holding");
+	const waiting = send(s, codex.id, claude.id, "SWB-esc-waiting please ack");
+	await Bun.sleep(1500);
+	esc();
+	await settled(s, claude.id, "Claude stopped", since);
+	await waiting;
+	await send(s, codex.id, claude.id, "SWB-esc-stopped please ack");
+	await Bun.sleep(3000);
+	expect(pending()).toBe(2);
+	expect(read("SWB-esc")).toBe(0);
+
+	since = type(s, claude.id, "reply next");
+	await answered(s, claude.id, "got SWB-esc-stopped please ack", "Claude reading both after the next input", since);
+	expect(pending()).toBe(0);
+	const delivered = s.requests("claude").find((r) => JSON.stringify(r.context).includes("SWB-esc")) as { context: string };
+	expect([times(delivered.context, "SWB-esc-waiting"), times(delivered.context, "SWB-esc-stopped")]).toEqual([1, 1]);
+	s.save("stopped.txt", pane(s, claude.id));
 });
 
 /** The db's write lock held for `ms`, past every connection's busy_timeout, while `during` runs. */

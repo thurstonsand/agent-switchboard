@@ -16,7 +16,7 @@ I run Claude Code and Codex sessions alongside pi, and lose track of them the sa
 
 Research ([thread](https://ampcode.com/threads/T-01a13611-7076-75bb-b88f-f1d6a013beab)) and two spikes against the real binaries settled what each harness offers:
 
-- **Claude Code ≥ 2.1.287** has mods: in-process plugin hooks that can register tools, read session identity, run processes, and inject text into the conversation. A message appended as `context` to a tool result is read by the model within the same turn; `$.prompt.submit` starts a turn when idle.
+- **Claude Code ≥ 2.1.287** has mods: in-process plugin hooks that can register tools, read session identity, run processes, and inject text into the conversation. `$.prompt.submit` with `wait: false` enters a running turn at its next step, and starts a turn when idle.
 - **Codex CLI ≥ 0.149** runs its TUI against an app-server (`codex --remote unix://…`). Another client of the same server sees every thread's status notifications without subscribing, and `turn/start` starts an idle thread's turn or steers a running one. The TUI writes the id of the thread it displays into the terminal title when told to (`-c tui.terminal_title=["session-id","status"]`), which tmux exposes as `#{pane_title}`. MCP tool calls carry the calling thread in `_meta.threadId`.
 - T3 Code, which runs every harness headless, showed what to steal: one coordination service behind thin per-harness transports, caller identity the model can't forge, and send modes that steer rather than interrupt.
 
@@ -52,7 +52,7 @@ Research ([thread](https://ampcode.com/threads/T-01a13611-7076-75bb-b88f-f1d6a01
 | Records through      | `@swb/shared`'s recorder, in process                                                         | `swb __record`, from mod hooks                                                                                                       | the host process, from app-server notifications and the pane title                                  |
 | Tools reach `swb` by | running `swb`                                                                                | MCP over HTTP, served by the clock; the mod answers `session_recall`, whose reader only it can start                                 | MCP over HTTP, served by the clock                                                                  |
 | Incoming messages    | the line polls the mailbox                                                                   | `swb __inbox`, spawned by the mod, streams them                                                                                      | the host process polls the mailbox                                                                  |
-| Mid-turn delivery    | steer                                                                                        | at the next tool result                                                                                                              | `turn/start` steers                                                                                 |
+| Mid-turn delivery    | steer                                                                                        | a prompt into the running turn, at its next step                                                                                     | `turn/start` steers                                                                                 |
 | Draft kept on stop   | yes                                                                                          | yes, the last `prompt.edit`                                                                                                          | no: Codex sessions stop like the others and lose an unsent prompt                                   |
 
 ### Tools
@@ -133,7 +133,8 @@ B's line, every 250 ms while live, when data_version moved:
   each line marks it delivered first, then hands it over; a refused handover unmarks it
   pi      mark delivered; idle → sendMessage(triggerTurn); busy → sendMessage(steer)
   claude  swb __inbox prints it; the mod holds it once by id, swb __ack marks it delivered, then it goes in
-            busy → context on the next main-loop tool result; idle → $.prompt.submit (swb __unack if refused)
+            $.prompt.submit wait:false: busy → enters at the turn's next step; idle → starts a turn
+            dropped or refused after a Stop → swb __unack, held for the turn.complete after the next input
   codex   mark delivered; turn/start (it steers a running turn)
   cancel  pi ctx.abort(); claude $.turn.abort; codex turn/interrupt
 ```
