@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SettingsItem } from "../../packages/cli/src/deck/protocol.ts";
-import { config, click as deckClick, state, waitState } from "./harness/deck.ts";
+import { config, click as deckClick, launchTry, state, waitState } from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -375,4 +375,30 @@ test("an Operator's instructions are written straight into Settings' Operators s
 	await waitState(s, "cleared", (x) => item(x, "operator.instructions")?.set === false);
 	expect(read().trim()).toBe("");
 	await until(() => readFileSync(agents, "utf8") === shipped, budgets.settle, "AGENTS.md swb's alone");
+});
+
+test("a Claude Code older than its line needs says so in Settings, and won't start a session", async () => {
+	s = scenario("settings", "too-old", { harnesses: ["claude", "codex"] });
+	const claude = join(s.bin, "claude");
+	writeFileSync(
+		claude,
+		readFileSync(claude, "utf8").replace("\n", '\n[ "$1" = --version ] && { echo "2.1.330 (Claude Code)"; exit 0; }\n'),
+	);
+	s.swb("drive", "start", "--size", "160x40");
+	await waitState(s, "ready", (x) => x.ready);
+	s.keys(",", "]");
+	const st = await waitState(
+		s,
+		"Claude Code found too old",
+		(x) => x.settings?.items.some((i) => i.kind === "harness" && i.label === "claude" && i.problem) ?? false,
+		budgets.ready,
+	);
+	expect(st.settings?.items.filter((i) => i.kind === "harness").map((i) => [i.label, i.problem])).toEqual([
+		["claude", "2.1.330 installed, needs 2.1.331"],
+		["codex", null],
+	]);
+	s.save("too-old.txt", s.screen());
+
+	const launch = await launchTry(s, "reply up", { harness: "claude", cwd: s.project });
+	expect([launch.code, launch.err]).toEqual([1, "swb: Claude Code: 2.1.330 installed, needs 2.1.331\n"]);
 });

@@ -11,7 +11,7 @@ import type { HarnessModule } from "./index.ts";
 export function claude(): HarnessModule {
 	return {
 		binary: "claude",
-		minVersion: "2.1.300",
+		minVersion: "2.1.331",
 		efforts: ["low", "medium", "high", "xhigh", "max"],
 		effortFlag: "--effort",
 		provider: false,

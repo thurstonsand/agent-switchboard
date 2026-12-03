@@ -594,6 +594,8 @@ export function resolveLaunch(config: Config, catalog: Catalog, choices: Choice[
 		const ready = matches.find((c) => c.reason === null);
 		if (ready) return ready.launch;
 		if (matches[0]) throw new SwbError(`that preset can't start: ${matches[0].reason}`);
+		const cant = ask.harness && blocked(config, catalog, ask.harness);
+		if (cant) throw new SwbError(cant);
 		const asked = [ask.harness, ask.model, ask.effort, ask.agent && `agent ${ask.agent}`].filter(Boolean).join(", ");
 		const listed = choices.filter((c) => c.reason === null).map(presetLine);
 		const failed = HARNESSES.filter((h) => catalog.errors[h] !== null).map(
