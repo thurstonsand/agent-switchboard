@@ -52,13 +52,14 @@ function walk(dir: string): string[] {
 
 remove("packages/cli/src/harness/pi");
 remove("packages/lines/pi");
-if (existsSync(join(root, "test/e2e/pi"))) removals.push("test/e2e/pi");
+remove("test/e2e/pi");
 // Release packaging that reads pi's manifest: the npm bundle, and the changelog check and release that version it.
 remove("scripts/dist-pi-package.ts");
 remove("scripts/changelog.ts");
 remove("scripts/release.ts");
 // It checks this script against an upstream checkout, which this one no longer is.
-remove("scripts/check-without-pi.ts");
+remove("scripts/without-pi.ts");
+remove("scripts/drop-pi.ts");
 
 const marked = ["packages", "test"]
 	.flatMap(walk)
@@ -81,6 +82,17 @@ for (const dep of ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent"]) 
 for (const dep of ["pi-sessions", "@thurstonsand/pi-wt"]) delete manifest.devDependencies[dep];
 writes.set("package.json", `${JSON.stringify(manifest, null, "\t")}\n`);
 
+for (const doc of ["DEV.md", "test/e2e/README.md"]) edit(doc, /\n<!-- swb:pi [^\n]*-->\n[\s\S]*?<!-- \/swb:pi -->\n/g, "");
+edit(
+	"CONTEXT.md",
+	"The agent program a Session runs in: pi, Claude Code, or Codex.",
+	"The agent program a Session runs in: Claude Code or Codex.",
+);
+for (const doc of ["AGENTS.md", "DEV.md", "CONTEXT.md", "test/e2e/README.md"]) {
+	const left = read(doc).match(/.*\bpi\b(?!-tui).*/g);
+	if (left) die(`${doc} still mentions pi; put it in DEV.md's swb:pi section:\n${left.join("\n")}`);
+}
+
 const mise = "mise.toml";
 edit(mise, /\[tasks\."dist:pi"\]\n[\s\S]*?\n(?=\[)/g, "");
 edit(mise, /^depends = \["dist:pi"\]\n/gm, 'depends = ["bootstrap"]\n');
@@ -97,11 +109,15 @@ edit(mise, `tar -tzf "$out"/thurstonsand-pi-agent-switchboard-*.tgz\n`, "");
 edit(mise, /\[tasks\.release\]\n[\s\S]*?\n(?=\[)/g, "");
 edit(mise, /\[tasks\."changelog:check"\]\n[\s\S]*?\n(?=\[)/g, "");
 edit(mise, `, "changelog:check"`, "");
-edit(mise, /\[tasks\."check:without-pi"\]\n[\s\S]*?\n(?=\[)/g, "");
+edit(mise, /\[tasks\.without-pi\]\n[\s\S]*?\n(?=\[)/g, "");
 const left = read(mise).match(/.*(dist:pi|dist\/pi|lines\/pi|pi-agent-switchboard|changelog|release\.ts|without-pi).*/g);
 if (left) die(`${mise} still refers to pi:\n${left.join("\n")}`);
 
-edit(".github/workflows/ci.yml", /\n {6}- if: matrix\.shard == 1\n {8}run: mise run check:without-pi\n/g, "\n");
+const ci = ".github/workflows/ci.yml";
+edit(ci, /\n {2}without-pi:\n[\s\S]*?\n(?=\n {2}check:\n)/g, "");
+edit(ci, "needs: [tests, without-pi]", "needs: tests");
+edit(ci, ' && test "$WITHOUT_PI" = success', "");
+edit(ci, /\n {10}WITHOUT_PI: .*/g, "");
 
 for (const path of removals) rmSync(join(root, path), { recursive: true, force: true });
 for (const [file, text] of writes) writeFileSync(join(root, file), text);

@@ -13,9 +13,9 @@ Always prefer mise tasks over running tools directly; `mise tasks` lists and des
 ## Layout
 
 - `packages/cli`: the `swb` CLI and TUI (pi-tui). May take any dependency, pending approval from the user.
-- `packages/lines/pi`: the pi extension that plugs a managed pi into swb. Use dependencies judiciously. Pi provides `@earendil-works/*` and `typebox` at runtime, so they are peer dependencies, never bundled.
 - `packages/lines/claude/plugin`: the Claude Code plugin with a mod, which `swb` embeds. `claude plugin validate` must pass on it.
 - `packages/cli/src/codex`: the Codex line, compiled into `swb`.
+- `packages/cli/src/harness`: one module per harness, registered in `HARNESS`: how swb starts, resumes, and reads each one.
 - `packages/shared`: anything that should be shared between packages.
 - tmux server: `tmux -L swb`, suffixed `-<SWB_INSTANCE>` when that is set, as tests always do.
 
@@ -35,6 +35,21 @@ Always prefer mise tasks over running tools directly; `mise tasks` lists and des
 
 ## Testing
 
-- **Never write unit tests.** Every test is an end-to-end test of a real workflow: real interactive pi, Claude Code, and Codex inside private tmux servers, the real lines, db, and `swb`. That includes real pi-sessions subagents and handoffs.
+- **Never write unit tests.** Every test is an end-to-end test of a real workflow: real interactive harnesses inside private tmux servers, the real lines, db, and `swb`. A scenario runs on Codex unless it names its harnesses.
 - Drive the Deck the way a human would, through `swb drive` (keys in, screen captured out) and `swb deck state --json`
 - Every change ships with visual proof I can look at: a VHS recording (`mise run evidence`), or a PNG from a tape's `Screenshot` command.
+
+<!-- swb:pi -->
+
+## pi
+
+pi is an optional dependency: a copy of swb can delete it with `scripts/drop-pi.ts`, which removes this section, the paths below, and every line ending in `// swb:pi`. So pi stays where the drop can find it:
+
+- `packages/lines/pi`: the pi extension that plugs a managed pi into swb. Use dependencies judiciously. Pi provides `@earendil-works/*` and `typebox` at runtime, so they are peer dependencies, never bundled.
+- `packages/cli/src/harness/pi`: pi's harness module.
+- `test/e2e/pi`: every test, tape, and director that needs pi, with its faux provider and setup (`piScenario`). Tests here use real pi-sessions subagents and handoffs, and pi-wt's `/wt` and `/mv`. A test that needs pi only as a sender or launcher keeps a Claude Code and Codex copy outside it.
+- Anywhere else, no code needs pi or imports from these, except a line ending in `// swb:pi`. In a doc, pi goes between `swb:pi` markers like this section's.
+
+CI's Without pi jobs prove a copy without pi still passes: beside the regular tests, `mise run without-pi` runs `mise run check` and the e2e suite in a copy with pi dropped. That's the suite a second time, so leave it out of the normal loop and to CI. When those jobs fail, `mise run without-pi -- <command>` runs any command in that copy, such as the one test that failed.
+
+<!-- /swb:pi -->

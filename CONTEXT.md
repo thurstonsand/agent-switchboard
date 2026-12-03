@@ -54,5 +54,5 @@
 - A **Session** other than an **Operator** belongs to exactly one **Project**, derived from its working directory, and to at most one **Group** within it
 - A **Session** is open or **Archived**; independently, it is **Live** or **Dormant**
 - **Activity**, **Unseen**, **Asking**, and **Snoozed** apply only to open sessions; a Snoozed session is neither Unseen nor Inactive while it holds, and an Asking one is never Inactive
-- pi-sessions **subagents**, and Claude Code's and Codex's own subagents, are never **Sessions** here; their parent owns them
+- **Subagents** are never **Sessions** here; their parent owns them
 - A **Session** started by another records it as its parent; one an **Operator** started is never itself an **Operator**

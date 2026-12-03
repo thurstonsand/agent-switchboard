@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { repo } from "../e2e/harness/index.ts";
 import type { Variant } from "./probe.ts";
@@ -25,7 +25,7 @@ export function buildRef(ref: string): Variant & { cleanup: () => void } {
 		run(["mise", "trust", "-q", dir], dir);
 		run(["bun", "install", "--frozen-lockfile"], dir);
 		run(["mise", "run", "build"], dir);
-		if (existsSync(join(dir, "packages/lines/pi"))) run(["mise", "run", "dist:pi"], dir);
+		run(["mise", "run", "dist:pi"], dir); // swb:pi
 	} catch (error) {
 		cleanup();
 		throw error;

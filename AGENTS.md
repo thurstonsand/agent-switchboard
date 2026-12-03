@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Agent Switchboard (`swb`) keeps track of every coding-agent session I start, from its first turn until I archive it, across quits, crashes, and reboots, and gets me back into any of them in one keystroke. Sessions run headless in a dedicated tmux server. `swb` opens a Deck: a roster of those sessions, showing which ones need me, beside the selected session's real, interactive pi, Claude Code, or Codex.
+Agent Switchboard (`swb`) keeps track of every coding-agent session I start, from its first turn until I archive it, across quits, crashes, and reboots, and gets me back into any of them in one keystroke. Sessions run headless in a dedicated tmux server. `swb` opens a Deck: a roster of those sessions, showing which ones need me, beside the selected session's real, interactive harness.
 
 ## Motivation
 
@@ -13,7 +13,7 @@ See @CONTEXT.md for project vocabulary.
 ## Tenets
 
 - Persistence first: a session stays tracked through every exit, crash, and reboot until I archive it
-- The harness is a black box: `swb` never draws into or alters pi's, Claude Code's, or Codex's own screen, and never modifies the harness. The only exception is what a harness's line does through that harness's own extension API
+- The harness is a black box: `swb` never draws into or alters a harness's own screen, and never modifies the harness. The only exception is what a harness's line does through that harness's own extension API
 - tmux is an execution engine and should not be directly interactible in a tmux-y way
 - The TUI must be snappy: move processing to the background as much as possible, keeping the TUI fast to navigate, with loaders in place as needed
 - Say it once: each piece of state appears in exactly one place on screen. A second badge, line, or header saying the same thing costs space and splits attention
