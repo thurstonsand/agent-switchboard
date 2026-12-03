@@ -140,7 +140,7 @@ function current(server: string, version: string): boolean {
 }
 
 /** An upgrade ends every idle session, so the next wake runs the new swb. Their shutdown writes the db, so this runs outside its lock. */
-function stopIdlePis(): void {
+function stopIdleAgents(): void {
 	const hosts = new Set(listHosts().map(([host]) => host as string));
 	const db = openStore();
 	let idle: RuntimeRow[];
@@ -149,14 +149,14 @@ function stopIdlePis(): void {
 	} finally {
 		db.close();
 	}
-	stopPis(idle.filter((runtime) => runtimeLive(runtime, bootId(), hosts)));
+	stopAgents(idle.filter((runtime) => runtimeLive(runtime, bootId(), hosts)));
 }
 
 /**
  * Closing a pane hangs the agent up on a dead terminal, and it exits before its shutdown hooks run; SIGTERM lets the
  * recorder save the draft and clear its runtime. One that ignores it has its pane closed after STOP_GRACE_MS.
  */
-export function stopPis(stopping: RuntimeRow[]): void {
+export function stopAgents(stopping: RuntimeRow[]): void {
 	const deadline = Date.now() + STOP_GRACE_MS;
 	for (const runtime of stopping) term(runtime, deadline);
 	const hosts = stopping.map((runtime) => runtime.tmux_session);
@@ -197,7 +197,7 @@ export function stillRunning(hosts: string[]): string[] {
 }
 
 /**
- * stopPis for one harness, for a caller that has already moved on. It resolves once the harness is gone, true when it
+ * stopAgents for one harness, for a caller that has already moved on. It resolves once the harness is gone, true when it
  * outlived its grace and swb closed its pane, which cut the rest of its shutdown short.
  */
 async function stopInBackground(runtime: RuntimeRow): Promise<boolean> {
@@ -256,7 +256,7 @@ export function startScrubbed(server: string, args: string[]): void {
 
 export function ensureSessionsServer(): void {
 	const running = tmuxTry(SESSIONS, "show", "-gqv", "@swb_version");
-	if (running.ok && newer(VERSION, running.out)) stopIdlePis();
+	if (running.ok && newer(VERSION, running.out)) stopIdleAgents();
 	ensureServer(
 		SESSIONS,
 		serverConf(),
@@ -924,7 +924,7 @@ export async function applyMoveNow(
 	if (target.live) {
 		recordTx(db, () => setPendingMove(db, id, move, "idle"));
 		const runtime = liveRuntime(db, id, new Set(listHosts().map(([host]) => host as string)));
-		if (runtime) stopPis([runtime]);
+		if (runtime) stopAgents([runtime]);
 		wake(db, id, "idle");
 		gc(db);
 		return { live: true, cwd: dir };
@@ -974,7 +974,7 @@ export function restart(db: Db, id: string, then: ReloadMode): string {
 	// whichever start comes up completes the reload.
 	recordTx(db, () => setReload(db, id, then));
 	const runtime = liveRuntime(db, id, new Set(listHosts().map(([host]) => host as string)));
-	if (runtime) stopPis([runtime]);
+	if (runtime) stopAgents([runtime]);
 	return wake(db, id, then);
 }
 
@@ -1078,7 +1078,7 @@ export async function archiveWorktree(
 			return runtime ? [runtime] : [];
 		});
 	});
-	if (stopping.length > 0) stopPis(stopping);
+	if (stopping.length > 0) stopAgents(stopping);
 	const path = recordTx(db, () => {
 		const { tree, inside, all } = check(false);
 		if (all.some((s) => selected.has(s.id) && s.id !== from && s.live))
@@ -1143,7 +1143,7 @@ export function stop(db: Db, id: string): void {
 	const runtime = liveRuntime(db, id, hosts);
 	if (!runtime) throw new SwbError("not running");
 	if (session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
-	stopPis([runtime]);
+	stopAgents([runtime]);
 }
 
 /** Back to open; nothing restarts. */

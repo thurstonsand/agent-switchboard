@@ -3,7 +3,7 @@ import { bootId } from "@swb/shared";
 import { recordTx } from "@swb/shared/record";
 import { displayName, type RuntimeRow, runtimeLive, states } from "../derive.ts";
 import { SwbError } from "../errors.ts";
-import { stopPis } from "../sessions.ts";
+import { stopAgents } from "../sessions.ts";
 import { openStore } from "../store.ts";
 import { killServer, listHosts, SESSIONS, tmuxTry } from "../tmux.ts";
 
@@ -27,7 +27,7 @@ export function quit(args: string[]): void {
 	db.close();
 	// The clock first, so it can't wake a session this is stopping.
 	tmuxTry(SESSIONS, "kill-session", "-t", "=swb-ctl");
-	stopPis(live);
+	stopAgents(live);
 	killServer(SESSIONS);
 	console.log(`Stopped ${live.length} session${live.length === 1 ? "" : "s"}, the Deck, and swb's clock.`);
 }

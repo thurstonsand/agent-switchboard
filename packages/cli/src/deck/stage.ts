@@ -328,10 +328,10 @@ export class StagePanes {
 					if (want) {
 						// Focus moves first: breaking the active roster away hands focus to the window's last pane, and that pane's
 						// focus hook can land after the agent's.
-						const focusPi = this.host.focusedPane() === rosterPane ? ["select-pane", "-t", side?.pane ?? stagePane, ";"] : [];
+						const focusAgent = this.host.focusedPane() === rosterPane ? ["select-pane", "-t", side?.pane ?? stagePane, ";"] : [];
 						// The roster's new window is the one the Stage's panes join back into, so it wears the Deck's options from the start.
 						const out = ["set", "-t", deck, "@swb_hidden", "1", ";", "break-pane", "-d", "-s", rosterPane, ";", ...deckWindow(rosterPane)];
-						await tmuxAsync(SESSIONS, ...focusPi, ...out);
+						await tmuxAsync(SESSIONS, ...focusAgent, ...out);
 					} else {
 						const active = await tmuxAsync(SESSIONS, "list-panes", "-t", stagePane, "-f", "#{pane_active}", "-F", "#{pane_id}");
 						const join = [

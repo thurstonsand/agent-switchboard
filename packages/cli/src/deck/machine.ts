@@ -367,7 +367,7 @@ function starting(id: string | null, host: string): Applied {
 	return { kind: "loading", id, host: null, card: null, view: "agent", target: host, side: null, split: null, shell: null };
 }
 
-function piShown(a: Applied): boolean {
+function agentShown(a: Applied): boolean {
 	return a.kind === "live" && a.view !== "editor" && a.shell?.at !== "replace";
 }
 
@@ -472,7 +472,7 @@ function newLaunch(): Launch | undefined {
 }
 
 /** The Stage as the agent view would have it. */
-function piStage(): Applied {
+function agentStage(): Applied {
 	const pending = newLaunch();
 	if (m.stage.staged === null && pending) {
 		if (pending.host) return starting(null, pending.host);
@@ -535,7 +535,7 @@ function shellAt(d: Applied, target: string): ShellAt {
 
 /** Split needs the agent live and a wide Deck, and both need the Editor. */
 function viewed(): Applied {
-	const d = piStage();
+	const d = agentStage();
 	const e = d.id === null ? undefined : m.entries.get(d.id);
 	const editor = e?.open ? m.snapshot?.editors[e.cwd] : undefined;
 	if (!e || !editor) return d;
@@ -689,7 +689,7 @@ export function shellShownIn(): string | null {
 
 function watching(): string | null {
 	const a = panes.applied;
-	if (!m.terminalFocused || m.focus !== "stage" || !piShown(a)) return null;
+	if (!m.terminalFocused || m.focus !== "stage" || !agentShown(a)) return null;
 	if (a.view === "split" && m.focusedPane === panes.main.pane) return null;
 	return a.id;
 }
