@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sessionId } from "../../../packages/shared/src/index.ts";
 import { repliedSignal } from "../fakes/agent.ts";
 import { cursorTo, entry, waitState } from "./deck.ts";
 import { budgets, type Harness, type LsEntry, release, type Scenario, until } from "./index.ts";
@@ -48,8 +49,8 @@ export async function launched(
 				stderr: "inherit",
 			},
 		).stdout.text(),
-	) as { output: { id: string } };
-	const id = out.output.id;
+	) as { output: { link: string } };
+	const id = sessionId(out.output.link);
 	await settled(s, id, `the ${harness ?? "carried"} session's first turn to settle`, since);
 	return entry(s, id);
 }
@@ -307,13 +308,14 @@ export function hits(output: string): Hit[] {
 	if (output.startsWith("Sessions (")) {
 		const found: Hit[] = [];
 		for (const line of output.split("\n")) {
-			const session = /^- (\S+) · /.exec(line)?.[1];
-			if (session) found.push({ id: session, matches: [] });
+			const link = /^- (\[.*?\]\(\S+\)) · /.exec(line)?.[1];
+			if (link) found.push({ id: sessionId(link), matches: [] });
 			else if (line.startsWith("  - ")) found.at(-1)?.matches.push({ subagent: /, in subagent "([^"]+)"/.exec(line)?.[1] });
 		}
 		return found;
 	}
-	return (JSON.parse(output.slice(output.indexOf("{"))) as { sessions: Hit[] }).sessions;
+	const { sessions } = JSON.parse(output.slice(output.indexOf("{"))) as { sessions: { link: string; matches: Hit["matches"] }[] };
+	return sessions.map(({ link, matches }) => ({ id: sessionId(link), matches }));
 }
 
 /** The ids of the sessions a search found, in its order. */

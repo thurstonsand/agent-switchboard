@@ -12,7 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { Harness } from "../../../packages/shared/src/index.ts";
+import { type Harness, sessionId } from "../../../packages/shared/src/index.ts";
 
 export type { Harness };
 
@@ -321,6 +321,11 @@ export function harnessBin(bin: string, name: string, command: string): void {
 	];
 	writeFileSync(join(bin, name), `#!/bin/bash\n${hold.join("\n")}\n${command}\n`);
 	chmodSync(join(bin, name), 0o755);
+}
+
+/** The id of the session `swb launch` printed, from its link. */
+export function launchedId(out: string): string {
+	return sessionId((JSON.parse(out) as { output: { link: string } }).output.link);
 }
 
 export function alive(pid: number): boolean {

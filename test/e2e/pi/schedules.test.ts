@@ -50,7 +50,9 @@ test("a session schedules itself a message and snoozes until then; the clock wak
 	await replied(s, pi.id, "fired", "the scheduled message answered", since);
 	const woke = snoozeOf(s, pi.id);
 	expect(woke).toMatchObject({ live: true, snoozed: false, unseen: true, inactive: false });
-	expect(transcript(pi.id)).toMatch(/\(session: [^,]+, this session\), scheduled for \w{3} \w{3} \d+, \d\d:\d\d \(schedule: \w{8}\):/);
+	expect(transcript(pi.id)).toMatch(
+		/\]\(http:\/\/swb\.localhost\/s\/[^)]+\) \(this session\), scheduled for \w{3} \w{3} \d+, \d\d:\d\d \(schedule: \w{8}\):/,
+	);
 	expect(s.query("select next_at, last_fired_at is not null as fired from schedules")).toEqual([{ next_at: null, fired: 1 }]);
 	expect(s.query("select count(*) as n from messages where schedule_id is not null")).toEqual([{ n: 1 }]);
 

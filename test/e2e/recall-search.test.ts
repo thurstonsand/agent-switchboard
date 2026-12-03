@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { sessionId } from "../../packages/shared/src/index.ts";
 import { answered, hits, launched, pane, settled, subagentDone, type } from "./harness/agents.ts";
 import { AGENT, budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -106,7 +107,7 @@ test("searches started at once on an empty index all answer, and index each tran
 	const runs = await Promise.all(Array.from({ length: 6 }, () => swbSearch("nobody", "meadow")));
 	for (const run of runs) expect(run).toMatchObject({ code: 0, err: "" });
 	const listed = runs.map((run) =>
-		(JSON.parse(run.out) as { output: { sessions: { id: string }[] } }).output.sessions.map((x) => x.id).sort(),
+		(JSON.parse(run.out) as { output: { sessions: { link: string }[] } }).output.sessions.map((x) => sessionId(x.link)).sort(),
 	);
 	for (const list of listed) expect(list).toEqual([...ids].sort());
 	const db = new Database(recallDb(), { readonly: true });

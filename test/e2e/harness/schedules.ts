@@ -1,3 +1,4 @@
+import { sessionId } from "../../../packages/shared/src/index.ts";
 import { entry } from "./deck.ts";
 import { type Harness, type LsEntry, type Scenario, until } from "./index.ts";
 
@@ -12,8 +13,8 @@ export async function launched(s: Scenario, harness: Harness, briefing: string):
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { output: { id: string } };
-	const id = out.output.id;
+	) as { output: { link: string } };
+	const id = sessionId(out.output.link);
 	return until(() => s.ls().find((e) => e.id === id && e.activity === "idle"), ready, `the ${harness} session's first turn to settle`);
 }
 

@@ -30,7 +30,7 @@ import { agentStep, readerQuestion, repliedSignal } from "../fakes/agent.ts";
 //   call <tool> <json>  call any tool with those arguments, then answer "tool done call"
 //   tools [name]      signal the active tool names as `tools` or `tools.<name>`, and answer "tools listed"
 //   tell <harness> <m>, launch <harness> <title>, show <title>, update <title> <json>   use swb's tools as fakes/agent.ts scripts them
-// A message from another session (it starts "Message from session") whose body is `reply <n>` is answered like it.
+// A message from another session (it starts "Message from [", then its sender's link) whose body is `reply <n>` is answered like it.
 // "Continue where you left off.", which waking a cut-off session sends, is answered "continued".
 // The prompt a reload to carry on sends a session that wasn't cut off is answered "reloaded", its system prompt saved as
 // reloaded.system before the turn starts.
@@ -130,7 +130,7 @@ export default function (pi: ExtensionAPI) {
 				});
 			}
 			if (prompt.startsWith("reach ") && (toolRes as { toolName?: string }).toolName === "session_list") {
-				const first = /^- (\S+) · /m.exec(text(toolRes))?.[1];
+				const first = /^- (\[.*?\]\(\S+\)) · /m.exec(text(toolRes))?.[1];
 				if (!first) throw new Error(`scenario: nothing to reach in ${text(toolRes)}`);
 				return fauxAssistantMessage(
 					fauxToolCall("session_send_message", {
@@ -168,7 +168,7 @@ export default function (pi: ExtensionAPI) {
 			await released(`child.${child[1]}`, options?.signal);
 			return fauxAssistantMessage(`child ${child[1]} done`);
 		}
-		if (prompt.startsWith("Message from session")) {
+		if (prompt.startsWith("Message from [")) {
 			const body = prompt.split("\n\n")[1] ?? "";
 			const replied = /^reply (\S+)/.exec(body);
 			if (replied) {

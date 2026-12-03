@@ -10,7 +10,7 @@ import { openRecall } from "../../packages/cli/src/recall/store.ts";
 import { prune, syncSessions } from "../../packages/cli/src/recall/sync.ts";
 import { openStore } from "../../packages/cli/src/store.ts";
 import { locateTranscript, readConversation } from "../../packages/cli/src/transcripts/read.ts";
-import { stateDir } from "../../packages/shared/src/index.ts";
+import { sessionId, stateDir } from "../../packages/shared/src/index.ts";
 import { TOOLS } from "../../packages/shared/src/tools.ts";
 
 // Every session_search this machine's agents made is an example, labelled by the session they then acted on: asked,
@@ -139,7 +139,7 @@ function searches(s: SessionState, transcript: string): Pick[] {
 					shown: part.id ? (results.get(part.id) ?? "") : "",
 				};
 			} else if (pending && (name in TOOLS || PAST_NAMES.has(name)) && typeof args.session === "string") {
-				picks.push({ search: pending, target: args.session });
+				picks.push({ search: pending, target: sessionId(args.session) });
 				pending = null;
 			}
 		}

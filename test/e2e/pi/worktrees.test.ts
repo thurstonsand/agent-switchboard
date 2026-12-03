@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sessionId } from "../../../packages/shared/src/index.ts";
 import { answered, launched, pane, ready, settled, type } from "../harness/agents.ts";
 import { entry, reply, waitState } from "../harness/deck.ts";
 import { budgets, git, gitRepo, type Scenario, until } from "../harness/index.ts";
@@ -186,12 +187,12 @@ test("swb_move_session moves pi, Claude Code, and Codex with wake prompt, and Op
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { output: { id: string } };
+	) as { output: { link: string } };
 	await until(() => s.signal("tools.op") !== "", ready, "Operator tools recorded");
 	const opTools = JSON.parse(s.signal("tools.op")) as string[];
 	expect(opTools).not.toContain("swb_move_session");
 	expect(opTools.some((t) => t.startsWith("swb_worktree_"))).toBe(false);
-	expect(s.swbTry("move", opOut.output.id, destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
+	expect(s.swbTry("move", sessionId(opOut.output.link), destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
 });
 
 test("deferred swb_worktree_* tools are discovered via tool_search/ToolSearch across pi, Claude Code, and Codex, and enforce safety guards", async () => {

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { type Db, type Harness, operatorDir, projectRoot, type ReloadMode, type View } from "@swb/shared";
+import { type Db, type Harness, operatorDir, projectRoot, type ReloadMode, sessionLink, type View } from "@swb/shared";
 import { frame, harnessName, type MessageKind, ring } from "@swb/shared/mailbox";
 import { asked, isArchived, markArchived, recordTx, titleOf } from "@swb/shared/record";
 import { RELOAD_UNSTARTED } from "@swb/shared/states";
@@ -43,9 +43,8 @@ export function list(db: Db, from: string): ToolResult<"session_list"> {
 		.filter((s) => s.open && s.id !== from)
 		.sort((a, b) => b.activityAt - a.activityAt);
 	const sessions = open.map((s) => ({
-		id: s.id,
+		link: sessionLink(s.id, displayName(s)),
 		harness: s.harness,
-		title: displayName(s),
 		state: stateOf(s),
 		cwd: s.cwd,
 		...(s.group ? { group: s.group } : {}),
@@ -135,7 +134,7 @@ export type Launch = {
 };
 
 /** Starts a new managed session whose first turn is the briefing, and waits until its harness has registered it. */
-export async function launchSession(db: Db, l: Launch): Promise<ToolResult<"session_launch">> {
+export async function launchSession(db: Db, l: Launch): Promise<{ output: { link: string; response: string } }> {
 	checkBody("briefing", l.briefing);
 	const cwd = l.cwd ?? (l.from ? sessionState(db, l.from).cwd : null);
 	if (!cwd) throw new SwbError("a directory is required");
@@ -203,7 +202,7 @@ export async function launchSession(db: Db, l: Launch): Promise<ToolResult<"sess
 		.filter(Boolean)
 		.join(", ");
 	const response = `Launched a ${harnessName(harness)} session${what ? ` (${what})` : ""} in ${dir}${group === null ? "" : `, in Group "${group}"`}.${l.reportBack ? " It will report back as a message; end your turn rather than waiting." : ""}`;
-	return { output: { id, response } };
+	return { output: { link: sessionLink(id, displayName({ id, title: l.title ?? titleOf(db, id) })), response } };
 }
 
 function launchGroup(db: Db, l: Launch, dir: string): string | null {

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot, stateDir } from "@swb/shared";
+import { REPORT_BACK } from "@swb/shared/mailbox";
 // Macros inline the tool schemas as JSON at build time, rather than bundling their TypeBox objects here.
 import { readerToolsAsJson, summarizeSource, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
 import { READER_PROMPT } from "@swb/shared/tools";
@@ -56,6 +57,7 @@ export const LABELS = ${JSON.stringify(toolLabels(), null, "\t")};
 export const summarize = ${summarizeSource()};
 export const READER_TOOLS = ${JSON.stringify(readerToolsAsJson(), null, "\t")};
 export const READER_PROMPT = ${JSON.stringify(READER_PROMPT)};
+export const REPORT_BACK = ${JSON.stringify(REPORT_BACK)};
 `,
 	);
 	return dir;

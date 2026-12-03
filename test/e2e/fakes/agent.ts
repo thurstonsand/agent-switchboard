@@ -16,20 +16,23 @@
 // Each call gets the prompt and the output of the tool it called last (null for a fresh turn), and answers the next
 // tool call, or the final text, or null when the prompt isn't one of these.
 
-import { HARNESSES, type Harness } from "../../../packages/shared/src/index.ts";
+import { HARNESSES, type Harness, linkTitle, sessionId } from "../../../packages/shared/src/index.ts";
 import { harnessName } from "../../../packages/shared/src/mailbox.ts";
 
 /** A title for a session from its first prompt, the way a model would shorten it; a message's title is its body's. */
 export function titleOf(prompt: string): string {
-	const body = prompt.startsWith("Message from session") ? (prompt.split("\n\n")[1] ?? prompt) : prompt;
+	const body = prompt.startsWith("Message from [") ? (prompt.split("\n\n")[1] ?? prompt) : prompt;
 	const first = (body.split("\n")[0] ?? "").replace(/^(reply|hold|call|tell \S+|launch \S+)\s+/, "").trim() || "Session";
 	const short = first.length > 40 ? `${first.slice(0, 40).trim()}…` : first;
 	return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
-/** The signal a scripted reply raises, named for its text: a `/` in it would name a directory instead. */
+/**
+ * The signal a scripted reply raises, named for its text: a `/` in it would name a directory instead, and a long one,
+ * such as a reply carrying links, is cut to fit a file name's 255 bytes.
+ */
 export function repliedSignal(text: string): string {
-	return `replied.${text.replaceAll("/", "%2F")}`;
+	return `replied.${text.replaceAll("/", "%2F").slice(0, 80)}`;
 }
 
 /** The marker a message's body asks to be replied with, as `reply <n> …` or `wake-reply <n> …`; null for any other body. */
@@ -57,14 +60,20 @@ function listing(toolOutput: string): Listed[] | null {
 	if (toolOutput.startsWith("No other open sessions")) return [];
 	if (toolOutput.startsWith("Open sessions")) {
 		const harnesses = Object.fromEntries(HARNESSES.map((h) => [harnessName(h), h]));
-		return [...toolOutput.matchAll(/^- (\S+) · (.+?) · ("(?:[^"\\]|\\.)*") · /gm)].map(([, id, name, title]) => ({
-			id: id as string,
+		return [...toolOutput.matchAll(/^- (\[.*\]\(\S+\)) · (.+?) · /gm)].map(([, link, name]) => ({
+			id: sessionId(link as string),
 			harness: harnesses[name as string] as string,
-			title: JSON.parse(title as string) as string,
+			title: linkTitle(link as string),
 		}));
 	}
 	const sessions = outputOf(toolOutput)?.sessions;
-	return Array.isArray(sessions) ? (sessions as Listed[]) : null;
+	return Array.isArray(sessions)
+		? (sessions as { link: string; harness: string }[]).map((s) => ({
+				id: sessionId(s.link),
+				harness: s.harness,
+				title: linkTitle(s.link),
+			}))
+		: null;
 }
 
 /** The session titled `title` in session_list's output; undefined in any other tool's. */

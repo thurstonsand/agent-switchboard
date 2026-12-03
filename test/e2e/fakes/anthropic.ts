@@ -7,7 +7,7 @@
 //   tools [name]         signal the names of the tools offered, past any MCP prefix, as tools or tools.<name>; answer "tools listed"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   ask-both <id> <id> :: <question>  session_recall both sessions the question in one response, then answer "asked both"
-// A message from another session (its text contains 'Message from session "', which swb's MCP server's instructions only name)
+// A message from another session (its text contains 'Message from [↗', which swb's MCP server's instructions only name in part)
 // is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`.
 // Requests without tools (titles) get a short reply, auto mode's classifier allows every action, and prompt suggestions none. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and
@@ -108,7 +108,7 @@ const server = Bun.serve({
 		}
 
 		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
-		const briefing = [lastTyped.trim(), lastLine(lastTyped, 'Message from session "')].find((text) => /^reply child \S+$/.test(text));
+		const briefing = [lastTyped.trim(), lastLine(lastTyped, "Message from [↗")].find((text) => /^reply child \S+$/.test(text));
 		const [verb, ...rest] = (briefing ? briefing.replace(/^reply child /, "hold child.") : lastTyped.trim()).split(" ");
 		// Claude Code joins a prompt that failed to the next one, so only the newest paragraph can fail again.
 		if (tools.length > 0 && verb === "fail" && !lastTyped.includes("\n\n"))
@@ -173,7 +173,7 @@ const server = Bun.serve({
 				content = [{ type: "text", text: "tool done" }];
 			}
 		} else {
-			const header = 'Message from session "';
+			const header = "Message from [↗";
 			const inbound = lastText.includes(header) ? lastText : lastTyped.includes(header) ? lastTyped : "";
 			const relayed = inbound ? repliedTo(lastLine(inbound, header)) : null;
 			if (relayed) signal(repliedSignal(relayed));

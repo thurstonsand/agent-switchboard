@@ -2,9 +2,21 @@ import { expect } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../../packages/cli/src/deck/protocol.ts";
+import { sessionLink } from "../../../packages/shared/src/index.ts";
 import { claudeAutoMode, recalled, subagentDone, type as typeAgent } from "../harness/agents.ts";
 import { config, cursorTo, glide, headerRows, launched, launchTry, seed, sessionRows } from "../harness/deck.ts";
-import { git, gitRepo, gitWorktree, type Harness, type LsEntry, release, type Scenario, until, which } from "../harness/index.ts";
+import {
+	git,
+	gitRepo,
+	gitWorktree,
+	type Harness,
+	type LsEntry,
+	launchedId,
+	release,
+	type Scenario,
+	until,
+	which,
+} from "../harness/index.ts";
 import { scheduled, swbIn } from "../harness/schedules.ts";
 
 export type Director = {
@@ -102,7 +114,7 @@ export async function launch(s: Scenario, harness: Harness, title: string): Prom
 		stdout: "pipe",
 		stderr: "inherit",
 	});
-	const id = (JSON.parse(await proc.stdout.text()) as { output: { id: string } }).output.id;
+	const id = launchedId(await proc.stdout.text());
 	await waitLs(s, `${title} idle`, (ls) => ls.find((e) => e.id === id)?.activity === "idle");
 	return id;
 }
@@ -137,7 +149,7 @@ export async function launchAs(
 		stdout: "pipe",
 		stderr: "inherit",
 	});
-	return (JSON.parse(await proc.stdout.text()) as { output: { id: string } }).output.id;
+	return launchedId(await proc.stdout.text());
 }
 
 export const settled = (s: Scenario, title: string, id: string) =>
@@ -770,7 +782,7 @@ export const directors: Record<string, Director> = {
 				group: "triage-the-flaky-integration-suite",
 			});
 			const { out } = await launchTry(s, "fail boom", { cwd: api, title: "Migrate the sessions table" });
-			const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
+			const broken = launchedId(out);
 			await waitLs(s, "the migration errored", (ls) => ls.some((e) => e.id === broken && e.errored && e.activity === "idle"));
 			s.query("DELETE FROM deck_layout");
 		},
@@ -800,7 +812,7 @@ export const directors: Record<string, Director> = {
 		setup: async (s) => {
 			await launched(s, "reply drafted", { cwd: s.project, title: "Draft the v3 changelog" });
 			const { out } = await launchTry(s, "fail boom", { cwd: s.project, title: "Bump the provider SDK" });
-			const broken = (JSON.parse(out) as { output: { id: string } }).output.id;
+			const broken = launchedId(out);
 			await waitLs(s, "the bump errored", (ls) => ls.some((e) => e.id === broken && e.errored && e.activity === "idle"));
 			await launched(s, "reply bisected", { cwd: s.project, title: "Bisect the flaky login test" });
 			await launched(s, "question Rebuild the sessions table, or add a column?", { cwd: s.project, title: "Plan the sessions migration" });
@@ -1150,6 +1162,71 @@ export const directors: Record<string, Director> = {
 			await waitDrive(s, "its Peek", (x) => x.peek?.id === parser);
 			s.keys("escape");
 			await waitDrive(s, "the Peek put away", (x) => x.peek === null);
+		},
+	},
+
+	"session-links": {
+		harnesses: ["claude", "codex"],
+		setup: async (s) => {
+			const operator = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
+			mkdirSync(operator, { recursive: true });
+			s.trust(operator);
+			const start = async (harness: Harness, cwd: string, title: string, reply: string) => {
+				const id = await launchAs(s, harness, cwd, title, `reply ${reply}`);
+				await settled(s, title, id);
+				return id;
+			};
+			const fix = await start("codex", s.project, "Fix login redirect loop", "reproduced: the refresh cookie is set on the wrong path");
+			const spike = await start("claude", s.project, "Old auth spike", "sessions in Redis work, but not worth it yet");
+			s.swb("archive", spike);
+			const fixLink = sessionLink(fix, "Fix login redirect loop");
+			await start(
+				"claude",
+				operator,
+				"Auth sweep",
+				`I launched ${fixLink} to chase it; ${sessionLink(spike, "Old auth spike")} tried this before.`,
+			);
+			await start("codex", s.project, "Review the token refresh", `Reviewed. The fix belongs in ${fixLink}.`);
+		},
+		run: async (s) => {
+			// The tape only watches; the clicks are the director's, through the drive harness the tape attached to.
+			const click = async (text: string, on: "roster" | "stage") => {
+				await Bun.sleep(2500);
+				const [x, y] = await until(
+					() => {
+						const lines = s.swb("drive", "capture").split("\n");
+						// On the Stage, the reply's link: the last, below the prompt that asked for it.
+						const y =
+							on === "roster"
+								? lines.findIndex((l) => l.slice(0, 42).includes(text))
+								: lines.findLastIndex((l) => l.indexOf(text, 43) !== -1);
+						return y !== -1 && ([(lines[y] as string).indexOf(text, on === "roster" ? 0 : 43) + 1, y] as [number, number]);
+					},
+					TAPE,
+					`${text} on screen`,
+				);
+				s.swb("drive", "click", String(x), String(y));
+			};
+			const id = (title: string) => s.ls().find((e) => e.title === title)?.id;
+			await waitDrive(s, "the Deck up", (x) => x.ready);
+			await click("Auth sweep", "roster");
+			await waitDrive(s, "the Operator on the Stage", (x) => x.staged.id === id("Auth sweep") && x.focus === "stage");
+			await click("Fix login redirect loop", "stage");
+			await waitDrive(s, "its link followed", (x) => x.staged.id === id("Fix login redirect loop") && x.focus === "stage");
+			await click("Auth sweep", "roster");
+			await waitDrive(s, "the Operator again", (x) => x.staged.id === id("Auth sweep"));
+			await click("Old auth spike", "stage");
+			await waitDrive(
+				s,
+				"the archived one in Archived",
+				(x) =>
+					x.cursor === s.query<{ session_id: string }>("SELECT session_id FROM sessions WHERE title = 'Old auth spike'")[0]?.session_id,
+			);
+			await click("Review the token", "roster");
+			await waitDrive(s, "Codex on the Stage", (x) => x.staged.id === id("Review the token refresh"));
+			await click("swb.localhost", "stage");
+			await waitDrive(s, "Codex's URL followed", (x) => x.staged.id === id("Fix login redirect loop"));
+			await Bun.sleep(3000);
 		},
 	},
 };

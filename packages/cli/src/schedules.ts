@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
-import { type Db, type Harness, SNOOZE_PRESETS, type Snooze, type SnoozePreset } from "@swb/shared";
+import { type Db, type Harness, SNOOZE_PRESETS, type Snooze, type SnoozePreset, sessionLink } from "@swb/shared";
 import { clockTime, harnessName } from "@swb/shared/mailbox";
 import { isArchived, recordTx, titleOf } from "@swb/shared/record";
 import { PENDING_SCHEDULE } from "@swb/shared/states";
@@ -132,7 +132,7 @@ function recipient(db: Db, row: ScheduleRow, from: string): string {
 
 function sessionName(db: Db, id: string, from: string): string {
 	if (id === from) return "this session";
-	return `"${titleOf(db, id) ?? id}"`;
+	return sessionLink(id, titleOf(db, id) ?? id);
 }
 
 function scheduled(db: Db, row: ScheduleRow, from: string, snoozed: boolean): ToolResult<"session_schedule"> {

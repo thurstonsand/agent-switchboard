@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sessionId } from "../../../packages/shared/src/index.ts";
 import { settled } from "../harness/agents.ts";
 import { entry, hosts, reply, sessionRows, state, waitState } from "../harness/deck.ts";
 import { budgets, release, type Scenario, until } from "../harness/index.ts";
@@ -105,5 +106,5 @@ test("managed pi yields recall to swb, keeps subagents, and stays yielded after 
 		"the subagent's turn in the index",
 	);
 	s.save("subagent-search.json", found);
-	expect(JSON.parse(found).output.sessions.map((x: { id: string }) => x.id)).toEqual([parent]);
+	expect(JSON.parse(found).output.sessions.map((x: { link: string }) => sessionId(x.link))).toEqual([parent]);
 });

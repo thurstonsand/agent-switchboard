@@ -9,7 +9,7 @@
 //   tools [name]         signal the names of the tools offered as tools or tools.<name>; answer "tools listed"
 //   fail <text>          fail the request with a 400, which isn't retried
 //   hold-compact <name>  the next /compact signals <name>.entered and waits for <name>.release before it summarizes
-// A message from another session (it starts "Message from session") is answered "got <its last line>", or "got <n>" when
+// A message from another session (it starts "Message from [", then its sender's link) is answered "got <its last line>", or "got <n>" when
 // that line is `reply <n>` or `wake-reply <n>`, signalling replied.<n>; a multi-agent
 // v2 subagent's task is its prompt, and session_recall's reader follows readerStep.
 // Every request is appended to $FAKE_LOG as one JSON line: the user texts it saw, the tools it was offered, and its
@@ -196,7 +196,7 @@ const server = Bun.serve({
 			output = { type: "function_call", call_id: `call_${n}`, ...found, arguments: JSON.stringify({ timeout_ms: 30_000 }) };
 		} else {
 			const titled = /^Generate a concise, single-line task title[\s\S]*?User prompt:\n([\s\S]+)/.exec(prompt)?.[1];
-			const inbound = prompt.startsWith("Message from session") ? (prompt.split("\n").filter(Boolean).at(-1) ?? "") : null;
+			const inbound = prompt.startsWith("Message from [") ? (prompt.split("\n").filter(Boolean).at(-1) ?? "") : null;
 			const relayed = inbound === null ? null : repliedTo(inbound);
 			if (relayed) writeFileSync(`${signals}/${repliedSignal(relayed)}`, String(Date.now()));
 			if (!titled && inbound === null && answering && verb === "reply")

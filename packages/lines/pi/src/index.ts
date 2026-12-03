@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolNamespace } from "@earendil-works/pi-coding-agent";
 import { type AutocompleteItem, Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { Db, describeTool, inGitRepo, launchGuide, linkedWorktree, operatorDir } from "@swb/shared";
+import { Db, describeTool, inGitRepo, launchGuide, linkedWorktree, linkTitle, operatorDir, SESSION_LINKS, sessionId } from "@swb/shared";
 import { frame, listen, markDelivered, pendingFor, sender, unmarkDelivered } from "@swb/shared/mailbox";
 import {
 	markArchived as archiveMark,
@@ -41,6 +41,7 @@ import {
 	toolParameters,
 	toolText,
 	WORKTREE_NAMESPACE_DESCRIPTION,
+	withSessionId,
 } from "@swb/shared/tools";
 import { mark, span } from "@swb/shared/trace";
 
@@ -534,6 +535,9 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	const guide = launchGuide();
+	pi.on("before_agent_start", (event) => {
+		event.systemPromptOptions.promptGuidelines.push(SESSION_LINKS);
+	});
 	const namespace: ToolNamespace = {
 		name: "switchboard",
 		description: "Find, coordinate, launch, and schedule agent sessions across projects and harnesses.",
@@ -559,6 +563,8 @@ export default function (pi: ExtensionAPI) {
 				description: describeTool(name, spec.description, guide),
 				promptGuidelines: spec.guidelines,
 				parameters: toolParameters(name, name === "swb_update_session" && linkedWorktree(cwd) !== null),
+				// A session named by its link, or the link's URL, reaches the tool, and swb, by its id.
+				prepareArguments: (args) => withSessionId(args) as never,
 				annotations: toolAnnotations(name, linkedWorktree(cwd) !== null),
 				outputSchema: spec.output,
 				renderCall(args, theme, context) {
@@ -587,7 +593,7 @@ export default function (pi: ExtensionAPI) {
 						const heading = `${theme.bold("Sessions")} · ${sessions.length} found`;
 						const entries = sessions.map((s) => {
 							const cwd = shortenHome(s.cwd);
-							return `${theme.bold(s.title)}\n  ${s.harness} · ${s.state} · ${theme.fg("dim", s.id)}\n  ${cwd}${s.group ? ` · Group ${s.group}` : ""}`;
+							return `${theme.bold(linkTitle(s.link))}\n  ${s.harness} · ${s.state} · ${theme.fg("dim", sessionId(s.link))}\n  ${cwd}${s.group ? ` · Group ${s.group}` : ""}`;
 						});
 						return new Text(
 							options.expanded ? [heading, ...entries].join("\n") : `${heading} · ${context.keyHint("app.tools.expand", "details")}`,
@@ -636,7 +642,7 @@ export default function (pi: ExtensionAPI) {
 
 	const self = (ctx: ExtensionContext) => ctx.sessionManager.getSessionId();
 	/** A session id as the roster names it, for a tool call's line. */
-	const titleOf = (id: unknown) => (typeof id === "string" ? (recordedTitle(connect(), id) ?? id) : "");
+	const titleOf = (ref: unknown) => (typeof ref === "string" ? (recordedTitle(connect(), sessionId(ref)) ?? ref) : "");
 
 	tool(
 		"session_list",

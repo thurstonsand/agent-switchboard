@@ -4,7 +4,7 @@ import type { DeckState, HeaderStateRow, SessionStateRow } from "../../../packag
 import type { Harness } from "../../../packages/shared/src/index.ts";
 import { repliedSignal } from "../fakes/agent.ts";
 import { host, type } from "./agents.ts";
-import { budgets, type LsEntry, type Scenario, until } from "./index.ts";
+import { budgets, type LsEntry, launchedId, type Scenario, until } from "./index.ts";
 
 export function sessionRows(st: DeckState): SessionStateRow[] {
 	return st.rows.flatMap((row) => (row.kind === "session" ? [row] : []));
@@ -295,7 +295,7 @@ export async function launched(
 ): Promise<string> {
 	const { code, out, err } = await launchTry(s, briefing, options);
 	if (code !== 0) throw new Error(`swb launch exited ${code}: ${err}`);
-	const id = (JSON.parse(out) as { output: { id: string } }).output.id;
+	const id = launchedId(out);
 	await until(() => entry(s, id)?.activity === "idle" && entry(s, id).unseen, budgets.ready, `${options.title ?? briefing} settled`);
 	return id;
 }

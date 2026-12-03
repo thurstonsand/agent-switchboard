@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState } from "../../../packages/cli/src/deck/protocol.ts";
 import { click, config, cursorTo, entry, launched, launchTry, reply, seed, sessionRows, state, waitState } from "../harness/deck.ts";
-import { budgets, release, type Scenario, until } from "../harness/index.ts";
+import { budgets, launchedId, release, type Scenario, until } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
 
 let s: Scenario;
@@ -50,8 +50,10 @@ test("swb_update_session groups and retitles in one call, pi takes the title as 
 	expect(updated.rows).toContainEqual({ kind: "header", project: "project", group: "auth", expanded: true });
 	// Dormant, alpha's pi hasn't taken the title yet.
 	expect(own(a)).toBe("alpha");
-	const listed = JSON.parse(s.swb("list", "--from", caller)) as { output: { sessions: { id: string }[] } };
-	expect(listed.output.sessions).toContainEqual(expect.objectContaining({ id: a, title: "Auth rewrite", state: "idle", group: "auth" }));
+	const listed = JSON.parse(s.swb("list", "--from", caller)) as { output: { sessions: { link: string }[] } };
+	expect(listed.output.sessions).toContainEqual(
+		expect.objectContaining({ link: `[↗ *session* › Auth rewrite](http://swb.localhost/s/${a})`, state: "idle", group: "auth" }),
+	);
 
 	s.keys("-l", `call swb_update_session {"title":"Coordinator"}`, "Enter");
 	await until(() => own(caller) === "Coordinator", budgets.settle, "pi's own name");
@@ -246,7 +248,7 @@ test("a session an agent started nests under it; its Peek's Parent action and p 
 		pending.map(async (launch) => {
 			const { code, out, err } = await launch;
 			if (code !== 0) throw new Error(`swb launch exited ${code}: ${err}`);
-			return (JSON.parse(out) as { output: { id: string } }).output.id;
+			return launchedId(out);
 		}),
 	)) as [string, string, string, string];
 	expect(at("project", "lab")[0]?.id).toBe(c3);

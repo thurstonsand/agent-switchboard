@@ -50,8 +50,8 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 		await until(() => !entry(s, target.id).live, budgets.settle, `${harness} dormant`);
 		// Whether its process runs is swb's business: an agent sees it idle, and its message delivered, nothing about waking.
 		const listed = s.swb("list", "--from", sender.id);
-		expect((JSON.parse(listed) as { output: { sessions: { id: string }[] } }).output.sessions).toContainEqual(
-			expect.objectContaining({ id: target.id, harness, state: "idle" }),
+		expect((JSON.parse(listed) as { output: { sessions: { link: string }[] } }).output.sessions).toContainEqual(
+			expect.objectContaining({ link: expect.stringContaining(`/s/${target.id})`), harness, state: "idle" }),
 		);
 		expect(listed).not.toMatch(/dormant|wake/);
 		const since = Date.now();

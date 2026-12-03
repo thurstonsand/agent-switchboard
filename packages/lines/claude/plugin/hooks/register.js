@@ -3,7 +3,7 @@
 // other sessions: mid-turn as context on the next tool result, or as a new turn when idle.
 //
 // claude plugin validate only accepts `$` passed to top-level functions, so every call goes through one.
-import { LABELS, READER_PROMPT, READER_TOOLS, summarize, TOOLS } from "./tools.js";
+import { LABELS, READER_PROMPT, READER_TOOLS, REPORT_BACK, summarize, TOOLS } from "./tools.js";
 
 // What Claude calls the tools of this plugin's swb MCP server, every swb tool among them.
 const PREFIX = "mcp__plugin_swb_swb__";
@@ -340,8 +340,8 @@ function receipt($, m) {
 /** The persisted mailbox frame, including launch briefings, drawn without its model-only reply address. */
 function drawMessage($, e, next) {
 	const messages = e.props.text
-		.split(/\n\n---\n\n(?=Message from session ")/)
-		.map((text) => /^Message from session "(.*?)" \(session: ([^,)]+)[^\n]*\):?[^\n]*\n\n([\s\S]*)$/.exec(text));
+		.split(/\n\n---\n\n(?=Message from \[↗ \*session\* › )/)
+		.map((text) => /^Message from \[↗ \*session\* › ((?:\\.|[^\]\\])*)\]\([^)\n]*\)[^\n]*\n\n([\s\S]*)$/.exec(text));
 	if (messages.some((message) => message === null)) return next(e);
 	const { Box, Text } = $.ui.resolve(e);
 	return Box({
@@ -351,12 +351,10 @@ function drawMessage($, e, next) {
 				key: String(i),
 				flexDirection: "column",
 				children: [
-					Text({ children: ["↘ from ", Text({ bold: true, children: [message[1]] })] }),
+					Text({ children: ["↘ from ", Text({ bold: true, children: [message[1].replace(/\\(.)/g, "$1")] })] }),
 					Box({
 						paddingLeft: 2,
-						children: [
-							Text({ children: [message[3].replace(`\n\nReport back: reply with session_send_message to session ${message[2]}.`, "")] }),
-						],
+						children: [Text({ children: [message[2].replace(`\n\n${REPORT_BACK}`, "")] })],
 					}),
 				],
 			}),

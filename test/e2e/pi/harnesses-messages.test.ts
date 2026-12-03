@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { linkTitle, sessionId } from "../../../packages/shared/src/index.ts";
 import { answered, host, launched, pane, ready, replied, send, settled, type } from "../harness/agents.ts";
 import { entry } from "../harness/deck.ts";
 import { budgets, release, type Scenario, until } from "../harness/index.ts";
@@ -65,7 +66,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	expect((await send(s, claude.id, pi.id, "reply SWB-c2p")).output.delivered).toBe(true);
 	await replied(s, pi.id, "SWB-c2p", "pi's answer to Claude", since);
 	await until(() => pane(s, pi.id).includes("↘ from"), budgets.settle, "pi's Message drawn");
-	expect(pane(s, pi.id)).not.toContain("Message from session");
+	expect(pane(s, pi.id)).not.toContain("Message from [");
 	since = Date.now();
 	expect((await send(s, codex.id, claude.id, "SWB-x2c please ack")).output.delivered).toBe(true);
 	await answered(s, claude.id, "got SWB-x2c please ack", "Claude's answer to Codex", since);
@@ -103,7 +104,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	expect((await send(s, codex.id, pi.id, "reply SWB-mid-pi")).output.delivered).toBe(true);
 	release(s, "p1");
 	await replied(s, pi.id, "SWB-mid-pi", "pi answering the steer", since);
-	expect(pane(s, pi.id)).not.toContain("Message from session");
+	expect(pane(s, pi.id)).not.toContain("Message from [");
 	s.save("mid-turn.txt", [pane(s, pi.id), pane(s, claude.id), pane(s, codex.id)].join("\n=====\n"));
 	s.tmux(s.servers.sessions, "kill-session", "-t", `=${host(s, pi.id)}:`);
 	await until(() => !entry(s, pi.id).live, budgets.settle, "pi dormant");
@@ -111,7 +112,7 @@ test("pi, Claude Code, and Codex message each other: idle sessions start a turn,
 	expect((await send(s, claude.id, pi.id, "reply SWB-wake-pi")).output.delivered).toBe(true);
 	await replied(s, pi.id, "SWB-wake-pi", "pi answering after wake", since);
 	expect(pane(s, pi.id)).toContain("↘ from");
-	expect(pane(s, pi.id)).not.toContain("Message from session");
+	expect(pane(s, pi.id)).not.toContain("Message from [");
 });
 
 test("agent launch briefings render as Messages without losing their body or reply address", async () => {
@@ -124,7 +125,7 @@ test("agent launch briefings render as Messages without losing their body or rep
 		const screen = pane(s, child.id);
 		expect(screen).toContain(`  reply SWB-child-${harness}`);
 		expect(screen).toContain("  Keep this separator.");
-		expect(screen).not.toContain("Message from session");
+		expect(screen).not.toContain("Message from [");
 		expect(screen).not.toContain(parent.id);
 		if (harness === "claude") expect(sawMarker("claude", parent.id)).toBe(true);
 		else await replied(s, child.id, "SWB-child-pi", "pi answered its briefing", since);
@@ -233,8 +234,10 @@ test("an agent that ends its turn on swb_ask_user stays Asking in every harness,
 	expect(pane(s, pi.id)).toContain("Asking: this session is waiting on you");
 	expect(pane(s, claude.id)).toMatch(/Ask *\n\s+⎿ {2}Asking: this session is waiting on you/);
 	expect(pane(s, codex.id)).toContain("└ This session is now marked as requiring a response from the user.");
-	const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { output: { sessions: { id: string }[] } };
-	expect(listed.output.sessions).toContainEqual(expect.objectContaining({ id: claude.id, harness: "claude", state: "asking" }));
+	const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { output: { sessions: { link: string }[] } };
+	expect(listed.output.sessions).toContainEqual(
+		expect.objectContaining({ link: expect.stringContaining(`/s/${claude.id})`), harness: "claude", state: "asking" }),
+	);
 	s.save("asked.txt", [pane(s, pi.id), pane(s, claude.id), pane(s, codex.id)].join("\n=====\n"));
 
 	// A turn I type clears pi's; a message from another session clears Claude's; Codex, untouched, still asks.
@@ -262,8 +265,8 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 		budgets.settle,
 		"Claude's listing",
 	);
-	const sessions = (JSON.parse(String(listed.toolOutput)) as { sessions: { id: string; harness: string; title: string }[] }).sessions;
-	expect(sessions.map(({ id, harness }) => ({ id, harness })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+	const sessions = (JSON.parse(String(listed.toolOutput)) as { sessions: { link: string; harness: string }[] }).sessions;
+	expect(sessions.map(({ link, harness }) => ({ id: sessionId(link), harness })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
 		[
 			{ id: codex.id, harness: "codex" },
 			{ id: pi.id, harness: "pi" },
@@ -271,7 +274,7 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 	);
 	// Claude's transcript names each swb call, and its answer, without ctrl+o: here the sessions it found by name, not
 	// the JSON the model read.
-	const names = sessions.map((session) => session.title);
+	const names = sessions.map((session) => linkTitle(session.link));
 	await until(
 		() => / {2}Sessions\s*\n\s*⎿ {2}(.*)/.exec(pane(s, claude.id))?.[1]?.trim() === names.join(", "),
 		budgets.settle,
@@ -300,9 +303,9 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 		"Codex's listing",
 	);
 	const seen = JSON.parse(/\{"sessions":.*\}/.exec(String(fromCodex.toolOutput))?.[0] ?? "{}") as {
-		sessions: { id: string; state: string }[];
+		sessions: { link: string; state: string }[];
 	};
-	expect(seen.sessions.map(({ id, state }) => ({ id, state })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+	expect(seen.sessions.map(({ link, state }) => ({ id: sessionId(link), state })).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
 		[pi.id, claude.id].sort().map((id) => ({ id, state: "idle" })),
 	);
 
@@ -353,7 +356,7 @@ test("agents use swb's tools across harnesses: list, message, launch, and cancel
 	// ctrl+o keeps Claude Code's own rows, in full.
 	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, claude.id)), "C-o");
 	await until(
-		() => pane(s, claude.id).includes("swb_update_session (MCP)") && pane(s, claude.id).includes(`"id": "${child.id}"`),
+		() => pane(s, claude.id).includes("swb_update_session (MCP)") && pane(s, claude.id).includes(`swb.localhost/s/${child.id}`),
 		budgets.settle,
 		"Claude Code's rows under ctrl+o",
 	);

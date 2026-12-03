@@ -12,7 +12,7 @@ import {
 	type TuiMouseEventResult,
 	visibleWidth,
 } from "@earendil-works/pi-tui";
-import { configDir, type Harness, operatorDir, type SnoozePreset, type View } from "@swb/shared";
+import { configDir, type Harness, operatorDir, type SnoozePreset, sessionId, type View } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import { mark, span } from "@swb/shared/trace";
 import { ConfigError, configPath, type Loaded, readConfig } from "../config.ts";
@@ -3800,6 +3800,21 @@ export async function handleCommand(cmd: string, argv: string[]): Promise<void> 
 				focusEntry(e);
 				arrive(id, `↪ ${displayName(m.entries.get(from) as Entry)} switched you here`, "agent");
 				if (view !== undefined && view !== viewOf(e)) showView(e, view as View);
+			});
+			break;
+		}
+		// A click on a session's link on the Stage: there, as clicking its row would take me; an archived one, to its row in Archived.
+		case "link": {
+			const id = sessionId(argv[0] ?? "");
+			await caughtUp();
+			dispatch(() => {
+				if (filtering()) leave();
+				m.filter.setValue("");
+				searchFilter();
+				reveal(id);
+				const e = m.entries.get(id);
+				if (e?.open) focusEntry(e);
+				else afterCommit(() => void panes.showRoster(true));
 			});
 			break;
 		}

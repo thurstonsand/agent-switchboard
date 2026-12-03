@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { click, cursorTo, entry, launched, launchTry, rowIndex, sessionRows, waitState } from "./harness/deck.ts";
-import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { budgets, launchedId, type Scenario, scenario, until } from "./harness/index.ts";
 import { liveSession } from "./harness/lifecycle.ts";
 import { scheduled, swbIn } from "./harness/schedules.ts";
 
@@ -232,7 +232,7 @@ test("swb_update_session archives a whole family; one member mid-turn refuses th
 	const grand = await launched(s, "reply grand", { from: one, title: "Grand" });
 	const held = launchTry(s, "reply child fam", { from: root, title: "Held" });
 	await until(() => s.signal("child.fam.entered") !== "", budgets.ready, "Held's turn running");
-	const heldId = (JSON.parse((await held).out) as { output: { id: string } }).output.id;
+	const heldId = launchedId((await held).out);
 	const family = [root, one, grand, heldId];
 	const { id: caller } = await liveSession(s, "caller");
 

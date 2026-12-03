@@ -59,6 +59,31 @@ export function harness(name: string): Harness {
 	return name as Harness;
 }
 
+/**
+ * Where a session's link points. Codex makes only an http(s) URL with a host clickable, so it's one; nothing serves it:
+ * a click on one in the Deck goes to the session instead (see deckConf), and the URL is never fetched.
+ */
+export const SESSION_URL = "http://swb.localhost/s/";
+
+/** How every line tells its agent to name a session to the user. */
+export const SESSION_LINKS = "When you mention a session to the user, use its link.";
+
+/** A session as an agent reads and names it: its title, as a link the Deck follows to it. */
+export function sessionLink(id: string, title: string): string {
+	return `[↗ *session* › ${title.replace(/[\\[\]*_`~<]/g, "\\$&")}](${SESSION_URL}${id})`;
+}
+
+/** A link's title, as sessionLink took it. */
+export function linkTitle(link: string): string {
+	return (/› ((?:\\.|[^\]\\])*)\]\(/.exec(link)?.[1] ?? link).replace(/\\(.)/g, "$1");
+}
+
+/** The session id in a `session` argument: the end of a link, whose label may quote another URL, or the URL alone, or the id itself. */
+export function sessionId(ref: string): string {
+	const at = ref.lastIndexOf(SESSION_URL);
+	return at === -1 ? ref : (/^[A-Za-z0-9._-]+/.exec(ref.slice(at + SESSION_URL.length))?.[0] ?? ref);
+}
+
 /** Suffix every tmux server name with the instance, so tests never touch a real server. */
 export function instanced(name: string): string {
 	const instance = process.env.SWB_INSTANCE;

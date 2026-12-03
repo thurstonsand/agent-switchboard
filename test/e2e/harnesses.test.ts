@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answered, commands, host, launched, ready, send, settled, type } from "./harness/agents.ts";
 import { click, config, cursorTo, entry, seed, state, waitState } from "./harness/deck.ts";
-import { budgets, git, gitRepo, gitWorktree, release, type Scenario, scenario, until } from "./harness/index.ts";
+import { budgets, git, gitRepo, gitWorktree, launchedId, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
 
@@ -254,7 +254,7 @@ test("Claude Code sessions an agent starts in a bare clone's worktree or a submo
 			stdin: new Blob([`reply SWB-in-${dir}`]),
 		});
 		expect(launch.stderr.toString()).toBe("");
-		await settled(s, (JSON.parse(launch.stdout.toString()).output as { id: string }).id, `Claude Code's first turn in ${dir}`, since);
+		await settled(s, launchedId(launch.stdout.toString()), `Claude Code's first turn in ${dir}`, since);
 	}
 	const { projects } = JSON.parse(readFileSync(join(s.home, ".claude.json"), "utf8")) as {
 		projects: Record<string, { hasTrustDialogAccepted?: boolean }>;
@@ -279,14 +279,14 @@ test("on a code-mode-only model, Codex offers swb's tools directly, beside its o
 	);
 	const other = await launched(s, "claude", "reply other");
 	const script =
-		"const r = await tools.mcp__swb_read__session_list({}); text(JSON.stringify(r.structuredContent.sessions.map((x) => x.id)))";
+		"const r = await tools.mcp__swb_read__session_list({}); text(JSON.stringify(r.structuredContent.sessions.map((x) => x.link)))";
 	let since = type(s, parent.id, `call exec ${script}`);
 	const ran = await until(
 		() => requests().find((request) => request.texts.at(-1) === `call exec ${script}` && request.toolOutput),
 		ready,
 		"exec's script output",
 	);
-	expect(ran.toolOutput).toContain(JSON.stringify([other.id]));
+	expect(ran.toolOutput).toContain(`/s/${other.id})`);
 	await settled(s, parent.id, "the script's turn over", since);
 	since = type(
 		s,

@@ -1,7 +1,7 @@
 import { type FSWatcher, mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Db } from "./db.ts";
-import { HARNESS_NAMES, type Harness } from "./index.ts";
+import { HARNESS_NAMES, type Harness, sessionLink } from "./index.ts";
 import { titleOf } from "./record.ts";
 import { PENDING_MESSAGE } from "./states.ts";
 
@@ -100,16 +100,19 @@ export function clockTime(ms: number): string {
 /** A delivery more than this past its time says when it came. */
 const LATE_MS = 60_000;
 
+/** What a message that wants an answer ends on; the session to answer is the one its header links. */
+export const REPORT_BACK = "Report back: reply to its sender with session_send_message.";
+
 /** The message as the model reads it: who it's from, when it was scheduled for, how to answer, and the body. */
 export function frame(db: Db, m: Message, now = Date.now()): string {
 	const from = sender(db, m.sourceId);
-	const who = m.sourceId === m.targetId ? ", this session" : from.harness ? `, ${harnessName(from.harness)}` : "";
+	const who = m.sourceId === m.targetId ? " (this session)" : from.harness ? ` (${harnessName(from.harness)})` : "";
 	let when = "";
 	if (m.scheduledFor !== null) {
 		when = `, scheduled for ${clockTime(m.scheduledFor)}`;
 		if (now - m.scheduledFor > LATE_MS) when += `, delivered ${clockTime(now)}`;
 		if (m.scheduleId) when += ` (schedule: ${m.scheduleId})`;
 	}
-	const reply = m.reportBack ? `\n\nReport back: reply with session_send_message to session ${m.sourceId}.` : "";
-	return `Message from session "${from.title}" (session: ${m.sourceId}${who})${when}:\n\n${m.body}${reply}`;
+	const reply = m.reportBack ? `\n\n${REPORT_BACK}` : "";
+	return `Message from ${sessionLink(m.sourceId, from.title)}${who}${when}:\n\n${m.body}${reply}`;
 }

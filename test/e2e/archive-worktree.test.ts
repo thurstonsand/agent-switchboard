@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pane, ready, settled, type } from "./harness/agents.ts";
 import { click, cursorTo, entry, launched, state, waitState } from "./harness/deck.ts";
-import { AGENT, budgets, git, gitRepo, gitWorktree, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, budgets, git, gitRepo, gitWorktree, launchedId, type Scenario, scenario, until } from "./harness/index.ts";
 import { swbIn } from "./harness/schedules.ts";
 
 let s: Scenario;
@@ -35,7 +35,7 @@ for (const harness of ["claude", "codex"] as const) {
 			});
 			const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
 			expect({ code, err }).toEqual({ code: 0, err: "" });
-			const id = JSON.parse(out).output.id as string;
+			const id = launchedId(out);
 			await settled(s, id, `${label} ready`, since);
 			return id;
 		};
@@ -74,7 +74,9 @@ for (const harness of ["claude", "codex"] as const) {
 			stderr: "pipe",
 		});
 		expect(search.exitCode).toBe(0);
-		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(expect.objectContaining({ id, state: "archived" }));
+		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(
+			expect.objectContaining({ link: expect.stringContaining(`/s/${id})`), state: "archived" }),
+		);
 		for (const [resumed, marker, previous] of [
 			[id, "linked", subdir],
 			[child, "child", tree],
@@ -216,7 +218,7 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 	writeFileSync(join(s.home, "e2e-signals/start.release"), "");
 	const started = await starting;
 	expect(started.code).toBe(0);
-	const startingId = JSON.parse(started.out).output.id as string;
+	const startingId = launchedId(started.out);
 	await settled(s, startingId, "starting peer idle", startedAt);
 	await archive(startingId);
 	// A launch another session set into the worktree holds it; the one the archived session sets goes with it.

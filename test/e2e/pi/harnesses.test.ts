@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { host, launched, ready, send, settled, type } from "../harness/agents.ts";
 import { config, entry } from "../harness/deck.ts";
-import { budgets, git, gitRepo, gitWorktree, type Scenario, until } from "../harness/index.ts";
+import { budgets, git, gitRepo, gitWorktree, launchedId, type Scenario, until } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
@@ -135,7 +135,7 @@ test("sessions an agent starts in a worktree no harness has trusted start, and a
 			stdin: new Blob([`reply SWB-unseen-${harness}`]),
 		});
 		expect(launch.stderr.toString()).toBe("");
-		ids[harness] = (JSON.parse(launch.stdout.toString()).output as { id: string }).id;
+		ids[harness] = launchedId(launch.stdout.toString());
 		await settled(s, ids[harness], `${harness}'s first turn`, since);
 	}
 	expect(String(s.requests("codex").find((r) => String(r.context).includes("SWB-unseen-codex"))?.context)).toContain("SWB-trusted-codex");

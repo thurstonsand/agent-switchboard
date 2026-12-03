@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import type { Db } from "@swb/shared";
+import { type Db, sessionLink } from "@swb/shared";
 import type { ToolResult } from "@swb/shared/tools";
 import { displayName, projectName, type SessionState, states } from "../derive.ts";
 import { type Filters, parseQuery, type Query } from "./query.ts";
@@ -217,9 +217,8 @@ export function search(db: Db, from: string | null, input: string, limit = SEARC
 		const sorted = rank(index, query, candidates, limit, Date.now(), (s) => titled(s, query));
 		const shown = sorted.slice(0, limit);
 		const sessions = shown.map(({ s, own }) => ({
-			id: s.id,
+			link: sessionLink(s.id, displayName(s)),
 			harness: s.harness,
-			title: displayName(s),
 			state: s.open ? ("open" as const) : ("archived" as const),
 			cwd: s.cwd,
 			lastActive: stamp(s.activityAt),

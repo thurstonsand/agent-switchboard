@@ -1,3 +1,4 @@
+import { SESSION_URL } from "@swb/shared";
 import { hook, notify } from "../tmux.ts";
 
 /** The Deck's session. There is one, which every `swb` attaches its terminal to. */
@@ -96,6 +97,12 @@ const DRAG_ENDED = `if -F '${DRAGGING_SPLIT}' { ${deckCmd("split-dragged")} } ; 
 
 const PANE_LABEL = `#{?${NOTCH_HERE},${NOTCH},${NAME_LABEL}}`;
 
+/**
+ * A session's link under the pointer, as a harness draws one: an OSC 8 hyperlink, which tmux keeps for each cell. The
+ * id's characters are the only ones it takes, so the link reaches the shell below as a plain word.
+ */
+const ON_SESSION_LINK = `#{m/r:^${SESSION_URL.replaceAll(".", "\\.")}[A-Za-z0-9._-]+$,#{mouse_hyperlink}}`;
+
 /** A mouse binding that hands an overlay its event, never selecting it, and otherwise puts away what leaves first. */
 function overlayAware(key: string, otherwise: string): string {
 	return `bind -n ${key} { ${ARRIVAL_SEEN} ; if -F '${OVER_OVERLAY}' { send-keys -M } { if -F '${POINTER_AWAY}' { ${LEAVE} } ; ${otherwise} } }`;
@@ -138,7 +145,11 @@ export function deckConf(): string[] {
 		// A card's own process hears Esc, but a harness starting on the Stage would take it as typeahead; its pane is tagged until it registers.
 		`bind -n Escape { ${ARRIVAL_SEEN} ; if -F '${KEY_AWAY}' { ${LEAVE} } ; if -F '#{@swb_starting}' { ${deckCmd("esc")} } { send-keys Escape } }`,
 		// tmux's own defaults, but for overlays; a right click on a pane that takes no mouse no longer opens tmux's menu.
-		overlayAware("MouseDown1Pane", "select-pane -t= ; send-keys -M"),
+		// A click on a session's link goes to that session; the harness drawing it never hears of the click.
+		overlayAware(
+			"MouseDown1Pane",
+			`if -F '${ON_SESSION_LINK}' { ${deckCmd("link #{mouse_hyperlink}")} } { select-pane -t= ; send-keys -M }`,
+		),
 		overlayAware(
 			"MouseDown2Pane",
 			"select-pane -t= ; if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send-keys -M } { paste-buffer -p }",

@@ -971,7 +971,7 @@ const pi: Record<string, PiDirector> = {
 					s
 						.requests("claude")
 						.some(
-							(r) => String(r.context).includes('Message from session \\"Coordinator\\"') && String(r.context).includes("Is the API done?"),
+							(r) => String(r.context).includes("Coordinator](http://swb.localhost/s/") && String(r.context).includes("Is the API done?"),
 						),
 				120_000,
 				"Claude Code taking its message",

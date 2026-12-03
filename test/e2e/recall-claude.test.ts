@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answered, claudeAutoMode, host, launched, pane, recalled, settled, type } from "./harness/agents.ts";
 import { entry } from "./harness/deck.ts";
-import { type Scenario, scenario, until } from "./harness/index.ts";
+import { launchedId, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 
@@ -171,7 +171,7 @@ test("an Operator's session_recall starts its reader, though its model can't sta
 		env: s.env,
 		stdin: new Blob(["reply operator up"]),
 	});
-	const { id } = JSON.parse(launch.stdout.toString()).output as { id: string };
+	const id = launchedId(launch.stdout.toString());
 	await settled(s, id, "the Operator's first turn", since);
 	expect(entry(s, id).operator).toBe(true);
 	since = type(s, id, `ask-id ${target.id} :: What markers?`);

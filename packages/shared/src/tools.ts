@@ -1,6 +1,6 @@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
-import { HARNESSES, RELOAD_MODES, SNOOZE_PRESETS, VIEWS } from "./index.ts";
+import { HARNESSES, linkTitle, RELOAD_MODES, SNOOZE_PRESETS, sessionId, VIEWS } from "./index.ts";
 import { harnessName } from "./mailbox.ts";
 
 // The coordination tools every line gives its agent, defined once. pi takes these schemas as they are; Claude Code
@@ -31,24 +31,23 @@ type ReaderSpec = Omit<ToolSpec, "output">;
 /** Namespace / MCP instruction blurb for the deferred worktree tools. */
 export const WORKTREE_NAMESPACE_DESCRIPTION = "Git worktree actions. Use instead of raw git worktree commands.";
 
-const session = Type.String({ description: "The session's id." });
+const session = Type.String({ description: "The session's id, the end of its link." });
 const reportBack = Type.Boolean({ description: "Whether it should reply to you." });
 
 /** What the tool did, and what to do next, when that's all it has to say. */
 const said = Type.String();
 const response = Type.Object({ response: said });
+const link = Type.String({ description: "Its title, as a link to it." });
 const listed = Type.Object({
-	id: Type.String(),
+	link,
 	harness: Type.Enum(HARNESSES),
-	title: Type.String(),
 	state: Type.String({ description: "idle, working, blocked, asking, errored, cut off, or failed to start." }),
 	cwd: Type.String(),
 	group: Type.Optional(Type.String()),
 });
 const found = Type.Object({
-	id: Type.String(),
+	link,
 	harness: Type.Enum(HARNESSES),
-	title: Type.String(),
 	state: Type.Enum(["open", "archived"]),
 	cwd: Type.String(),
 	lastActive: Type.String(),
@@ -135,7 +134,8 @@ export const TOOLS = {
 			schedule_label: Type.Optional(Type.String()),
 		}),
 		output: Type.Object({
-			id: Type.String({ description: "The new session's id; launched later, the schedule's." }),
+			link: Type.Optional(Type.String({ description: "The new session's." })),
+			id: Type.Optional(Type.String({ description: "Launched later: the schedule's id." })),
 			response: said,
 		}),
 		readOnly: false,
@@ -156,7 +156,7 @@ export const TOOLS = {
 			),
 			cron: Type.Optional(Type.String({ description: 'Recurring: 5-field cron in local time ("57 8 * * 1-5" is weekdays at 8:57am).' })),
 			schedule_label: Type.String({ description: 'When it runs, in plain words ("Weekdays, 8:57 AM").' }),
-			session: Type.Optional(Type.String({ description: "The recipient's id; omit for this session." })),
+			session: Type.Optional(Type.String({ description: "The recipient's id, the end of its link; omit for this session." })),
 			report_back: Type.Optional(reportBack),
 			snooze: Type.Optional(Type.Boolean({ description: "Snooze the recipient until it fires; only when the user asks." })),
 		}),
@@ -505,9 +505,16 @@ export function toolParameters(name: ToolName, worktree: boolean): TSchema {
 /** A tool's arguments from a model, checked against its schema before anything runs. */
 export function parsed<N extends ToolName | ReaderToolName>(name: N, args: unknown): ToolArgs<N> {
 	const schema = ALL[name].parameters;
+	args = withSessionId(args);
 	if (Value.Check(schema, args)) return args as ToolArgs<N>;
 	const problems = [...Value.Errors(schema, args)].map((e) => `${e.instancePath || "arguments"} ${e.message}`);
 	throw new Error(`${name}: ${problems.join("; ")}`);
+}
+
+/** A model's arguments with the session it names, whether by id, link, or URL, as its id. */
+export function withSessionId(args: unknown): unknown {
+	if (typeof args !== "object" || args === null || !("session" in args) || typeof args.session !== "string") return args;
+	return { ...args, session: sessionId(args.session) };
 }
 
 /** What every coordination command prints: the output, what the calling model reads. */
@@ -515,6 +522,7 @@ export type ToolResult<N extends ToolName = ToolName> = { output: ToolOutput<N> 
 
 const spoken = ({ response }: { response: string }) => response;
 const withId = ({ id, response }: { id: string; response: string }) => `${response}\nid: ${id}`;
+const withLink = ({ link, id, response }: ToolOutput<"session_launch">) => (link ? `${response}\nlink: ${link}` : `${response}\nid: ${id}`);
 const withPath = ({ path, response }: { path: string; response: string }) => `${response}\npath: ${path}`;
 
 const TEXT: { [N in ToolName]: (output: ToolOutput<N>) => string } = {
@@ -522,19 +530,18 @@ const TEXT: { [N in ToolName]: (output: ToolOutput<N>) => string } = {
 		sessions.length === 0
 			? "No other open sessions."
 			: [
-					"Open sessions (id · harness · title · state · directory · Group):",
+					"Open sessions (link · harness · state · directory · Group):",
 					...sessions.map(
-						(s) =>
-							`- ${s.id} · ${harnessName(s.harness)} · ${JSON.stringify(s.title)} · ${s.state} · ${s.cwd}${s.group ? ` · Group ${JSON.stringify(s.group)}` : ""}`,
+						(s) => `- ${s.link} · ${harnessName(s.harness)} · ${s.state} · ${s.cwd}${s.group ? ` · Group ${JSON.stringify(s.group)}` : ""}`,
 					),
 				].join("\n"),
 	session_search: ({ sessions, more }) =>
 		sessions.length === 0
 			? "No sessions match."
 			: [
-					"Sessions (id · harness · title · open or archived · directory · last active):",
+					"Sessions (link · harness · open or archived · directory · last active):",
 					...sessions.flatMap((s) => [
-						`- ${s.id} · ${harnessName(s.harness)} · ${JSON.stringify(s.title)} · ${s.state} · ${s.cwd} · last active ${s.lastActive}`,
+						`- ${s.link} · ${harnessName(s.harness)} · ${s.state} · ${s.cwd} · last active ${s.lastActive}`,
 						...s.matches.map((m) => `  - ${m.in}${m.subagent ? `, in subagent "${m.subagent}"` : ""}${m.at ? `, ${m.at}` : ""}: ${m.text}`),
 					]),
 					...(more > 0 ? [`${more} more match; narrow the query, or raise limit.`] : []),
@@ -564,7 +571,7 @@ const TEXT: { [N in ToolName]: (output: ToolOutput<N>) => string } = {
 			),
 		].join("\n");
 	},
-	session_launch: withId,
+	session_launch: withLink,
 	session_schedule: withId,
 	swb_worktree_fork: withPath,
 	swb_worktree_checkout: withPath,
@@ -597,7 +604,7 @@ export function reply(response: string): { output: { response: string } } {
 /**
  * What a line draws for a call that answered, in place of its output, where the output reads badly as one row: a
  * list's names, a message's receipt. Undefined where the output's response reads well enough. Claude Code's line gets
- * it as source text (summarizeSource), so it uses nothing outside its own body.
+ * it as source text (summarizeSource), so it uses nothing outside its own body but linkTitle, which comes with it.
  */
 export function summarize(
 	name: ToolName,
@@ -606,8 +613,8 @@ export function summarize(
 	home: string,
 ): string | undefined {
 	const short = (path: string) => (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
-	const titles = (rows: { title: string }[], none: string, more = 0) =>
-		rows.length === 0 ? none : `${rows.map((row) => row.title).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+	const titles = (rows: { link: string }[], none: string, more = 0) =>
+		rows.length === 0 ? none : `${rows.map((row) => linkTitle(row.link)).join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 	switch (name) {
 		case "session_list":
 			return titles((output as ToolOutput<"session_list">).sessions, "No other open sessions");
@@ -640,7 +647,7 @@ export function summarize(
 
 /** summarize's source, for Claude Code's line, which takes swb's shared code as text. */
 export function summarizeSource(): string {
-	return summarize.toString();
+	return `(() => {\n${linkTitle.toString()}\nreturn ${summarize.toString()};\n})()`;
 }
 
 /** What a reader's tool prints: the text the reader reads. */

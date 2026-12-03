@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sessionId } from "../../packages/shared/src/index.ts";
 import { host, launched, pane, ready, settled, type } from "./harness/agents.ts";
 import { config, cursorTo, entry, waitState } from "./harness/deck.ts";
 import { AGENT, budgets, gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
@@ -95,9 +96,9 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { output: { id: string } };
-	await settled(s, plainOut.output.id, "plain session idle", 0);
-	const plainId = plainOut.output.id;
+	) as { output: { link: string } };
+	await settled(s, sessionId(plainOut.output.link), "plain session idle", 0);
+	const plainId = sessionId(plainOut.output.link);
 
 	s.swb("drive", "start", "--size", "160x40");
 	await waitState(s, "deck ready", (x) => x.ready);
@@ -167,8 +168,8 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 			stdout: "pipe",
 			stderr: "inherit",
 		}).stdout.text(),
-	) as { output: { id: string } };
-	await settled(s, bystanderOut.output.id, "bystander idle", 0);
+	) as { output: { link: string } };
+	await settled(s, sessionId(bystanderOut.output.link), "bystander idle", 0);
 	await cursorTo(s, gitSession.id);
 	s.keys("m");
 	await waitState(s, "move menu in worktree", (x) => x.mode === "move");
@@ -183,7 +184,7 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 	expect(existsSync(deckWt)).toBe(true);
 
 	// Archive the bystander, then Merge succeeds cleanly and returns session to main.
-	s.swb("archive", bystanderOut.output.id);
+	s.swb("archive", sessionId(bystanderOut.output.link));
 	await cursorTo(s, gitSession.id);
 	s.keys("m");
 	await waitState(s, "move menu in worktree after archive", (x) => x.mode === "move");

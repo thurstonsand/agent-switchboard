@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pane, ready, settled, type } from "../harness/agents.ts";
 import { entry, launched } from "../harness/deck.ts";
-import { git, gitRepo, gitWorktree, type Scenario, until } from "../harness/index.ts";
+import { git, gitRepo, gitWorktree, launchedId, type Scenario, until } from "../harness/index.ts";
 import { swbIn } from "../harness/schedules.ts";
 import { piScenario } from "./harness.ts";
 
@@ -36,7 +36,7 @@ for (const harness of ["pi"] as ("pi" | "claude" | "codex")[]) {
 			});
 			const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
 			expect({ code, err }).toEqual({ code: 0, err: "" });
-			const id = JSON.parse(out).output.id as string;
+			const id = launchedId(out);
 			await settled(s, id, `${label} ready`, since);
 			return id;
 		};
@@ -82,7 +82,9 @@ for (const harness of ["pi"] as ("pi" | "claude" | "codex")[]) {
 			stderr: "pipe",
 		});
 		expect(search.exitCode).toBe(0);
-		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(expect.objectContaining({ id, state: "archived" }));
+		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(
+			expect.objectContaining({ link: expect.stringContaining(`/s/${id})`), state: "archived" }),
+		);
 		for (const [resumed, marker, previous] of [
 			[id, "linked", subdir],
 			[child, "child", tree],
