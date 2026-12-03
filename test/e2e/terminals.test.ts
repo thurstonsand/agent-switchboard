@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DeckState } from "../../packages/cli/src/deck/protocol.ts";
 import { replied } from "./harness/agents.ts";
 import { config, cursorTo, seed, state, terminal, waitState } from "./harness/deck.ts";
-import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -170,4 +172,29 @@ test("every swb attaches its terminal to the one Deck: swb open in one moves it 
 	await waitState(s, "no focused terminal", (x) => !x.terminalFocused);
 	s.swb("drive", "focus", "in");
 	await waitState(s, "the drive terminal focused", (x) => x.terminalFocused);
+});
+
+test("a working session's frames reach the terminal synchronized through both tmux layers, with nothing drawn outside one", async () => {
+	s = scenario("phase2", "synchronized");
+	s.swb("drive", "start", "--", "new");
+	await waitState(s, "the new agent live with the keyboard", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
+	// What the Deck writes to the terminal, while the agent's spinner redraws through both tmux servers.
+	const stream = join(s.root, "terminal.bin");
+	s.tmux(s.servers.drive, "pipe-pane", "-O", "-t", "=drive:", `cat > ${stream}`);
+	s.keys("-l", "hold sync", "Enter");
+	await until(() => s.signal("sync.entered") !== "", budgets.settle, "the held turn");
+	await Bun.sleep(1500);
+	release(s, "sync");
+	await until(() => s.screen().includes("released sync"), budgets.settle, "the turn's end");
+	s.tmux(s.servers.drive, "pipe-pane", "-t", "=drive:");
+	const bytes = readFileSync(stream, "latin1");
+	const esc = String.fromCharCode(27);
+	const frames = bytes.match(new RegExp(`${esc}\\[\\?2026h`, "g"))?.length ?? 0;
+	// Codex writes a frame in several writes, so tmux can end its own frame mid-way and then move and show the cursor
+	// outside one: harmless, as long as nothing is drawn there.
+	const outside = bytes
+		.replace(new RegExp(`${esc}\\[\\?2026h[\\s\\S]*?${esc}\\[\\?2026l`, "g"), "")
+		.replace(new RegExp(`${esc}\\[[0-9;?]*[A-Za-z]|\\x0f`, "g"), "");
+	expect(frames).toBeGreaterThan(5);
+	expect(outside).toBe("");
 });
