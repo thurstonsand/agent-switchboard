@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"dependencies": {
-		"@earendil-works/pi-tui": "^1.7.0",
+		"@earendil-works/pi-tui": "^1.8.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"@swb/shared": "workspace:*",
 		"croner": "11.0.1",
