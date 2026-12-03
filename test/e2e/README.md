@@ -6,10 +6,14 @@ Every scenario runs its harnesses from `node_modules`, at the exact versions pac
 
 A machine whose managed settings send Claude Code or Codex to a model provider of their own, as a company Mac's may, can't run them against the fakes: the scenario fails at once, naming the file. Run the suite on a machine without them.
 
+<!-- swb:pi -->
+
 Everything pi needs lives in `test/e2e/pi`, and nothing outside it imports from there, so `scripts/drop-pi.ts` can delete it whole:
 
 - `harness.ts` sets pi up in a scenario that names it among its harnesses, and `piScenario` makes one with pi's packages: pi-sessions and pi-wt from `node_modules`, at the versions bun.lock pins, or the checkouts `SWB_E2E_PI_SESSIONS` and `SWB_E2E_PI_WT` name. `SWB_E2E_PI_CLI` points pi at a checkout.
 - `extension.ts` registers pi-ai's faux provider, which scripts pi's turns offline at zero token cost.
 - The tests and tapes that are about pi, or need it beside Claude Code and Codex.
+
+<!-- /swb:pi -->
 
 A scenario that names a harness besides Claude Code and Codex gets that harness's setup from `test/e2e/<harness>/harness.ts`, and the tape scripts take its `directors.ts` and `tapes/` for every harness swb has.
