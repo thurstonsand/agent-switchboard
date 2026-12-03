@@ -89,9 +89,9 @@ test("M-a v splits the Stage equally between editor and the agent; M-a h and l w
 	s.keys("M-a", "h", "M-a", "h");
 	await waitState(s, "roster", (x) => x.focus === "roster");
 	const hidden = await prefixKeys(s, "M-a", "z", "M-a z hides the roster", (x) => x.layout.rosterHidden && x.focus === "stage");
-	const [shownEditor, shownPi] = panes(s) as [Pane, Pane];
+	const [shownEditor, shownAgent] = panes(s) as [Pane, Pane];
 	expect(panes(s).length).toBe(2);
-	expect(shownEditor.width + shownPi.width + 1).toBe(200);
+	expect(shownEditor.width + shownAgent.width + 1).toBe(200);
 	expect(activePane(s)).toBe(1);
 	expect(hidden.layout.split).toBe(true);
 	s.save("split-hidden.txt", s.screen());
@@ -119,8 +119,8 @@ test("M-a v splits the Stage equally between editor and the agent; M-a h and l w
 	s.keys("M-a", "v");
 	await waitState(s, "split from the editor, keyboard on the editor", (x) => x.layout.split && x.focus === "editor");
 	s.keys("M-a", "l", "M-a", "v");
-	const toPi = await waitState(s, "split left for the agent", (x) => !x.layout.split && x.staged.view === "agent");
-	expect(toPi).toMatchObject({ focus: "stage", staged: { savedView: "agent" } });
+	const toAgent = await waitState(s, "split left for the agent", (x) => !x.layout.split && x.staged.view === "agent");
+	expect(toAgent).toMatchObject({ focus: "stage", staged: { savedView: "agent" } });
 	await until(() => s.screen().includes("hello"), budgets.settle, "the agent full width");
 	s.save("left-for-agent.txt", s.screen());
 });
@@ -465,9 +465,9 @@ test("the shell opens beside a wide agent and below a tall one, keeps its side w
 	// Splitting with the shell beside still halves the Stage, and the shell goes under the agent.
 	st = await prefixKeys(s, "M-a", "v", "split, the shell below the agent", (x) => x.layout.split && x.layout.shell === "below");
 	await until(() => boxes(s).length === 4, budgets.settle, "four panes");
-	const [, splitEditor, splitPi, splitShell] = boxes(s) as [Box, Box, Box, Box];
-	expect(Math.abs(splitEditor.width - splitPi.width)).toBeLessThanOrEqual(1);
-	expect(splitShell.left).toBe(splitPi.left);
+	const [, splitEditor, splitAgent, splitShell] = boxes(s) as [Box, Box, Box, Box];
+	expect(Math.abs(splitEditor.width - splitAgent.width)).toBeLessThanOrEqual(1);
+	expect(splitShell.left).toBe(splitAgent.left);
 	// tmux takes M-a l to whichever of the agent and the shell had the keyboard last.
 	if ((await prefixKeys(s, "M-a", "l", "M-a l off the editor", (x) => x.focus !== "editor")).focus !== "shell")
 		await prefixKeys(s, "M-a", "j", "M-a j to the shell", (x) => x.focus === "shell");
@@ -478,8 +478,8 @@ test("the shell opens beside a wide agent and below a tall one, keeps its side w
 		"split left, the shell beside the agent with the keyboard",
 		(x) => !x.layout.split && x.layout.shell === "beside" && x.focus === "shell",
 	);
-	const [, wholePi, wholeShell] = boxes(s) as [Box, Box, Box];
-	expect(Math.abs(wholePi.width - wholeShell.width)).toBeLessThanOrEqual(1);
+	const [, wholeAgent, wholeShell] = boxes(s) as [Box, Box, Box];
+	expect(Math.abs(wholeAgent.width - wholeShell.width)).toBeLessThanOrEqual(1);
 
 	config(s, 'editor = "cat -v"\nshell_position = "below"\n');
 	await waitState(s, "shell_position below moves it", (x) => x.layout.shell === "below" && x.focus === "shell");

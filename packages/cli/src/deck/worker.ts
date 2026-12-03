@@ -418,7 +418,7 @@ function reap(snap: Snapshot, staged: Map<string, boolean>, reaped: Map<string, 
 		if (now - lastTouched < config.reapAfterMs) continue;
 		const pane = hostPane(entry.host);
 		if (!pane) continue;
-		// SIGTERM rather than closing the pane, so pi's and Claude's lines save any draft; Codex's is lost. See stopPis.
+		// SIGTERM rather than closing the pane, so pi's and Claude's lines save any draft; Codex's is lost. See stopAgents.
 		tmuxTry(
 			SESSIONS,
 			"if-shell",
