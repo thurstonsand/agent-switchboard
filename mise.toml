@@ -16,7 +16,7 @@ node = "26.13.1"
 # VHS records with ttyd and ffmpeg, which pixi installs from pixi.lock.
 pixi = "0.85.0"
 "github:thurstonsand/wt" = "1.17.0"
-"aqua:neovim/neovim" = "0.12.6"
+"aqua:neovim/neovim" = "0.12.7"
 hk = "2.14.0"
 # hk's check and fix hooks run jactionlint, which runs shellcheck over every `run:` script. Renovate
 # does not know mise's `jactionlint` shorthand, so the backend is spelled out.
