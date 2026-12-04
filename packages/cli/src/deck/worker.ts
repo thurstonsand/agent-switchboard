@@ -647,7 +647,7 @@ async function handle(message: ToWorker): Promise<void> {
 					worktrees.clear();
 					done(message.req, null);
 				} else {
-					const { refused, stopped } = archive(db, message.ids);
+					const { refused, stopped } = archive(db, message.ids, null);
 					done(message.req, refused?.message ?? null);
 					stopped.catch((error: Error) => post({ type: "stopFailed", text: error.message }));
 				}

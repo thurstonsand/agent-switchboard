@@ -6,7 +6,7 @@ import { reply, type ToolArgs, type ToolResult } from "@swb/shared/tools";
 import { type SessionState, sessionState } from "./derive.ts";
 import { SwbError } from "./errors.ts";
 import { trustClaudeFolder } from "./lines.ts";
-import { applyMoveNow, assertWorktreeSafeToModify, ensureSessionsServer, liveRuntimeOf } from "./sessions.ts";
+import { applyMoveNow, assertWorktreeSafeToModify, ensureSessionsServer, liveRuntimeOf, restart } from "./sessions.ts";
 import { setPendingMove } from "./store.ts";
 import { SESSIONS, tmuxTry } from "./tmux.ts";
 import {
@@ -113,13 +113,18 @@ async function scheduleAgentMove(
 ): Promise<void> {
 	const canonical = realpathSync(dest);
 	if (session.harness === "claude") await trustClaudeFolder(canonical);
-	const move: PendingMove = {
-		cwd: canonical,
-		prompt: options.prompt ?? `Session moved to ${canonical}.`,
-		...(options.postOp ? { postOp: options.postOp } : {}),
-	};
-	recordTx(db, () => setPendingMove(db, session.id, move, "continue"));
-	ensureSessionsServer();
+	const said = options.prompt ?? `Session moved to ${canonical}.`;
+	const postOp = options.postOp ? { postOp: options.postOp } : {};
+	// Read with the write, so a turn settling meanwhile either sees the move and quits for it, or is over and moves now.
+	// The turn is only over when Esc ended it under this call: the session moves, and stays idle, as Esc left it.
+	const over = recordTx(db, () => {
+		const over = db.get("SELECT phase FROM sessions WHERE session_id = ?", session.id)?.phase === "idle";
+		const move: PendingMove = { cwd: canonical, ...(over ? { notice: said } : { prompt: said }), ...postOp };
+		setPendingMove(db, session.id, move, over ? "idle" : "continue");
+		return over;
+	});
+	if (over) restart(db, session.id, "idle");
+	else ensureSessionsServer();
 }
 
 /** Schedules an idle move for an in-harness slash command (/mv or /wt); optional `stopHost` SIGTERMs Claude cleanly. */

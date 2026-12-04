@@ -1079,8 +1079,8 @@ export async function archiveWorktree(
 		});
 	});
 	if (stopping.length > 0) stopAgents(stopping);
-	const path = recordTx(db, () => {
-		const { tree, inside, all } = check(false);
+	const { path, self } = recordTx(db, () => {
+		const { tree, inside, all, hosts } = check(false);
 		if (all.some((s) => selected.has(s.id) && s.id !== from && s.live))
 			throw new SwbError("a selected session restarted; retry archiving before deleting its worktree");
 		// This swb command (or Deck worker) can itself have started inside the checkout it is removing.
@@ -1092,8 +1092,11 @@ export async function archiveWorktree(
 		});
 		if (result.exitCode !== 0) throw new SwbError(`worktree not deleted: ${result.stderr.toString().trim()}`);
 		for (const id of selected) markArchived(db, id);
-		return tree.path;
+		// The caller's line quits as its turn ends, unless Esc ended it before this call did.
+		const over = from !== null && selected.has(from) && db.get("SELECT phase FROM sessions WHERE session_id = ?", from)?.phase === "idle";
+		return { path: tree.path, self: over ? liveRuntime(db, from, hosts) : null };
 	});
+	if (self) stopAgents([self]);
 	gc(db);
 	return path;
 }
@@ -1103,7 +1106,7 @@ export async function archiveWorktree(
  * take seconds; editors nobody needs any more go at once. Of several, the rest are archived and `refused` says why
  * the others weren't. `stopped` settles once the harnesses are gone, rejecting with any that had to be closed.
  */
-export function archive(db: Db, ids: string[]): { refused: SwbError | null; stopped: Promise<void> } {
+export function archive(db: Db, ids: string[], from: string | null): { refused: SwbError | null; stopped: Promise<void> } {
 	const hosts = new Set(listHosts().map(([host]) => host as string));
 	const quitting: { runtime: RuntimeRow; name: string }[] = [];
 	const refused: string[] = [];
@@ -1113,7 +1116,12 @@ export function archive(db: Db, ids: string[]): { refused: SwbError | null; stop
 				const session = db.get("SELECT phase FROM sessions WHERE session_id = ?", id);
 				if (!session) throw new SwbError(`no session ${id}`);
 				const runtime = liveRuntime(db, id, hosts);
-				if (runtime && session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
+				if (runtime && session.phase !== "idle") {
+					if (id !== from) throw new SwbError("turn running: wait for it to complete");
+					// The caller's line quits as this turn ends.
+					markArchived(db, id);
+					return null;
+				}
 				markArchived(db, id);
 				return runtime;
 			});

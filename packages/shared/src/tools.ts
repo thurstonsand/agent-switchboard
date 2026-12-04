@@ -10,7 +10,9 @@ import { harnessName } from "./mailbox.ts";
 
 /**
  * `label`: what a call's row in the transcript names it by. `output`: the shape of its structured content. `readOnly`: it
- * only reads, so it neither competes with a harness's own tools nor steers the turn, and a code-mode script may call it.
+ * only reads, so it neither competes with a harness's own tools nor steers the turn, a code-mode script may call it, and
+ * it stops on Esc. Any other call runs to the end once started: a change stopped halfway, a worktree deleted before its
+ * archive is recorded, is worse than one that finishes.
  * `destructive`: it removes a worktree or branch. `deferred`: loaded on demand behind tool_search / ToolSearch rather
  * than upfront.
  */

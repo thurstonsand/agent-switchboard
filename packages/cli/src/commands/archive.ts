@@ -38,7 +38,7 @@ export async function archive(args: string[]): Promise<void> {
 		for (const p of pending) console.log(`  ◷ ${p.scheduleLabel} · ${clockTime(p.nextAt)}`);
 		if (!/^y(es)?$/i.test(prompt("Archive it? [y/N]")?.trim() ?? "")) throw new SwbError("not archived");
 	}
-	const { refused, stopped } = archiveSession(db, [id]);
+	const { refused, stopped } = archiveSession(db, [id], null);
 	if (refused) throw refused;
 	await stopped;
 }

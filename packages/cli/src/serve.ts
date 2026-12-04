@@ -1,5 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import type { ToolResult } from "@swb/shared/tools";
+import { TOOLS, type ToolResult } from "@swb/shared/tools";
 import { type Endpoint, endpointUrl, savedEndpoint, saveEndpoint } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";
 import { type CallTool, type McpHarness, type ToolGroup, toolServer } from "./mcp.ts";
@@ -19,7 +19,7 @@ const SERVERS: Record<string, [McpHarness, ToolGroup]> = {
 	"/codex/swb_workspace": ["codex", "deferred"],
 };
 
-/** Runs one call as `swb __call`, stopping it when its harness stops waiting. */
+/** Runs one call as `swb __call`, unless its harness stopped waiting already, and stops a read once it does. */
 const callOut = async (cwd: string, ...[name, args, caller, callId, signal]: Parameters<CallTool>): Promise<ToolResult> => {
 	signal.throwIfAborted();
 	const who = "from" in caller ? ["--from", caller.from] : ["--host", caller.host];
@@ -30,7 +30,7 @@ const callOut = async (cwd: string, ...[name, args, caller, callId, signal]: Par
 		stderr: "pipe",
 	});
 	const stop = () => child.kill("SIGTERM");
-	signal.addEventListener("abort", stop, { once: true });
+	if (TOOLS[name].readOnly) signal.addEventListener("abort", stop, { once: true });
 	try {
 		const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
 		if (code !== 0) throw new SwbError(err.trim().replace(/^swb: /, "") || `swb __call ${name} exited ${code}`);

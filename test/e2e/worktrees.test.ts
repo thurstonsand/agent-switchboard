@@ -211,6 +211,33 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 	expect(existsSync(join(project, "dirty.txt"))).toBe(true);
 });
 
+for (const harness of ["claude", "codex"] as const)
+	test(`${harness}: Esc while a worktree fork that moves the session runs doesn't stop it halfway, and the move lands`, async () => {
+		s = scenario("worktrees", `escape-fork-${harness}`, { harnesses: [harness] });
+		gitRepo(s, s.project);
+		const hooked = join(s.root, "hooked");
+		const hook = join(s.project, ".git/hooks/post-checkout");
+		writeFileSync(hook, `#!/bin/sh\ntouch ${hooked}\nsleep 4\n`, { mode: 0o755 });
+		const { id } = await launched(s, harness, "reply ready");
+		const before = pid(id);
+		type(s, id, `discover swb_worktree_fork ${JSON.stringify({ name: "esc-wt", clean: true, move_session: true })}`);
+		await until(() => existsSync(hooked), ready, "the fork's checkout hook running");
+		s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, id)), "Escape");
+		const asked = s.requests(harness).length;
+		await until(
+			() => {
+				const e = entry(s, id);
+				return e.live && e.activity === "idle" && e.branch === "esc-wt" && pid(id) !== before;
+			},
+			ready,
+			"the session moved into esc-wt despite Esc",
+		);
+		// Stopped stays idle: the move doesn't carry the turn Esc ended back on.
+		await Bun.sleep(2000);
+		expect(s.requests(harness).length).toBe(asked);
+		s.save("escaped.txt", pane(s, id));
+	});
+
 test("an Operator forks a worktree in the repository it names, stays put, and launches a session there", async () => {
 	s = scenario("worktrees", "operator");
 	gitRepo(s, s.project);

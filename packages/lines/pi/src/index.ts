@@ -556,8 +556,7 @@ export default function (pi: ExtensionAPI) {
 				proc.launch.bin,
 				["__call", name, "--from", self(ctx), "--call-id", toolCallId],
 				JSON.stringify(args),
-				// Only a read stops on Esc: a change stopped halfway, a worktree deleted before its archive is recorded, is worse.
-				name === "session_search" ? signal : undefined,
+				TOOLS[name].readOnly ? signal : undefined,
 			),
 	) => {
 		if (!proc.offers.has(name)) return;

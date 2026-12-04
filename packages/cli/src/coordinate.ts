@@ -363,19 +363,25 @@ export async function update(db: Db, from: string, id: string, change: Update): 
 /**
  * Restarts a session's harness on its conversation, so it reads its configuration afresh. This session, or another
  * asked to wait, goes when its turn ends: its line quits, and the clock starts it again. Another told to continue goes
- * at once, a running turn and all, which it then picks back up. `from` is null for a person.
+ * at once, a running turn and all, which it then picks back up. One whose turn is over goes at once too; this session's
+ * is only over when Esc ended it under this call, and it comes back idle, as Esc left it. `from` is null for a person.
  */
 export function reload(db: Db, from: string | null, id: string, mode: ReloadMode): string {
 	const target = sessionState(db, id);
 	const name = from === id ? "This session" : `"${displayName(target)}"`;
 	if (!target.open) throw new SwbError(`${name} is archived; unarchive it first`);
 	if (!target.live && mode === "idle") return `${name} reads its configuration afresh when its next turn starts.`;
+	let then = mode;
 	// Read with the write, so a turn settling meanwhile either sees the reload and quits for it, or is over and restarts now.
 	const waits =
 		target.live &&
 		recordTx(db, () => {
 			const phase = db.get("SELECT phase FROM sessions WHERE session_id = ?", id)?.phase;
-			if (from !== id && (mode === "continue" || phase === "idle")) return false;
+			if (phase === "idle") {
+				if (from === id) then = "idle";
+				return false;
+			}
+			if (from !== id && mode === "continue") return false;
 			// A reload waiting to carry on still does when asked again to come back idle.
 			const pending = db.get(`SELECT reload FROM marks WHERE session_id = ? AND ${RELOAD_UNSTARTED}`, id)?.reload;
 			if (pending !== "continue") setReload(db, id, mode);
@@ -385,7 +391,7 @@ export function reload(db: Db, from: string | null, id: string, mode: ReloadMode
 		return from === id
 			? "This session restarts when this turn ends: end it now with a brief final message."
 			: `${name} restarts when its turn ends.`;
-	restart(db, id, mode);
+	restart(db, id, then);
 	return `Restarted ${name}.`;
 }
 
@@ -434,11 +440,11 @@ async function archiveRun(db: Db, from: string, plan: ArchivePlan, deleteWorktre
 			cancelTurns ? cancel : null,
 		);
 	} else {
-		if (members.some((s) => s.id === from)) recordTx(db, () => markArchived(db, from));
 		for (const s of cancelling) recordTx(db, () => markArchived(db, s.id));
 		const { refused, stopped } = archive(
 			db,
-			members.filter((s) => s.id !== from && !cancelling.includes(s)).map((s) => s.id),
+			members.filter((s) => !cancelling.includes(s)).map((s) => s.id),
+			from,
 		);
 		// Archived either way: a harness swb had to close is news alongside that, not a failure of it.
 		closed = await stopped.then(
