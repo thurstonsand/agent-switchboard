@@ -98,8 +98,7 @@ test("managed pi yields recall to swb, keeps subagents, and stays yielded after 
 	// The subagent's conversation is the parent's evidence: search finds the parent, in the subagent.
 	const found = await until(
 		() => {
-			const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", "nobody"], { env: s.env, stdin: Buffer.from('"child recall"') });
-			const out = search.stdout.toString();
+			const out = s.call("session_search", "nobody", { query: '"child recall"' });
 			return out.includes('"subagent":"child recall"') && out;
 		},
 		budgets.ready,

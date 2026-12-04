@@ -296,9 +296,8 @@ for (const version of ["v1", "v2"] as const)
 		expect(read).toContain("SWB-codex-child");
 		expect(read).not.toContain("parent ready");
 
-		const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", "nobody"], { env: s.env, stdin: Buffer.from('"SWB-codex-child"') });
-		const [found] = (JSON.parse(search.stdout.toString()) as { output: { sessions: { matches: { subagent?: string }[] }[] } }).output
-			.sessions;
+		const search = s.call("session_search", "nobody", { query: '"SWB-codex-child"' });
+		const [found] = (JSON.parse(search) as { output: { sessions: { matches: { subagent?: string }[] }[] } }).output.sessions;
 		expect(found?.matches.some((m) => m.subagent === line?.[2])).toBe(true);
 		expect(s.ls().map((e) => e.id)).toEqual([parent.id]);
 		// Its parent's spawn call reads without the token, which says nothing to anyone but OpenAI.

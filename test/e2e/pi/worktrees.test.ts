@@ -26,14 +26,7 @@ afterEach(async () => {
 const pid = (id: string) => s.query<{ pid: number }>("select pid from runtimes where session_id = ?", id)[0]?.pid;
 
 function setGroup(id: string, group: string | null): void {
-	const proc = Bun.spawnSync([`${s.bin}/swb`, "update", "--from", id], {
-		env: s.env,
-		cwd: s.project,
-		stdin: new Blob([JSON.stringify({ group })]),
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	if (proc.exitCode !== 0) throw new Error(`swb update group failed: ${proc.stderr.toString()}`);
+	s.call("swb_update_session", id, { group });
 }
 
 function transcript(id: string): string {

@@ -48,7 +48,7 @@ export const cli = suite({
 			primary: "exit",
 			runs: 15,
 			sample: async ({ s }, { from }) => {
-				const { t0, ms } = await exits(s, ["list", "--from", from]);
+				const { t0, ms } = await exits(s, ["__call", "session_list", "--from", from], "{}");
 				return { t0, metrics: { exit: ms } };
 			},
 		},

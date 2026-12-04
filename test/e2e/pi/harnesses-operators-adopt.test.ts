@@ -144,10 +144,7 @@ test("swb adopt --all tracks every session pi, Claude Code, and Codex ran outsid
 	expect(entry(s, tracked.id).archivedAt).toBeNull();
 
 	// Every one is in the index, the Codex subagent's reply under its parent.
-	const found = (query: string) => {
-		const out = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", "nobody"], { env: s.env, stdin: Buffer.from(query) });
-		return out.stdout.toString();
-	};
+	const found = (query: string) => s.call("session_search", "nobody", { query });
 	for (const marker of ["pi", "gone", "claude", "handoff", "review"])
 		expect(found(`SWB-import-${marker}`)).toContain(`SWB-import-${marker}`);
 	expect(found("SWB-import-child")).toContain('"subagent":"imported"');

@@ -803,7 +803,7 @@ export function historyStep(step: -1 | 1): number {
 	return -1;
 }
 
-/** Shows that session as `swb show` does: from the roster the cursor goes to it, and from the Stage it's focused, waking it. */
+/** Shows that session as swb_show_session does: from the roster the cursor goes to it, and from the Stage it's focused, waking it. */
 function goHistory(step: -1 | 1): void {
 	const i = historyStep(step);
 	if (i === -1) {
@@ -1258,7 +1258,7 @@ async function clip(text: string): Promise<void> {
 	if (code !== 0) throw new Error(stderr.trim() || `${m.config.clipboard} exited ${code}`);
 }
 
-/** `swb open` and `swb show`: select a session wherever it is, opening the section, project, and families that hide it. */
+/** `swb open` and swb_show_session: select a session wherever it is, opening the section, project, and families that hide it. */
 function reveal(id: string): void {
 	const e = m.entries.get(id);
 	if (!e) {

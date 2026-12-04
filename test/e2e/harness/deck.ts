@@ -153,7 +153,7 @@ export async function seed(s: Scenario, ...conversations: { turns: string[]; tit
 			);
 		}
 		if (title) {
-			swbFrom(s, id, "update", { title });
+			s.call("swb_update_session", id, { title });
 			await until(() => entry(s, id)?.title === title, budgets.settle, `${title} titled`);
 		}
 		await until(() => s.ls().some((row) => row.id === id && row.activity === "idle" && row.unseen), budgets.settle, "idle and Unseen");
@@ -164,17 +164,6 @@ export async function seed(s: Scenario, ...conversations: { turns: string[]; tit
 	// The scenario's first Deck starts where a fresh one would, on the newest session.
 	s.query("DELETE FROM deck_layout");
 	return ids;
-}
-
-/** Runs an swb line command as session `from`'s agent would, with `body` as its JSON input; throws on a non-zero exit. */
-export function swbFrom(s: Scenario, from: string, command: string, body: Record<string, unknown>): string {
-	const run = Bun.spawnSync([`${s.bin}/swb`, command, "--from", from], {
-		env: s.env,
-		cwd: s.project,
-		stdin: Buffer.from(JSON.stringify(body)),
-	});
-	if (run.exitCode !== 0) throw new Error(`swb ${command} --from ${from}: ${run.stderr.toString()}`);
-	return run.stdout.toString();
 }
 
 /** The start of a session's row as the roster draws it: its title, or with none its id. */

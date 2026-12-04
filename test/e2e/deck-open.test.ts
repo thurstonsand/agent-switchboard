@@ -85,7 +85,7 @@ test("swb_show_session moves the Deck onto the session it names while the Deck s
 
 	// The caller runs on, but the Deck has moved off it, so it has nothing to switch.
 	expect(entry(s, caller).live).toBe(true);
-	const unseen = s.swbTry("show", b, "--from", caller);
+	const unseen = s.callTry("swb_show_session", caller, { session: b });
 	expect(unseen.code).not.toBe(0);
 	expect(unseen.err).toContain("the Deck isn't showing this session");
 	expect(state(s)).toMatchObject({ cursor: a, staged: { id: a } });

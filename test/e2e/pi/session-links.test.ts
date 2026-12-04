@@ -16,7 +16,7 @@ test("a click on a session's link in pi's reply goes to that session", async () 
 	s = piScenario("links", "session-links-pi");
 	const target = await launched(s, "reply here", { cwd: s.project, title: "Fix login redirect loop" });
 	const scout = await launched(s, "reply ready", { cwd: s.project, title: "Scout" });
-	const listed = JSON.parse(s.swb("list", "--from", scout)) as { output: { sessions: { link: string }[] } };
+	const listed = JSON.parse(s.call("session_list", scout)) as { output: { sessions: { link: string }[] } };
 	const link = listed.output.sessions.find((x) => x.link.includes(target))?.link as string;
 	const since = type(s, scout, `reply Start with ${link}.`);
 	await settled(s, scout, "the link in pi's reply", since);

@@ -74,15 +74,8 @@ for (const harness of ["pi"] as ("pi" | "claude" | "codex")[]) {
 		expect(existsSync(tree)).toBe(false);
 		expect(git(s, s.project, "branch", "--list", "feature").trim()).toBe("feature");
 		expect(git(s, s.project, "worktree", "list", "--porcelain")).not.toContain(tree);
-		const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", main], {
-			env: s.env,
-			cwd: s.project,
-			stdin: Buffer.from('"tool done" archived:yes'),
-			stdout: "pipe",
-			stderr: "pipe",
-		});
-		expect(search.exitCode).toBe(0);
-		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(
+		const search = s.call("session_search", main, { query: '"tool done" archived:yes' });
+		expect(JSON.parse(search).output.sessions).toContainEqual(
 			expect.objectContaining({ link: expect.stringContaining(`/s/${id})`), state: "archived" }),
 		);
 		for (const [resumed, marker, previous] of [
@@ -125,11 +118,18 @@ test("family deletion cancels a running child before removal, and missing Projec
 	const child = await launched(s, "reply child", { cwd: tree, from: id });
 	type(s, child, "hold still-working");
 	await until(() => s.signal("still-working.entered") !== "", ready, "child running");
-	const refused = await swbIn(s, '{"archived":true,"family":true,"delete_worktree":true}', "update", "--from", id);
-	expect(refused.code).not.toBe(0);
+	const refused = await swbIn(s, '{"archived":true,"family":true,"delete_worktree":true}', "__call", "swb_update_session", "--from", id);
+	expect(refused.err).toContain("Archive anyway with cancel_turns.");
 	expect(existsSync(tree)).toBe(true);
 	writeFileSync(join(s.home, "e2e-signals/cancel.hold"), "");
-	const archiving = swbIn(s, '{"archived":true,"family":true,"delete_worktree":true,"cancel_turns":true}', "update", "--from", id);
+	const archiving = swbIn(
+		s,
+		'{"archived":true,"family":true,"delete_worktree":true,"cancel_turns":true}',
+		"__call",
+		"swb_update_session",
+		"--from",
+		id,
+	);
 	await until(() => s.signal("cancel.entered") !== "", ready, "child cancellation in progress");
 	expect(existsSync(tree)).toBe(true);
 	expect(entry(s, id).open).toBe(true);

@@ -120,9 +120,9 @@ test("an invalid saved recurrence is cancelled and reported without blocking ano
 	await until(() => pane(s, pi.id).includes(warning), budgets.settle, "the invalid recurrence warning visible in Pi");
 	await replied(s, pi.id, "valid_payload", "the other due recurrence delivered", since);
 	expect(transcript(recipient.id)).not.toContain("reply broken_payload");
-	const stopped = s.swbTry("unschedule", broken.output.id, "--from", pi.id);
+	const stopped = s.callTry("session_unschedule", pi.id, { schedule: broken.output.id });
 	expect(stopped.err).toContain(`schedule ${broken.output.id} is already cancelled`);
-	const listed = JSON.parse(s.swb("list-schedules", "--from", pi.id));
+	const listed = JSON.parse(s.call("session_list_schedules", pi.id));
 	expect(listed.output.schedules).toEqual([expect.objectContaining({ id: valid.output.id, next: expect.any(String) })]);
 	expect(s.query<{ next_at: number }>("select next_at from schedules where id = ?", valid.output.id)[0]?.next_at).toBeGreaterThan(
 		Date.now(),
@@ -217,8 +217,10 @@ test("a schedule launches a new session, refuses what can't work, unschedules, a
 	const unscheduled = `Unscheduled "in an hour".`;
 	await until(() => pane(s, pi.id).includes(unscheduled), budgets.settle, "unscheduled through session_unschedule");
 	await settled(s, pi.id, "session_unschedule's turn over", since);
-	expect(s.swbTry("unschedule", first.output.id, "--from", pi.id).err.trim()).toBe(`swb: schedule ${first.output.id} is already cancelled`);
-	const listed = JSON.parse(s.swb("list-schedules", "--from", pi.id)) as { output: { schedules: { label: string }[] } };
+	expect(s.callTry("session_unschedule", pi.id, { schedule: first.output.id }).err.trim()).toBe(
+		`swb: schedule ${first.output.id} is already cancelled`,
+	);
+	const listed = JSON.parse(s.call("session_list_schedules", pi.id)) as { output: { schedules: { label: string }[] } };
 	expect(listed.output.schedules.map((x) => x.label)).toEqual(["soon"]);
 
 	// A time without an offset is the machine's local time, as cron's are; one with an offset is that instant.

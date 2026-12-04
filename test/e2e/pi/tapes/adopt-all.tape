@@ -17,8 +17,8 @@ Sleep 2s
 Screenshot ../artifacts/phase6/videos/adopt-all-deck.png
 Type "q"
 Sleep 1s
-Type `echo 'API key' | swb search --from nobody | jq -r .text` Sleep 400ms Enter
-Wait+Screen /in subagent/
+Type `echo '{"query":"API key"}' | swb __call session_search --from nobody | jq -c '.output.sessions[].matches[]'` Sleep 400ms Enter
+Wait+Screen /"subagent":/
 Sleep 2.5s
 Screenshot ../artifacts/phase6/videos/adopt-all.png
 Sleep 1s

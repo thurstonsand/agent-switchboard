@@ -234,7 +234,7 @@ test("an agent that ends its turn on swb_ask_user stays Asking in every harness,
 	expect(pane(s, pi.id)).toContain("Asking: this session is waiting on you");
 	expect(pane(s, claude.id)).toMatch(/Ask *\n\s+⎿ {2}Asking: this session is waiting on you/);
 	expect(pane(s, codex.id)).toContain("└ This session is now marked as requiring a response from the user.");
-	const listed = JSON.parse(s.swb("list", "--from", pi.id)) as { output: { sessions: { link: string }[] } };
+	const listed = JSON.parse(s.call("session_list", pi.id)) as { output: { sessions: { link: string }[] } };
 	expect(listed.output.sessions).toContainEqual(
 		expect.objectContaining({ link: expect.stringContaining(`/s/${claude.id})`), harness: "claude", state: "asking" }),
 	);

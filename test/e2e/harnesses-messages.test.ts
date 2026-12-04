@@ -78,7 +78,7 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 		s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, target.id)));
 		await until(() => !entry(s, target.id).live, budgets.settle, `${harness} dormant`);
 		// Whether its process runs is swb's business: an agent sees it idle, and its message delivered, nothing about waking.
-		const listed = s.swb("list", "--from", sender.id);
+		const listed = s.call("session_list", sender.id);
 		expect((JSON.parse(listed) as { output: { sessions: { link: string }[] } }).output.sessions).toContainEqual(
 			expect.objectContaining({ link: expect.stringContaining(`/s/${target.id})`), harness, state: "idle" }),
 		);

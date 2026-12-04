@@ -45,7 +45,7 @@ test("a session that won't start for its message gets three tries from the clock
 	pastBackoff();
 	await until(() => entry(s, target.id).failedToStart !== null, 30_000, "the target failed to start");
 	expect(entry(s, target.id).failedToStart).toBe("it stopped before it took its messages");
-	const { sessions } = (JSON.parse(s.swb("list", "--from", sender.id)) as { output: { sessions: { link: string; state: string }[] } })
+	const { sessions } = (JSON.parse(s.call("session_list", sender.id)) as { output: { sessions: { link: string; state: string }[] } })
 		.output;
 	expect(sessions.find((x) => x.link.endsWith(`/s/${target.id})`))?.state).toBe("failed to start");
 	// Its message still waits, and the clock starts it no more.

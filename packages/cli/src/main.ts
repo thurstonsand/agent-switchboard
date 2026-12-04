@@ -5,23 +5,7 @@ import { codexHost } from "./codex/host.ts";
 import { adopt } from "./commands/adopt.ts";
 import { archive } from "./commands/archive.ts";
 import { clock } from "./commands/clock.ts";
-import {
-	askUser,
-	launch,
-	list,
-	listSchedules,
-	move,
-	recall,
-	schedule,
-	search,
-	send,
-	show,
-	showFile,
-	unschedule,
-	update,
-	worktree,
-	wtSlash,
-} from "./commands/coordinate.ts";
+import { launch, move, recall, schedule, send, wtSlash } from "./commands/coordinate.ts";
 import { deckCommand, deckNotify } from "./commands/deck.ts";
 import { dirs } from "./commands/dirs.ts";
 import { drive } from "./commands/drive.ts";
@@ -75,9 +59,6 @@ const USAGE = `swb: Agent Switchboard
                                --cron, as swb schedule takes them, it launches then instead, or anew each time the cron fires
   swb send --from ID --to ID [--report-back] [--request-id KEY] [--cancel]
                                message a session; the body on stdin
-  swb list --from ID           every open session but the caller, as a line's tool reads it
-  swb search --from ID [--limit N]
-                               every session's conversation but the caller's, searched, as session_search reads it; the query on stdin
   swb recall begin|search|read ID
                                session_recall's reader, bound to a session: its first message from {"question"}, then its tools,
                                each taking its arguments as JSON on stdin
@@ -85,17 +66,7 @@ const USAGE = `swb: Agent Switchboard
   swb schedule --from ID [--to ID] (--at WHEN | --cron EXPR) --schedule-label TEXT [--report-back] [--snooze] [--request-id KEY]
                                message a session later; the body on stdin. WHEN is ISO 8601: a time, local unless it has an
                                offset, or a duration (PT2H); EXPR is 5-field cron in local time
-  swb list-schedules --from ID
-                               the schedules a session set or receives
-  swb unschedule ID --from ID  cancel a pending schedule
-  swb show ID --from ID [--view agent|editor|split]
-                               switch the Deck, while it shows the caller, to a session, and start it
-  swb show-file PATH --from ID [--line N]
-                               open a file in the caller's Editor, and switch the Deck, while it shows the caller, to it
-  swb update --from ID         swb_update_session as a line calls it; its arguments as JSON on stdin
-  swb worktree OP --from ID    swb_worktree_* as a line calls it; its arguments as JSON on stdin
   swb wt --from ID             /wt slash command; raw arguments on stdin
-  swb ask-user --from ID       swb_ask_user as a line calls it: the caller's turn ends on a question for the user
   swb drive start [--size COLSxROWS] [--theme THEME] [-- swb-args]
   swb drive keys [--delay MS] [-l TEXT]… [KEY…] | capture [--ansi] | theme THEME | focus in|out
             | click X Y | click --on TEXT | wheel up|down X Y | move X Y | drag X1 Y1 X2 Y2 [--hold] | release X Y (0-based cells) | resize COLSxROWS | clipboard | stop
@@ -167,32 +138,14 @@ async function main(args: string[]): Promise<void> {
 			return quit(rest);
 		case "schedule":
 			return schedule(rest);
-		case "list-schedules":
-			return listSchedules(rest);
-		case "unschedule":
-			return unschedule(rest);
-		case "show":
-			return show(rest);
-		case "show-file":
-			return showFile(rest);
-		case "update":
-			return update(rest);
 		case "move":
 			return move(rest);
-		case "worktree":
-			return worktree(rest);
 		case "wt":
 			return wtSlash(rest);
-		case "ask-user":
-			return askUser(rest);
 		case "launch":
 			return launch(rest);
 		case "send":
 			return send(rest);
-		case "list":
-			return list(rest);
-		case "search":
-			return search(rest);
 		case "recall":
 			return recall(rest);
 		case "wake":

@@ -120,7 +120,7 @@ test("an Editor not yet running starts on the Stage first, so its startup prompt
 	s.save("opened.txt", s.screen());
 
 	// With only the Editor on the Stage, the agent's pane is off the Deck, but the Deck still shows its session.
-	s.swb("show-file", "a.ts", "--from", id, "--line", "9");
+	s.call("swb_show_file", id, { path: "a.ts", line: 9 });
 	expect(nvimShows(s)).toBe("a.ts:9 tab 1/1 n");
 	await until(() => banner(s, "a.ts:9") === 1, budgets.settle, "the banner for the second call");
 	expect(state(s).staged.view).toBe("editor");
@@ -133,7 +133,7 @@ test("an Editor not yet running starts on the Stage first, so its startup prompt
 		.filter((line) => line.endsWith("\teditor"))
 		.map((line) => line.split("\t")[0] as string);
 	s.tmux(s.servers.sessions, "set", "-pu", "-t", pane as string, "@swb_socket");
-	const old = s.swbTry("show-file", "a.ts", "--from", id, "--line", "20");
+	const old = s.callTry("swb_show_file", id, { path: "a.ts", line: 20 });
 	expect(old.code).not.toBe(0);
 	expect(old.err).toContain("isn't one swb can open files in; ask the user to quit it");
 	expect(nvimShows(s)).toBe("a.ts:9 tab 1/1 n");

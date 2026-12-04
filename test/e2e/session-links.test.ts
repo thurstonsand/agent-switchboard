@@ -38,7 +38,7 @@ test("a click on a session's link, its label or the URL Codex draws after it, go
 	s.swb("archive", spike);
 	const scout = await launched(s, "reply ready", { cwd: s.project, title: "Scout" });
 	// The link an agent reads, as session_list hands it out.
-	const listed = JSON.parse(s.swb("list", "--from", scout)) as { output: { sessions: { link: string }[] } };
+	const listed = JSON.parse(s.call("session_list", scout)) as { output: { sessions: { link: string }[] } };
 	const link = listed.output.sessions.find((x) => x.link.includes(target))?.link as string;
 	expect(link).toBe(`[↗ *session* › Fix login redirect loop](http://swb.localhost/s/${target})`);
 	const since = type(s, scout, `reply Start with ${link}, not ${sessionLink(spike, "Old auth spike")}.`);

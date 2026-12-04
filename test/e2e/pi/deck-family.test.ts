@@ -50,7 +50,7 @@ test("swb_update_session groups and retitles in one call, pi takes the title as 
 	expect(updated.rows).toContainEqual({ kind: "header", project: "project", group: "auth", expanded: true });
 	// Dormant, alpha's pi hasn't taken the title yet.
 	expect(own(a)).toBe("alpha");
-	const listed = JSON.parse(s.swb("list", "--from", caller)) as { output: { sessions: { link: string }[] } };
+	const listed = JSON.parse(s.call("session_list", caller)) as { output: { sessions: { link: string }[] } };
 	expect(listed.output.sessions).toContainEqual(
 		expect.objectContaining({ link: `[↗ *session* › Auth rewrite](http://swb.localhost/s/${a})`, state: "idle", group: "auth" }),
 	);

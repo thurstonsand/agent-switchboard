@@ -54,15 +54,8 @@ test("Claude Code and Codex told to continue restart mid-turn and pick it back u
 
 	// Codex's turn runs on until it ends, and only then does Codex restart, waiting for its next prompt.
 	const codexPid = pid(codex.id) as number;
-	const proc = Bun.spawn([`${s.bin}/swb`, "update", "--from", claude.id], {
-		env: s.env,
-		cwd: s.project,
-		stdin: new Blob([JSON.stringify({ session: codex.id, reload: "idle" })]),
-		stdout: "pipe",
-	});
-	expect((JSON.parse(await proc.stdout.text()) as { output: { response: string } }).output.response).toContain(
-		"restarts when its turn ends.",
-	);
+	const updated = s.call("swb_update_session", claude.id, { session: codex.id, reload: "idle" });
+	expect((JSON.parse(updated) as { output: { response: string } }).output.response).toContain("restarts when its turn ends.");
 	expect(entry(s, codex.id).reload).toBe("idle");
 	await Bun.sleep(2000);
 	expect(pid(codex.id)).toBe(codexPid);

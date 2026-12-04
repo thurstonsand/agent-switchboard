@@ -109,6 +109,9 @@ export type Scenario = {
 	/** The real swb binary under this scenario's environment, run in the project dir; throws on a non-zero exit. */
 	swb: (...args: string[]) => string;
 	swbTry: (...args: string[]) => { code: number; out: string; err: string };
+	/** A session's call of one of swb's tools, as every harness makes it: `swb __call`; throws on a non-zero exit. */
+	call: (tool: string, from: string, args?: Record<string, unknown>) => string;
+	callTry: (tool: string, from: string, args?: Record<string, unknown>) => { code: number; out: string; err: string };
 	ls: () => LsEntry[];
 	/** A fresh read connection to the scenario's db; the caller closes it. */
 	db: () => Database;
@@ -205,15 +208,26 @@ export function scenario(
 	};
 	const named = { sessions: `swb-${instance}`, drive: `swb-drive-${instance}` };
 	for (const server of Object.values(named)) servers.add(`${env.TMUX_TMPDIR}\0${server}`);
-	const swbTry = (...args: string[]) => {
-		const result = Bun.spawnSync([join(bin, "swb"), ...args], { env, cwd: project, stdout: "pipe", stderr: "pipe" });
+	const swbIn = (args: string[], stdin = "") => {
+		const result = Bun.spawnSync([join(bin, "swb"), ...args], {
+			env,
+			cwd: project,
+			stdin: Buffer.from(stdin),
+			stdout: "pipe",
+			stderr: "pipe",
+		});
 		return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 	};
-	const swb = (...args: string[]) => {
-		const result = swbTry(...args);
+	const checked = (args: string[], result: { code: number; out: string; err: string }) => {
 		if (result.code !== 0) throw new Error(`swb ${args.join(" ")} exited ${result.code}: ${result.err}`);
 		return result.out;
 	};
+	const swbTry = (...args: string[]) => swbIn(args);
+	const swb = (...args: string[]) => checked(args, swbTry(...args));
+	const callTry = (tool: string, from: string, args: Record<string, unknown> = {}) =>
+		swbIn(["__call", tool, "--from", from], JSON.stringify(args));
+	const call = (tool: string, from: string, args: Record<string, unknown> = {}) =>
+		checked(["__call", tool, "--from", from], callTry(tool, from, args));
 	const dbFile = join(home, ".local/state/agent-switchboard/swb.db");
 	const db = () => new Database(dbFile, { readwrite: true, create: false });
 	const query = <T>(sql: string, ...params: (string | number | null)[]): T[] => {
@@ -246,6 +260,8 @@ export function scenario(
 		},
 		swb,
 		swbTry,
+		call,
+		callTry,
 		ls: () => JSON.parse(swb("ls", "--json")) as LsEntry[],
 		db,
 		dbFile,

@@ -25,8 +25,8 @@ Sleep 1.5s
 Type `echo '{"query":"beacon"}' | swb recall search $P | jq -r .text` Sleep 400ms Enter
 Wait+Screen /subagent "find_beacon"/
 Sleep 1.5s
-Type `echo 'beacon hello' | swb search --from nobody | jq -r .text` Sleep 400ms Enter
-Wait+Screen /in subagent/
+Type `echo '{"query":"beacon hello"}' | swb __call session_search --from nobody | jq -c '.output.sessions[].matches[]'` Sleep 400ms Enter
+Wait+Screen /"subagent":/
 Sleep 2.5s
 Screenshot ../artifacts/phase6/videos/codex-subagents.png
 Sleep 1s

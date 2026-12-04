@@ -9,7 +9,7 @@ import { displayName, type SessionState, sessionState, states } from "./derive.t
 import { checkBody, SwbError } from "./errors.ts";
 import { requestedGroup } from "./groups.ts";
 import { presetLaunch } from "./harnesses.ts";
-import { randomHex } from "./sessions.ts";
+import { ensureSessionsServer, randomHex } from "./sessions.ts";
 
 // Schedules deliver a message later, once or on a cron, or launch a new session with it as the briefing. They wait in
 // swb.db; the clock in the sessions server fires them. Snooze is a mark beside them: derive() decides when it holds.
@@ -153,7 +153,7 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult<"ses
 	// Refused now rather than when it fires; it fires on the shortlist as it is then.
 	if (s.launch) await presetLaunch(s.launch, null);
 	// Under the write lock, so a retried call finds its first, and an archive can't land between the check and the insert.
-	return recordTx(db, () => {
+	const result = recordTx(db, () => {
 		if (s.requestId) {
 			const existing = db.get(`SELECT ${COLUMNS} FROM schedules WHERE source_id = ? AND request_id = ?`, s.from, s.requestId);
 			if (existing) {
@@ -196,6 +196,9 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult<"ses
 		if (s.snooze && to !== null) markSnoozed(db, to, now, nextAt);
 		return scheduled(db, rowOf(db, id) as ScheduleRow, s.from, s.snooze);
 	});
+	// Its clock is what fires it, which a reboot or swb quit may have left stopped.
+	ensureSessionsServer();
+	return result;
 }
 
 /** The schedules a session set or receives: pending first, soonest first, then the last ten finished. */

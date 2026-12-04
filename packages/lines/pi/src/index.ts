@@ -187,12 +187,6 @@ function wtCompletions(prefix: string, cwd: string): Promise<AutocompleteItem[] 
 	});
 }
 
-/** A launch's Group as swb's flags take it: omitted, named, or none. */
-function groupFlags(group: string | null | undefined): string[] {
-	if (group === undefined) return [];
-	return group === null ? ["--no-group"] : ["--group", group];
-}
-
 /** Runs swb, feeding it stdin, and parses the JSON it prints, a tool result unless told otherwise; its stderr is the error. */
 function swb<T = ToolResult>(bin: string, args: string[], stdin = "", signal?: AbortSignal): Promise<T> {
 	return new Promise((resolve, reject) => {
@@ -546,10 +540,25 @@ export default function (pi: ExtensionAPI) {
 		name: "worktree",
 		description: WORKTREE_NAMESPACE_DESCRIPTION,
 	};
+	/**
+	 * One of swb's tools, which runs as `swb __call`, the path every harness's calls take, unless `run` says otherwise.
+	 */
 	const tool = (
 		name: ToolName,
 		target: (args: Record<string, unknown>) => string,
-		run: (args: never, ctx: ExtensionContext, toolCallId: string, signal?: AbortSignal) => Promise<ToolResult>,
+		run: (args: never, ctx: ExtensionContext, toolCallId: string, signal?: AbortSignal) => Promise<ToolResult> = (
+			args,
+			ctx,
+			toolCallId,
+			signal,
+		) =>
+			swb(
+				proc.launch.bin,
+				["__call", name, "--from", self(ctx), "--call-id", toolCallId],
+				JSON.stringify(args),
+				// Only a read stops on Esc: a change stopped halfway, a worktree deleted before its archive is recorded, is worse.
+				name === "session_search" ? signal : undefined,
+			),
 	) => {
 		if (!proc.offers.has(name)) return;
 		const spec = TOOLS[name] as ToolSpec;
@@ -644,18 +653,9 @@ export default function (pi: ExtensionAPI) {
 	/** A session id as the roster names it, for a tool call's line. */
 	const titleOf = (ref: unknown) => (typeof ref === "string" ? (recordedTitle(connect(), sessionId(ref)) ?? ref) : "");
 
-	tool(
-		"session_list",
-		() => "",
-		(_args, ctx) => swb(proc.launch.bin, ["list", "--from", self(ctx)]),
-	);
+	tool("session_list", () => "");
 
-	tool(
-		"session_search",
-		(args) => String(args.query ?? ""),
-		(args: { query: string; limit?: number }, ctx, _toolCallId, signal) =>
-			swb(proc.launch.bin, ["search", "--from", self(ctx), ...(args.limit ? ["--limit", String(args.limit)] : [])], args.query, signal),
-	);
+	tool("session_search", (args) => String(args.query ?? ""));
 
 	tool(
 		"session_recall",
@@ -749,123 +749,26 @@ export default function (pi: ExtensionAPI) {
 		},
 	);
 
-	tool(
-		"session_send_message",
-		(args) => titleOf(args.session),
-		(args: { session: string; message: string; report_back: boolean }, ctx, toolCallId) =>
-			swb(
-				proc.launch.bin,
-				["send", "--from", self(ctx), "--to", args.session, "--request-id", toolCallId, ...(args.report_back ? ["--report-back"] : [])],
-				args.message,
-			),
-	);
+	tool("session_send_message", (args) => titleOf(args.session));
 
 	tool(
 		"session_launch",
 		(args) =>
 			`${[args.harness, args.agent, args.model].filter(Boolean).join(" ") || "default"} · ${args.title}${args.schedule_label ? ` · ${args.schedule_label}` : ""}`,
-		(
-			args: {
-				harness?: string;
-				model?: string;
-				effort?: string;
-				agent?: string;
-				briefing: string;
-				cwd?: string;
-				title: string;
-				group?: string | null;
-				report_back: boolean;
-				at?: string;
-				cron?: string;
-				schedule_label?: string;
-			},
-			ctx,
-			toolCallId,
-		) =>
-			swb(
-				proc.launch.bin,
-				[
-					"launch",
-					...(["harness", "model", "effort", "agent"] as const).flatMap((k) => (args[k] ? [`--${k}`, args[k]] : [])),
-					"--from",
-					self(ctx),
-					"--cwd",
-					args.cwd ?? ctx.cwd,
-					"--title",
-					args.title,
-					...groupFlags(args.group),
-					...(args.report_back ? ["--report-back"] : []),
-					...(args.at !== undefined ? ["--at", args.at] : []),
-					...(args.cron !== undefined ? ["--cron", args.cron] : []),
-					...(args.schedule_label !== undefined ? ["--schedule-label", args.schedule_label] : []),
-					"--request-id",
-					toolCallId,
-				],
-				args.briefing,
-			),
 	);
 
 	tool(
 		"session_schedule",
 		(args) => `${args.session ? titleOf(args.session) : "this session"} · ${args.schedule_label}${args.snooze ? " · snooze" : ""}`,
-		(
-			args: {
-				message: string;
-				at?: string;
-				cron?: string;
-				schedule_label: string;
-				session?: string;
-				report_back?: boolean;
-				snooze?: boolean;
-			},
-			ctx,
-			toolCallId,
-		) =>
-			swb(
-				proc.launch.bin,
-				[
-					"schedule",
-					"--from",
-					self(ctx),
-					"--schedule-label",
-					args.schedule_label,
-					"--request-id",
-					toolCallId,
-					...(args.at !== undefined ? ["--at", args.at] : []),
-					...(args.cron !== undefined ? ["--cron", args.cron] : []),
-					...(args.session !== undefined ? ["--to", args.session] : []),
-					...(args.report_back ? ["--report-back"] : []),
-					...(args.snooze ? ["--snooze"] : []),
-				],
-				args.message,
-			),
 	);
 
-	tool(
-		"session_list_schedules",
-		() => "",
-		(_args, ctx) => swb(proc.launch.bin, ["list-schedules", "--from", self(ctx)]),
-	);
+	tool("session_list_schedules", () => "");
 
-	tool(
-		"session_unschedule",
-		(args) => String(args.schedule ?? ""),
-		(args: { schedule: string }, ctx) => swb(proc.launch.bin, ["unschedule", args.schedule, "--from", self(ctx)]),
-	);
+	tool("session_unschedule", (args) => String(args.schedule ?? ""));
 
-	tool(
-		"swb_show_session",
-		(args) => `${titleOf(args.session)}${args.view ? ` · ${args.view}` : ""}`,
-		(args: { session: string; view?: string }, ctx) =>
-			swb(proc.launch.bin, ["show", args.session, "--from", self(ctx), ...(args.view ? ["--view", args.view] : [])]),
-	);
+	tool("swb_show_session", (args) => `${titleOf(args.session)}${args.view ? ` · ${args.view}` : ""}`);
 
-	tool(
-		"swb_show_file",
-		(args) => `${args.path}${args.line ? `:${args.line}` : ""}`,
-		(args: { path: string; line?: number }, ctx) =>
-			swb(proc.launch.bin, ["show-file", args.path, "--from", self(ctx), ...(args.line ? ["--line", String(args.line)] : [])]),
-	);
+	tool("swb_show_file", (args) => `${args.path}${args.line ? `:${args.line}` : ""}`);
 
 	tool(
 		"swb_ask_user",
@@ -877,70 +780,43 @@ export default function (pi: ExtensionAPI) {
 		},
 	);
 
-	tool(
-		"swb_move_session",
-		(args) => shortenHome(String(args.cwd ?? "")),
-		(args: { cwd: string }, ctx) => swb(proc.launch.bin, ["move", "--agent", "--from", self(ctx), args.cwd]),
+	tool("swb_move_session", (args) => shortenHome(String(args.cwd ?? "")));
+
+	tool("swb_worktree_list", (args) => (args.all ? "all" : ""));
+
+	tool("swb_worktree_fork", (args) =>
+		[String(args.name ?? ""), args.clean ? "clean" : "", args.move_session ? "move" : ""].filter(Boolean).join(" · "),
 	);
 
-	tool(
-		"swb_worktree_list",
-		(args) => (args.all ? "all" : ""),
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "list", "--from", self(ctx)], JSON.stringify(args)),
+	tool("swb_worktree_checkout", (args) => [String(args.branch ?? ""), args.move_session ? "move" : ""].filter(Boolean).join(" · "));
+
+	tool("swb_worktree_merge", (args) =>
+		[String(args.name ?? ""), String(args.mode ?? ""), args.force ? "force" : ""].filter(Boolean).join(" · "),
 	);
 
-	tool(
-		"swb_worktree_fork",
-		(args) => [String(args.name ?? ""), args.clean ? "clean" : "", args.move_session ? "move" : ""].filter(Boolean).join(" · "),
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "fork", "--from", self(ctx)], JSON.stringify(args)),
+	tool("swb_worktree_remove", (args) =>
+		[String(args.name ?? ""), args.preserve_branch ? "keep branch" : "", args.force ? "force" : ""].filter(Boolean).join(" · "),
 	);
 
-	tool(
-		"swb_worktree_checkout",
-		(args) => [String(args.branch ?? ""), args.move_session ? "move" : ""].filter(Boolean).join(" · "),
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "checkout", "--from", self(ctx)], JSON.stringify(args)),
-	);
-
-	tool(
-		"swb_worktree_merge",
-		(args) => [String(args.name ?? ""), String(args.mode ?? ""), args.force ? "force" : ""].filter(Boolean).join(" · "),
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "merge", "--from", self(ctx)], JSON.stringify(args)),
-	);
-
-	tool(
-		"swb_worktree_remove",
-		(args) => [String(args.name ?? ""), args.preserve_branch ? "keep branch" : "", args.force ? "force" : ""].filter(Boolean).join(" · "),
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "remove", "--from", self(ctx)], JSON.stringify(args)),
-	);
-
-	tool(
-		"swb_worktree_rebranch",
-		(args) => `${String(args.name ?? "")} → ${String(args.branch ?? "")}`,
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["worktree", "rebranch", "--from", self(ctx)], JSON.stringify(args)),
-	);
+	tool("swb_worktree_rebranch", (args) => `${String(args.name ?? "")} → ${String(args.branch ?? "")}`);
 
 	type Snooze = string | { until: string };
 	const snoozeText = (snooze: Snooze) => (typeof snooze === "string" ? snooze : snooze.until);
 
-	tool(
-		"swb_update_session",
-		(args) => {
-			const parts = [
-				args.archived === true ? `archive${args.family ? " family" : ""}${args.cancel_turns ? " · cancel turns" : ""}` : "",
-				args.archived === false ? "unarchive" : "",
-				args.cancel ? "cancel turn" : "",
-				args.snooze !== undefined ? `snooze ${snoozeText(args.snooze as Snooze)}` : "",
-				args.group === null ? "ungroup" : args.group !== undefined ? `group ${args.group}` : "",
-				args.title !== undefined ? `retitle as "${args.title}"` : "",
-				args.reload !== undefined ? `reload · ${args.reload}` : "",
-			].filter(Boolean);
-			// Rendered after the call, when a retitled target already carries its new title.
-			if (args.title !== undefined) return parts.join(" · ");
-			return `${parts.join(" · ")} ${args.session ? titleOf(args.session) : "this session"}`;
-		},
-		// Archived or reloaded during its own turn, pi quits once the turn settles.
-		(args: Record<string, unknown>, ctx) => swb(proc.launch.bin, ["update", "--from", self(ctx)], JSON.stringify(args)),
-	);
+	tool("swb_update_session", (args) => {
+		const parts = [
+			args.archived === true ? `archive${args.family ? " family" : ""}${args.cancel_turns ? " · cancel turns" : ""}` : "",
+			args.archived === false ? "unarchive" : "",
+			args.cancel ? "cancel turn" : "",
+			args.snooze !== undefined ? `snooze ${snoozeText(args.snooze as Snooze)}` : "",
+			args.group === null ? "ungroup" : args.group !== undefined ? `group ${args.group}` : "",
+			args.title !== undefined ? `retitle as "${args.title}"` : "",
+			args.reload !== undefined ? `reload · ${args.reload}` : "",
+		].filter(Boolean);
+		// Rendered after the call, when a retitled target already carries its new title.
+		if (args.title !== undefined) return parts.join(" · ");
+		return `${parts.join(" · ")} ${args.session ? titleOf(args.session) : "this session"}`;
+	});
 
 	pi.on("session_shutdown", (event, ctx) => {
 		if (proc.inbox) clearInterval(proc.inbox);

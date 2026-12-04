@@ -66,15 +66,8 @@ for (const harness of ["claude", "codex"] as const) {
 		expect(existsSync(tree)).toBe(false);
 		expect(git(s, s.project, "branch", "--list", "feature").trim()).toBe("feature");
 		expect(git(s, s.project, "worktree", "list", "--porcelain")).not.toContain(tree);
-		const search = Bun.spawnSync([`${s.bin}/swb`, "search", "--from", main], {
-			env: s.env,
-			cwd: s.project,
-			stdin: Buffer.from('"tool done" archived:yes'),
-			stdout: "pipe",
-			stderr: "pipe",
-		});
-		expect(search.exitCode).toBe(0);
-		expect(JSON.parse(search.stdout.toString()).output.sessions).toContainEqual(
+		const search = s.call("session_search", main, { query: '"tool done" archived:yes' });
+		expect(JSON.parse(search).output.sessions).toContainEqual(
 			expect.objectContaining({ link: expect.stringContaining(`/s/${id})`), state: "archived" }),
 		);
 		for (const [resumed, marker, previous] of [
@@ -246,7 +239,7 @@ test("the clickable archive choice preserves ordinary archives and refuses dirty
 	await waitState(s, "schedule refusal", (st) => st.toasts.some((t) => t.text.includes("Check feature")));
 	expect(entry(s, id).open).toBe(true);
 	expect(existsSync(tree)).toBe(true);
-	s.swb("unschedule", schedule.output.id, "--from", planner);
+	s.call("session_unschedule", planner, { schedule: schedule.output.id });
 	const own = await swbIn(
 		s,
 		"reply own",

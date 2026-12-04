@@ -46,10 +46,10 @@ async function searched(caller: { id: string; harness: Harness }, query: string)
 }
 
 function swbSearch(from: string, query: string): Promise<{ code: number; out: string; err: string }> {
-	const proc = Bun.spawn([`${s.bin}/swb`, "search", "--from", from], {
+	const proc = Bun.spawn([`${s.bin}/swb`, "__call", "session_search", "--from", from], {
 		env: s.env,
 		cwd: s.project,
-		stdin: new Blob([query]),
+		stdin: new Blob([JSON.stringify({ query })]),
 		stdout: "pipe",
 		stderr: "pipe",
 	});

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- pi runs swb's tools the way Claude Code and Codex do, through `swb __call`, so `swb list`, `search`, `list-schedules`, `unschedule`, `show`, `show-file`, `update`, `worktree`, `ask-user`, and `move --agent` are gone. Update swb and the pi line together.
+
 ### Fixed
 
 - A Claude Code session whose user has a `/wt` or `/mv` of their own registers anyway. Claude Code refused swb's command of that name and skipped the rest of the line's startup, so a woken session read as starting for good. The user's command keeps the name, and Claude Code says swb's is off.

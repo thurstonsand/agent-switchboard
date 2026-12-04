@@ -715,8 +715,7 @@ const pi: Record<string, PiDirector> = {
 			});
 			const base = await launched(s, "reply base", { cwd: s.project, title: "base" });
 			// swb_update_session as a line calls it, which the build before this change has too.
-			const grouped = Bun.spawn([join(s.bin, "swb"), "update", "--from", base], { env: s.env, stdin: new Blob(['{"group":"lab"}']) });
-			expect(await grouped.exited).toBe(0);
+			s.call("swb_update_session", base, { group: "lab" });
 		},
 		run: async (s) => {
 			// Every change in the db the tape shows, timestamped, until base has been stopped, woken, and stopped again.
