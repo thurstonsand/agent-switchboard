@@ -2408,12 +2408,24 @@ function reloadRow(row = selected()): void {
 	else reload(e.id);
 }
 
-/** x: the counterpart to w. Frees the process and keeps the session open; any unsent prompt is saved as a draft. */
+/**
+ * x: the counterpart to w. Frees the process and keeps the session open; any unsent prompt is saved as a draft. One
+ * still starting is called off, its harness closed, so one that never registers doesn't hold it as starting.
+ */
 function stopRow(row = selected()): void {
 	const e = row?.kind === "session" ? row.entry : null;
 	if (!e) return;
-	if (!e.live) toast("dormant", "info");
-	else post({ type: "stop", req: nextReq(), id: e.id });
+	if (!stoppable(e)) {
+		toast("dormant", "info");
+		return;
+	}
+	const launch = launchFor(e.id);
+	if (launch) m.launches.splice(m.launches.indexOf(launch), 1);
+	post({ type: "stop", req: nextReq(), id: e.id });
+}
+
+function stoppable(e: Entry): boolean {
+	return e.live || launchFor(e.id) !== undefined || e.starting !== null;
 }
 
 function promptAnchor(row: Row): { x: number; y: number; row: string } {
@@ -3651,7 +3663,7 @@ export function peekButtons(row: Row): [label: string, key: string, act: RowAct]
 	const items: [string, string, RowAct][] = [];
 	if (!e.open) items.push(["Unarchive", "a", "archive"]);
 	else {
-		items.push(e.live ? ["Shut down", "x", "stop"] : ["Wake in background", "w", "wake"]);
+		items.push(stoppable(e) ? ["Shut down", "x", "stop"] : ["Wake in background", "w", "wake"]);
 		if (!e.provisional && !e.operator) items.push(["Move…", "m", "move"]);
 		if (!e.provisional && !e.snoozed)
 			items.push([e.markedUnseen ? "Unmark Unseen" : isUnseen(e) ? "Keep Unseen" : "Mark Unseen", "u", "unseen"]);

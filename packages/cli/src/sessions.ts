@@ -1135,15 +1135,26 @@ export function archive(db: Db, ids: string[]): { refused: SwbError | null; stop
 	return { refused: new SwbError(why), stopped };
 }
 
-/** Stops a live idle agent, keeping its session open to wake later; refuses mid-turn, as archive does. */
+/**
+ * Stops a live idle agent, keeping its session open to wake later; refuses mid-turn, as archive does. A harness still
+ * starting on it is closed outright: it may never register, and until it does it has recorded nothing to save.
+ */
 export function stop(db: Db, id: string): void {
 	const hosts = new Set(listHosts().map(([host]) => host as string));
 	const session = db.get("SELECT phase FROM sessions WHERE session_id = ?", id);
 	if (!session) throw new SwbError(`no session ${id}`);
 	const runtime = liveRuntime(db, id, hosts);
-	if (!runtime) throw new SwbError("not running");
-	if (session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
-	stopAgents([runtime]);
+	if (runtime) {
+		if (session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
+		stopAgents([runtime]);
+		return;
+	}
+	const starting = db
+		.all("SELECT tmux_session FROM launches WHERE resume_id = ? AND tmux_session NOT IN (SELECT tmux_session FROM runtimes)", id)
+		.map((row) => row.tmux_session as string)
+		.filter((host) => hosts.has(host));
+	if (starting.length === 0) throw new SwbError("not running");
+	for (const host of starting) killHome(host);
 }
 
 /** Back to open; nothing restarts. */

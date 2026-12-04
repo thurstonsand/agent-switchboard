@@ -5,6 +5,7 @@
 ### Fixed
 
 - A Claude Code session whose user has a `/wt` or `/mv` of their own registers anyway. Claude Code refused swb's command of that name and skipped the rest of the line's startup, so a woken session read as starting for good. The user's command keeps the name, and Claude Code says swb's is off.
+- `x` calls off a session that is still starting, closing its harness, so one that never registers doesn't hold its row as starting until swb quits.
 
 ## [0.20.0] - 2026-12-04
 

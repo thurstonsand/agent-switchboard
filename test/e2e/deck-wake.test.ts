@@ -37,6 +37,23 @@ test("w wakes a dormant session to live while the keyboard stays in the roster",
 	await waitState(s, "x stops it", (x) => x.staged.kind === "exited");
 	await until(() => !entry(s, id).live, budgets.settle, "its agent gone");
 	expect(entry(s, id)).toMatchObject({ open: true, cutOff: null });
+
+	// A harness that never registers would read as starting for good; x calls it off.
+	mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
+	writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
+	s.keys("w");
+	await until(() => s.signal("start.entered"), budgets.ready, "its agent held mid-start");
+	const held = s.query<{ tmux_session: string }>("SELECT tmux_session FROM launches WHERE resume_id = ?", id)[0]?.tmux_session;
+	expect(held).toBeDefined();
+	await waitState(s, "starting", (x) => x.staged.kind === "loading");
+	s.save("starting.txt", s.screen());
+	s.keys("x");
+	const off = await waitState(s, "x calls the start off", (x) => x.staged.kind === "dormant");
+	expect(off.waking).toEqual([]);
+	expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
+	expect(s.tmux(s.servers.sessions, "list-sessions", "-F", "#{session_name}").split("\n")).not.toContain(held);
+	expect(entry(s, id)).toMatchObject({ open: true, live: false, failedToStart: null });
+	s.save("called-off.txt", s.screen());
 });
 
 test("Enter on a dormant row puts the keyboard on its agent as it comes up; Enter then Esc backs out while agent still starts", async () => {

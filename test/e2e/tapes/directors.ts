@@ -487,6 +487,35 @@ export const directors: Record<string, Director> = {
 		},
 	},
 
+	"stuck-start": {
+		harnesses: ["claude", "codex"],
+		setup: async (s) => {
+			gitRepo(s, s.project);
+			const guide = await launched(s, "reply drafted", { cwd: s.project, title: "Write the v3 migration guide" });
+			const login = await launched(s, "reply fixed", { cwd: s.project, title: "Fix the login redirect", harness: "claude" });
+			for (const id of [guide, login]) s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(hostOf(s, id)));
+			await waitLs(s, "both dormant", (ls) => ls.every((e) => !e.live));
+			s.query("DELETE FROM deck_layout");
+			mkdirSync(join(s.home, ".claude/commands"), { recursive: true });
+			writeFileSync(join(s.home, ".claude/commands/wt.md"), "---\ndescription: the user's own wt\n---\nRun wt $ARGUMENTS\n");
+		},
+		run: async (s) => {
+			const id = (title: string) => s.ls().find((e) => e.title === title)?.id as string;
+			const login = id("Fix the login redirect");
+			const guide = id("Write the v3 migration guide");
+			await waitLs(s, "Claude registered past the user's /wt", (ls) => ls.find((e) => e.id === login)?.live === true);
+			// From here, every harness start holds before it registers, as one that never will.
+			mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
+			writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
+			await entered(s, "start");
+			await waitDeck(s, "the Codex session starting", (x) => x.staged.id === guide && x.staged.kind === "loading");
+			const off = await waitDeck(s, "x calls the start off", (x) => x.staged.id === guide && x.staged.kind === "dormant");
+			expect(off.waking).toEqual([]);
+			expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
+			expect(s.ls().find((e) => e.id === guide)).toMatchObject({ live: false, failedToStart: null });
+		},
+	},
+
 	"claude-auto": {
 		harnesses: ["claude"],
 		setup: async (s) => {
