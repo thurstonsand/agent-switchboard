@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-04
+
 Agents can move sessions and manage git worktrees and link clickable sessions in the transcript. Schema bumped to v17: update swb and the pi line together, and quit swb's sessions before upgrading.
 
 ### Added
