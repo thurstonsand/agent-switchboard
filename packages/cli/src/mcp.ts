@@ -66,10 +66,13 @@ function listing(harness: McpHarness, group: ToolGroup, ctx: ToolContext) {
 
 /** One of swb's MCP servers, for a session in `ctx`, whose calls `call` answers. */
 export function toolServer(harness: McpHarness, group: ToolGroup, ctx: ToolContext, call: CallTool): Server {
-	const hasWorktreeTools = (group === "all" || group === "deferred") && !ctx.operator && ctx.wt && inGitRepo(ctx.cwd);
+	const hasWorktreeTools = (group === "all" || group === "deferred") && ctx.wt && (ctx.operator || inGitRepo(ctx.cwd));
 	const instructions =
 		group === "deferred"
-			? ["Move this session to another directory.", ...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : [])].join(" ")
+			? [
+					...(ctx.operator ? [] : ["Move this session to another directory."]),
+					...(hasWorktreeTools ? [WORKTREE_NAMESPACE_DESCRIPTION] : []),
+				].join(" ")
 			: group === "read"
 				? "Agent Switchboard's lookups: find the user's other sessions and this session's schedules, and ask about a session's conversation."
 				: [

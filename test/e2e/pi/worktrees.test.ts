@@ -176,7 +176,7 @@ test("swb_move_session moves pi, Claude Code, and Codex with wake prompt, and Op
 	expect(s.swbTry("move", piS.id, file)).toMatchObject({ code: 1, err: expect.stringContaining("Not a directory") });
 	expect(s.swbTry("move", piS.id, destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Already in") });
 
-	// Operators do not get move or worktree tools and cannot be moved.
+	// Operators do not get the move tool and cannot be moved.
 	const operatorDir = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
 	mkdirSync(operatorDir, { recursive: true });
 	const opOut = JSON.parse(
@@ -191,7 +191,6 @@ test("swb_move_session moves pi, Claude Code, and Codex with wake prompt, and Op
 	await until(() => s.signal("tools.op") !== "", ready, "Operator tools recorded");
 	const opTools = JSON.parse(s.signal("tools.op")) as string[];
 	expect(opTools).not.toContain("swb_move_session");
-	expect(opTools.some((t) => t.startsWith("swb_worktree_"))).toBe(false);
 	expect(s.swbTry("move", sessionId(opOut.output.link), destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
 });
 

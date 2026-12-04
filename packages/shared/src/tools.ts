@@ -81,6 +81,11 @@ const worktree = Type.Object({
 	path: Type.Union([Type.String(), Type.Null()]),
 });
 
+/** Every worktree tool's repository: by default the session's own, which an Operator, in no repository, must name. */
+const repo = Type.Optional(
+	Type.String({ description: "A path in the repository to act on. Defaults to this session's directory; an Operator must give one." }),
+);
+
 export const TOOLS = {
 	session_list: {
 		label: "Sessions",
@@ -289,7 +294,8 @@ export const TOOLS = {
 		description: "List git worktrees with their branch, parent branch, state, and path.",
 		guidelines: [],
 		parameters: Type.Object({
-			all: Type.Optional(Type.Boolean({ description: "List worktrees across all tracked repositories." })),
+			repo,
+			all: Type.Optional(Type.Boolean({ description: "List worktrees across all tracked repositories, whatever repo says." })),
 		}),
 		output: Type.Object({ worktrees: Type.Array(worktree) }),
 		readOnly: true,
@@ -300,6 +306,7 @@ export const TOOLS = {
 		description: "Create a new git worktree on a new branch.",
 		guidelines: [],
 		parameters: Type.Object({
+			repo,
 			name: Type.String({ description: "New branch name. Fails if it already exists—use swb_worktree_checkout instead." }),
 			move_session: Type.Boolean({ description: "Move this session into the new worktree." }),
 			clean: Type.Boolean({ description: "Create a clean worktree without copying uncommitted changes." }),
@@ -319,6 +326,7 @@ export const TOOLS = {
 		description: "Check out an existing branch into a new git worktree.",
 		guidelines: [],
 		parameters: Type.Object({
+			repo,
 			branch: Type.String({ description: "Existing local or remote branch to check out." }),
 			move_session: Type.Boolean({ description: "Move this session into the new worktree." }),
 			parent: Type.Optional(
@@ -339,6 +347,7 @@ export const TOOLS = {
 		description: "Merge a worktree back into its parent branch and delete it.",
 		guidelines: [],
 		parameters: Type.Object({
+			repo,
 			name: Type.String({ description: "Worktree to merge." }),
 			mode: Type.Enum(["rebase", "squash", "staged"], {
 				description: "Merge strategy: rebase, squash into one commit, or staged without committing.",
@@ -358,6 +367,7 @@ export const TOOLS = {
 		description: "Remove a git worktree and its local branch.",
 		guidelines: [],
 		parameters: Type.Object({
+			repo,
 			name: Type.String({ description: "Worktree to remove." }),
 			preserve_branch: Type.Boolean(),
 			force: Type.Optional(
@@ -375,6 +385,7 @@ export const TOOLS = {
 			"Re-create a worktree on a fresh baseline branch under a new branch, carrying uncommitted changes forward. The old branch and any commits on it are kept.",
 		guidelines: ["Rebranch a worktree when local work must continue, but its current branch has been merged or deleted on the remote."],
 		parameters: Type.Object({
+			repo,
 			name: Type.String({ description: "Worktree to rebranch." }),
 			branch: Type.String({ description: "New branch name." }),
 			onto: Type.Optional(Type.String({ description: "Baseline branch to rebranch onto. Omit for origin's default branch." })),
@@ -481,7 +492,8 @@ export function toolAnnotations(
 
 /**
  * swb sets SWB_SHOW_FILE=1 when the Editor can open files, SWB_OPERATOR=1 for Operators, and SWB_WT=1 when wt is
- * available. Operators never move or touch worktrees; worktree tools also require a git repository.
+ * available. Operators never move. Worktree tools need wt, and a git repository to act on: the session's own, or for an
+ * Operator, which has none, the one it names.
  */
 export function offered(
 	name: ToolName,
@@ -491,7 +503,7 @@ export function offered(
 	if (name === "swb_show_file") return env.SWB_SHOW_FILE === "1";
 	const operator = options?.operator ?? env.SWB_OPERATOR === "1";
 	if (name === "swb_move_session") return !operator;
-	if (isWorktreeTool(name)) return !operator && env.SWB_WT === "1" && (options?.inGit ?? true);
+	if (isWorktreeTool(name)) return env.SWB_WT === "1" && (operator || (options?.inGit ?? true));
 	return true;
 }
 

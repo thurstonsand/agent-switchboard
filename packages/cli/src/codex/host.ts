@@ -123,7 +123,6 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	// Codex keys trust by the project root, where it looks for the project's own .codex config: the checkout's root.
 	const trust = values.trust ? ["-c", `projects={${JSON.stringify(checkoutRoot(process.cwd()))}={trust_level="trusted"}}`] : [];
 	const operator = values.operator ? codexOperatorConfig().flatMap((value) => ["-c", value]) : [];
-	const deferred = !values.operator;
 	const db = openStore();
 	const transcript = values.resume
 		? (db.get("SELECT transcript FROM sessions WHERE session_id = ?", values.resume)?.transcript as string)
@@ -149,7 +148,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			"app-server",
 			"--listen",
 			`unix://${socket}`,
-			...codexServerOverrides(endpointUrl(tools), query, { deferred }),
+			...codexServerOverrides(endpointUrl(tools), query),
 			...trust,
 			...operator,
 			...(provider ? ["-c", `model_provider=${JSON.stringify(provider)}`] : []),

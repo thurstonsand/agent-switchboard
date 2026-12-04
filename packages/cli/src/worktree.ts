@@ -71,10 +71,29 @@ function validateDestination(input: string, baseCwd: string, currentCwd: string)
 	return canonical;
 }
 
+/** The Deck and /wt act on, and move, the session itself, which an Operator never is in a repository to do. */
 function assertWorktreeCapable(session: SessionState): void {
 	if (session.operator) throw new SwbError("Operator sessions cannot use worktree tools.");
-	if (!inGitRepo(session.cwd)) throw new SwbError("Not in a git repository.");
-	if (!isWtInstalled(session.cwd)) throw new SwbError("wt is not installed or not on PATH.");
+	worktreeBase(session, undefined);
+}
+
+/**
+ * Where an agent's worktree tool runs wt: the repository it names, else the session's own. An Operator is in none, so
+ * it names one, except to list every repository's worktrees.
+ */
+function worktreeBase(session: SessionState, repo: string | undefined, options: { anyRepo?: boolean } = {}): string {
+	if (repo === undefined && session.operator && !options.anyRepo)
+		throw new SwbError("An Operator is in no repository: name the one to act on with repo.");
+	const base = repo === undefined ? session.cwd : expandUserPath(repo, session.cwd);
+	if (!existsSync(base)) throw new SwbError(`No such directory: ${base}.`);
+	if (!options.anyRepo && !inGitRepo(base)) throw new SwbError(`Not in a git repository: ${base}.`);
+	if (!isWtInstalled(base)) throw new SwbError("wt is not installed or not on PATH.");
+	return base;
+}
+
+/** An Operator coordinates from its own folder, so a worktree tool never moves one. */
+function assertMovable(session: SessionState, move: boolean): void {
+	if (move && session.operator) throw new SwbError("An Operator never moves: leave move_session false, and launch a session there.");
 }
 
 /** Resolves a worktree name to its filesystem path via `wt path`, falling back to `git worktree list`. */
@@ -138,16 +157,16 @@ export async function moveSession(db: Db, from: string, target: string): Promise
 /** swb_worktree_list (agent tool): lists git worktrees with branch, parent, state, and path. */
 export async function worktreeList(db: Db, from: string, args: ToolArgs<"swb_worktree_list">): Promise<ToolResult<"swb_worktree_list">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
 	const all = args.all ?? false;
-	const { entries } = await listWorktrees(session.cwd, all);
+	const { entries } = await listWorktrees(worktreeBase(session, args.repo, { anyRepo: all }), all);
 	return { output: { worktrees: entries } };
 }
 
 /** swb_worktree_fork (agent tool): creates a new git worktree on a new branch. */
 export async function worktreeFork(db: Db, from: string, args: ToolArgs<"swb_worktree_fork">): Promise<ToolResult<"swb_worktree_fork">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
+	const base = worktreeBase(session, args.repo);
+	assertMovable(session, args.move_session);
 	const wtArgs = [
 		"fork",
 		args.name,
@@ -155,7 +174,7 @@ export async function worktreeFork(db: Db, from: string, args: ToolArgs<"swb_wor
 		...(args.base ? ["--base", args.base] : []),
 		...(args.with ?? []).flatMap((pattern) => ["--with", pattern]),
 	];
-	const result = await runWt(wtArgs, session.cwd);
+	const result = await runWt(wtArgs, base);
 	if (!result.cd) throw new SwbError("wt fork did not report a destination");
 	const dest = realpathSync(result.cd);
 	if (args.move_session) {
@@ -177,14 +196,15 @@ export async function worktreeCheckout(
 	args: ToolArgs<"swb_worktree_checkout">,
 ): Promise<ToolResult<"swb_worktree_checkout">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
+	const base = worktreeBase(session, args.repo);
+	assertMovable(session, args.move_session);
 	const wtArgs = [
 		"checkout",
 		args.branch,
 		...(args.parent ? ["--parent", args.parent] : []),
 		...(args.with ?? []).flatMap((pattern) => ["--with", pattern]),
 	];
-	const result = await runWt(wtArgs, session.cwd);
+	const result = await runWt(wtArgs, base);
 	if (!result.cd) throw new SwbError("wt checkout did not report a destination");
 	const dest = realpathSync(result.cd);
 	if (args.move_session) {
@@ -202,8 +222,8 @@ export async function worktreeCheckout(
 /** swb_worktree_merge (agent tool): merges a worktree back into its parent branch and deletes it. */
 export async function worktreeMerge(db: Db, from: string, args: ToolArgs<"swb_worktree_merge">): Promise<ToolResult<"swb_worktree_merge">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
-	const prePath = await resolveWorktreePath(args.name, session.cwd);
+	const base = worktreeBase(session, args.repo);
+	const prePath = await resolveWorktreePath(args.name, base);
 	if (prePath) assertWorktreeSafeToModify(db, prePath, from);
 	const wtArgs = [
 		"merge",
@@ -213,7 +233,7 @@ export async function worktreeMerge(db: Db, from: string, args: ToolArgs<"swb_wo
 		...(args.base ? ["--base", args.base] : []),
 		...(args.force ? ["--force"] : []),
 	];
-	const result = await runWt(wtArgs, session.cwd);
+	const result = await runWt(wtArgs, base);
 	const sourcePath = result.stdout.trim();
 	if (!sourcePath) throw new SwbError("wt merge did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, from);
@@ -240,9 +260,9 @@ export async function worktreeRemove(
 	args: ToolArgs<"swb_worktree_remove">,
 ): Promise<ToolResult<"swb_worktree_remove">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
+	const base = worktreeBase(session, args.repo);
 	const rmArgs = ["rm", args.name, ...(args.preserve_branch ? ["--preserve-branch"] : []), ...(args.force ? ["--force"] : [])];
-	const validation = await runWt(injectFlag(rmArgs, "--validate-only"), session.cwd);
+	const validation = await runWt(injectFlag(rmArgs, "--validate-only"), base);
 	const sourcePath = validation.stdout.trim();
 	if (!sourcePath) throw new SwbError("wt rm did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, from);
@@ -269,12 +289,12 @@ export async function worktreeRebranch(
 	args: ToolArgs<"swb_worktree_rebranch">,
 ): Promise<ToolResult<"swb_worktree_rebranch">> {
 	const session = sessionState(db, from);
-	assertWorktreeCapable(session);
-	const prePath = await resolveWorktreePath(args.name, session.cwd);
+	const base = worktreeBase(session, args.repo);
+	const prePath = await resolveWorktreePath(args.name, base);
 	if (prePath) assertWorktreeSafeToModify(db, prePath, from);
 	const inTarget = prePath !== null && pathContains(prePath, session.cwd);
 	const wtArgs = ["rebranch", args.branch, "--move", ...(inTarget ? [] : ["-w", args.name]), ...(args.onto ? ["--onto", args.onto] : [])];
-	const result = await execWt(wtArgs, session.cwd);
+	const result = await execWt(wtArgs, inTarget ? session.cwd : base);
 	if (!result.cd) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
 	const newPath = realpathSync(result.cd);
 	const conflict = result.code !== 0 ? result.stderr.trim() || `wt rebranch exited ${result.code}` : null;

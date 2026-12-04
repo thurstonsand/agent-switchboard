@@ -120,7 +120,7 @@ type CodexServer = keyof typeof CODEX_STUBS;
  * The -c overrides that switch the declared servers on, at the clock's `url`, for one of swb's own app-servers, whose
  * tools depend on `query`. Each reads the clock's token from the app-server's environment, as its launch set it.
  */
-export function codexServerOverrides(url: string, query: string, options: { deferred?: boolean } = {}): string[] {
+export function codexServerOverrides(url: string, query: string): string[] {
 	const server = (name: CodexServer, settings: Record<string, unknown>) => ({
 		enabled: true,
 		url: `${url}/codex/${name}?${query}`,
@@ -140,7 +140,7 @@ export function codexServerOverrides(url: string, query: string, options: { defe
 		swb_read: server("swb_read", { omit_tools_from: ["deferred"], tool_timeout_sec: 3600 }),
 		// Behind tool search, but never in exec, where moving and removing a worktree would lose their "end your turn".
 		// A code-mode-only model keeps a tool behind tool search only if exec can call it, so there they're in the tool list.
-		...(options.deferred ? { swb_workspace: server("swb_workspace", { omit_tools_from: ["code_mode"], tool_timeout_sec: 300 }) } : {}),
+		swb_workspace: server("swb_workspace", { omit_tools_from: ["code_mode"], tool_timeout_sec: 300 }),
 	};
 	return Object.entries(servers).flatMap(([name, settings]) =>
 		Object.entries(settings).flatMap(([key, value]) => ["-c", `mcp_servers.${name}.${key}=${JSON.stringify(value)}`]),

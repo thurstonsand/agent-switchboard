@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sessionId } from "../../packages/shared/src/index.ts";
-import { host, launched, pane, ready, settled, type } from "./harness/agents.ts";
+import { answered, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
 import { config, cursorTo, entry, waitState } from "./harness/deck.ts";
-import { AGENT, budgets, gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, budgets, git, gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -196,4 +196,51 @@ test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) a
 	await restartedIn(gitSession.id, gitPidBeforeMerge, project, "git session merged back to main");
 	expect(existsSync(deckWt)).toBe(false);
 	expect(existsSync(join(project, "dirty.txt"))).toBe(true);
+});
+
+test("an Operator forks a worktree in the repository it names, stays put, and launches a session there", async () => {
+	s = scenario("worktrees", "operator");
+	gitRepo(s, s.project);
+	const project = realpathSync(s.project);
+	const operatorDir = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
+	mkdirSync(operatorDir, { recursive: true });
+	const launch = async (cwd: string, briefing: string, from?: string) => {
+		const since = Date.now();
+		const out = JSON.parse(
+			await Bun.spawn([`${s.bin}/swb`, "launch", "--harness", AGENT, "--cwd", cwd, ...(from ? ["--from", from] : [])], {
+				env: s.env,
+				cwd,
+				stdin: new Blob([briefing]),
+				stdout: "pipe",
+				stderr: "inherit",
+			}).stdout.text(),
+		) as { output: { link: string } };
+		const id = sessionId(out.output.link);
+		await settled(s, id, `${briefing}'s first turn`, since);
+		return id;
+	};
+	const op = await launch(operatorDir, "reply op-up");
+	expect(entry(s, op)).toMatchObject({ operator: true, cwd: realpathSync(operatorDir) });
+	const opPid = pid(op);
+	const fork = async (args: Record<string, unknown>, what: string) => {
+		const at = type(s, op, `discover swb_worktree_fork ${JSON.stringify({ name: "op-wt", clean: true, ...args })}`);
+		await answered(s, op, "tool done", what, at);
+		return s.requests(AGENT).findLast((r) => r.toolOutput !== null)?.toolOutput as string;
+	};
+
+	expect(await fork({ move_session: false }, "fork without repo")).toContain("name the one to act on with repo");
+	expect(await fork({ repo: project, move_session: true }, "fork moving the Operator")).toContain("An Operator never moves");
+	expect(git(s, project, "branch", "--list", "op-wt")).toBe("");
+
+	expect(await fork({ repo: project, move_session: false }, "fork in the named repo")).toContain("Created worktree");
+	const worktree = git(s, project, "worktree", "list", "--porcelain")
+		.split("\n\n")
+		.find((block) => block.includes("branch refs/heads/op-wt"))
+		?.match(/^worktree (.+)$/m)?.[1] as string;
+	expect(worktree).toBeDefined();
+	expect(entry(s, op)).toMatchObject({ cwd: realpathSync(operatorDir), live: true });
+	expect(pid(op)).toBe(opPid);
+
+	const worker = await launch(worktree, "reply worker-up", op);
+	expect(entry(s, worker)).toMatchObject({ project, branch: "op-wt", operator: false });
 });

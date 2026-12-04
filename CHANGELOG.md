@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Operators get the worktree tools, to fork a worktree and launch a session in it. Every worktree tool takes `repo`, the repository to act on, which an Operator always names.
+
 ## [0.19.1] - 2026-12-04
 
 ### Fixed
