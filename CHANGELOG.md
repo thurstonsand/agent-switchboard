@@ -8,11 +8,12 @@
 
 ### Fixed
 
-- A message sent to a session whose harness was just killed reaches the harness swb starts for it. A Claude Code shutting down took the message with it, so it was marked delivered and never answered; Codex and pi stop taking messages as they shut down too.
-- Esc in Claude Code or Codex stops only swb's read-only tools. A change, such as a worktree fork that moves the session, now finishes instead of being cut off halfway, and a move, reload, or archive of the session's own that finishes after Esc ended its turn happens at once, leaving the session idle. A pi or Claude Code session stopped with Esc during such a move still moves, and stays idle instead of carrying the turn on.
-- A Claude Code session whose user has a `/wt` or `/mv` of their own registers anyway. Claude Code refused swb's command of that name and skipped the rest of the line's startup, so a woken session read as starting for good. The user's command keeps the name, and Claude Code says swb's is off.
-- `x` calls off a session that is still starting, closing its harness, so one that never registers doesn't hold its row as starting until swb quits.
-- An nvim Editor that comes onto the Stage as it starts no longer draws shifted up, with its first lines missing. It now starts at the Stage's size.
+- Messages sent to a session as its harness shuts down are no longer lost; the next harness gets them.
+- Esc in Claude Code or Codex stops only swb's read-only tools, so a worktree fork no longer stops halfway.
+- A session stopped with Esc during its own move or reload still moves, and stays idle.
+- Claude Code no longer hangs starting when your own `/wt` or `/mv` holds the name; yours keeps it.
+- `x` calls off a session stuck starting.
+- An nvim Editor no longer draws shifted up when it opens onto the Stage.
 
 ## [0.20.0] - 2026-12-04
 
