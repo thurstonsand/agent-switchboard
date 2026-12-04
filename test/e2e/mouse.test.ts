@@ -75,6 +75,8 @@ test("cut-off Peek actions stay whole at wide and minimum detail widths", async 
 	const id = await launched(s, "reply ready", { cwd: s.project, title: "Cut off" });
 	prompt(s, id, "hold peek-width");
 	await until(() => s.signal("peek-width.entered") !== "", budgets.settle, "the turn held");
+	// The model has the request before Codex's host necessarily recorded the turn, and a turn swb never saw can't be cut off.
+	await until(() => entry(s, id).activity === "working", budgets.settle, "a working row");
 	const runtime = s.query<{ pid: number }>("SELECT pid FROM runtimes WHERE session_id = ?", id)[0];
 	process.kill((runtime as { pid: number }).pid, "SIGKILL");
 	await until(() => entry(s, id).cutOff !== null, budgets.settle, "the turn cut off");
