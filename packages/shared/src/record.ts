@@ -218,8 +218,11 @@ export function setPhase(db: Db, sessionId: string, phase: "working" | "blocked"
 	recordTx(db, () => db.run("UPDATE sessions SET phase = ? WHERE session_id = ? AND phase != 'idle'", phase, sessionId));
 }
 
-/** `errored`: the turn ended on its provider's error, which outranks a question it asked, since that likely never landed. */
-export type Settle = { host: string; sessionId: string; cwd: string; title: string | null; errored: boolean };
+/**
+ * `errored`: the turn ended on its provider's error, which outranks a question it asked, since that likely never landed.
+ * `stopped`: Esc ended it, as far as its line can tell; Codex's can't.
+ */
+export type Settle = { host: string; sessionId: string; cwd: string; title: string | null; errored: boolean; stopped: boolean };
 
 /**
  * The turn finished with nothing queued. Reports whether its line should quit now: the session was archived during it,
@@ -242,6 +245,15 @@ export function settle(db: Db, s: Settle): { quit: boolean } {
 			db.run("UPDATE sessions SET cwd = ?, project_root = ?, branch = ? WHERE session_id = ?", s.cwd, project, head, s.sessionId);
 			db.run("UPDATE runtimes SET cwd = ?, project_root = ? WHERE tmux_session = ?", s.cwd, project, s.host);
 		}
+		// A move or reload the turn asked to carry on after it still happens, but a Stopped session stays idle.
+		if (s.stopped)
+			db.run(
+				`UPDATE marks SET reload = 'idle',
+				   move_json = CASE WHEN json_extract(move_json, '$.prompt') IS NULL THEN move_json
+				     ELSE json_remove(json_set(move_json, '$.notice', json_extract(move_json, '$.prompt')), '$.prompt') END
+				 WHERE session_id = ? AND reload = 'continue' AND ${RELOAD_UNSTARTED}`,
+				s.sessionId,
+			);
 		const reloading = db.get(`SELECT 1 FROM marks WHERE session_id = ? AND ${RELOAD_UNSTARTED}`, s.sessionId);
 		return { quit: isArchived(db, s.sessionId) || Boolean(reloading) };
 	});

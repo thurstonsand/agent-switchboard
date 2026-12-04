@@ -47,6 +47,7 @@ export function record(args: string[]): void {
 			effort: { type: "string" },
 			"asks-person": { type: "boolean" },
 			errored: { type: "boolean" },
+			stopped: { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
@@ -102,6 +103,7 @@ export function record(args: string[]): void {
 				cwd: need("cwd"),
 				title: title(transcript()),
 				errored: Boolean(values.errored),
+				stopped: Boolean(values.stopped),
 			});
 			// Archived or reloading during its turn: stop it now the turn is over, in the background, since Claude Code
 			// waits on this. Quiet, since a failed run-shell draws its status over some other session's harness.

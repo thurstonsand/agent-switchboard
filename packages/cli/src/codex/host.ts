@@ -421,6 +421,7 @@ class CodexLine {
 					cwd: thread.cwd,
 					title: thread.name,
 					errored: status.type === "systemError",
+					stopped: false,
 				});
 				if (quit) {
 					this.stopping = true;
@@ -517,6 +518,7 @@ class CodexLine {
 						cwd: bound.cwd,
 						title: bound.name,
 						errored: status?.type === "systemError",
+						stopped: false,
 					});
 				}
 			}),

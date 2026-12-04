@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sessionId } from "../../../packages/shared/src/index.ts";
-import { answered, launched, pane, ready, settled, type } from "../harness/agents.ts";
+import { answered, host, launched, pane, ready, settled, type } from "../harness/agents.ts";
 import { entry, reply, waitState } from "../harness/deck.ts";
 import { budgets, git, gitRepo, type Scenario, until } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
@@ -185,6 +185,32 @@ test("swb_move_session moves pi, Claude Code, and Codex with wake prompt, and Op
 	const opTools = JSON.parse(s.signal("tools.op")) as string[];
 	expect(opTools).not.toContain("swb_move_session");
 	expect(s.swbTry("move", sessionId(opOut.output.link), destPi)).toMatchObject({ code: 1, err: expect.stringContaining("Operator") });
+});
+
+test("pi: Esc while a worktree fork that moves the session runs lets the fork finish, and the session moves without carrying the turn on", async () => {
+	s = piScenario("worktrees", "escape-fork-pi");
+	gitRepo(s, s.project);
+	const hooked = join(s.root, "hooked");
+	writeFileSync(join(s.project, ".git/hooks/post-checkout"), `#!/bin/sh\ntouch ${hooked}\nsleep 4\n`, { mode: 0o755 });
+	const { id } = await launched(s, "pi", "reply ready");
+	const before = pid(id);
+	type(s, id, `discover swb_worktree_fork ${JSON.stringify({ name: "esc-wt", clean: true, move_session: true })}`);
+	await until(() => existsSync(hooked), ready, "the fork's checkout hook running");
+	const prompted = () => s.query<{ n: number }>("select last_prompt_at as n from sessions where session_id = ?", id)[0]?.n;
+	const asked = prompted();
+	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, id)), "Escape");
+	await until(
+		() => {
+			const e = entry(s, id);
+			return e.live && e.activity === "idle" && e.branch === "esc-wt" && pid(id) !== before;
+		},
+		ready,
+		"the session moved into esc-wt despite Esc",
+	);
+	await Bun.sleep(2000);
+	expect(prompted()).toBe(asked);
+	expect(entry(s, id).activity).toBe("idle");
+	s.save("escaped.txt", pane(s, id));
 });
 
 test("deferred swb_worktree_* tools are discovered via tool_search/ToolSearch across pi, Claude Code, and Codex, and enforce safety guards", async () => {

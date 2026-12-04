@@ -504,6 +504,7 @@ export default function (pi: ExtensionAPI) {
 				cwd: ctx.cwd,
 				title: ctx.sessionManager.getSessionName() ?? null,
 				errored: stopReason === "error" && !event.aborted,
+				stopped: event.aborted,
 			});
 			// Archived during its own turn, by swb_update_session or `swb archive` from a shell, or reloading: it quits now.
 			if (quit) ctx.shutdown();

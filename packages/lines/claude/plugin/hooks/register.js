@@ -653,7 +653,15 @@ export function register(on) {
 			line.busy = false;
 			line.blocked = false;
 			// swb stops this session after recording, when it was archived during the turn or is reloading.
-			void record($, ["settled", "--session", line.session, "--cwd", line.cwd, ...(e.reason === "error" ? ["--errored"] : [])]);
+			void record($, [
+				"settled",
+				"--session",
+				line.session,
+				"--cwd",
+				line.cwd,
+				...(e.reason === "error" ? ["--errored"] : []),
+				...(e.reason === "aborted" ? ["--stopped"] : []),
+			]);
 			void submitPending($);
 		}
 		return result;
