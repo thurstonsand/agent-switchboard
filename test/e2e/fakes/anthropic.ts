@@ -16,7 +16,6 @@
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { agentStep, readerQuestion, repliedSignal, repliedTo, titleOf } from "./agent.ts";
 
-const port = Number(process.env.FAKE_PORT ?? 0);
 const log = process.env.FAKE_LOG ?? "/dev/null";
 const signals = process.env.FAKE_SIGNALS ?? "/tmp";
 let n = 0;
@@ -62,7 +61,7 @@ function lastLine(text: string, after: string): string {
 }
 
 const server = Bun.serve({
-	port,
+	port: 0,
 	hostname: "127.0.0.1",
 	idleTimeout: 0,
 	async fetch(req) {

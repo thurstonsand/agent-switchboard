@@ -397,12 +397,19 @@ export const AGENT = "codex";
 
 export const budgets = { ready: 30_000, settle: 10_000, deckReady: 5_000 };
 
-/** A port nothing listens on, from the kernel. */
-function freePort(): number {
-	const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-	const port = probe.port as number;
-	probe.stop(true);
-	return port;
+/**
+ * The port a fake bound, which it prints once listening. It binds port 0 itself: a port probed free here and passed
+ * in could be taken by another scenario's fake before this one listened.
+ */
+function boundPort(fake: Bun.Subprocess, out: string): number {
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		const printed = existsSync(out) ? readFileSync(out, "utf8") : "";
+		if (printed.endsWith("\n")) return Number(printed.trim());
+		if (fake.exitCode !== null) throw new Error(`fake model server exited ${fake.exitCode} before listening`);
+		if (Date.now() > deadline) throw new Error("fake model server didn't listen within 10 s");
+		Bun.sleepSync(10);
+	}
 }
 
 /**
@@ -413,12 +420,13 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 	const signals = join(home, "e2e-signals");
 	mkdirSync(signals, { recursive: true });
 	return harnesses.map((harness) => {
-		const port = freePort();
+		const out = join(root, `${harness}-fake.port`);
 		const fake = Bun.spawn([tools.bun, join(repo, `test/e2e/fakes/${harness === "claude" ? "anthropic" : "openai"}.ts`)], {
-			env: { ...process.env, FAKE_PORT: String(port), FAKE_LOG: join(root, `${harness}-requests.jsonl`), FAKE_SIGNALS: signals },
-			stdout: "ignore",
+			env: { ...process.env, FAKE_LOG: join(root, `${harness}-requests.jsonl`), FAKE_SIGNALS: signals },
+			stdout: Bun.file(out),
 			stderr: "inherit",
 		});
+		const port = boundPort(fake, out);
 		if (harness === "claude") {
 			env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${port}`;
 			env.ANTHROPIC_API_KEY = CLAUDE_KEY;
