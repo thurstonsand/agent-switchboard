@@ -74,6 +74,19 @@ test("Claude Code native unprefixed /mv and /wt run with 0 LLM tokens", async ()
 	expect(s.requests("claude").length).toBe(reqsBefore);
 });
 
+test("Claude Code woken with no prompt registers even when the user's own /wt holds the name", async () => {
+	s = scenario("worktrees", "claude-user-wt", { harnesses: ["claude"] });
+	gitRepo(s, s.project);
+	const { id } = await launched(s, "claude", "reply claude-ready");
+	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, id)));
+	await until(() => !entry(s, id).live, budgets.settle, "dormant");
+	mkdirSync(join(s.home, ".claude/commands"), { recursive: true });
+	writeFileSync(join(s.home, ".claude/commands/wt.md"), "---\ndescription: the user's own wt\n---\nRun wt $ARGUMENTS\n");
+	s.swb("wake", id);
+	await until(() => entry(s, id).live, ready, "woken session registered");
+	await until(() => pane(s, id).includes("swb's /wt is off"), budgets.settle, "the line saying its /wt is off");
+});
+
 test("Deck m opens Move menu in git repos (dirty merge disables rebase/squash) and skips straight to directory picker outside git", async () => {
 	s = scenario("worktrees", "deck-move");
 	const plainDir = join(s.root, "plain");

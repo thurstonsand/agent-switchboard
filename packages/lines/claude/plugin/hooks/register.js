@@ -450,17 +450,29 @@ async function init($) {
 /** Registers native unprefixed /mv and /wt commands for non-Operator sessions (0 LLM tokens). */
 async function registerCommands($) {
 	if (await env($, "SWB_OPERATOR")) return;
-	await $.command.register({
+	await registerCommand($, {
 		name: "mv",
 		description: "Move this session to another directory",
 		argumentHint: "<dir>",
 	});
 	if (await env($, "SWB_WT")) {
-		await $.command.register({
+		await registerCommand($, {
 			name: "wt",
 			description: "Run a session-aware wt worktree command",
 			argumentHint: "fork|checkout|merge|rm|rebranch|list ...",
 		});
+	}
+}
+
+/**
+ * Claude Code refuses a name the user's own command holds, and skips the hook that let the refusal through: the session
+ * would never record its start. The user's command keeps the name, and the toast says swb's is off.
+ */
+async function registerCommand($, command) {
+	try {
+		await $.command.register(command);
+	} catch (error) {
+		$.ui.toast(`swb's /${command.name} is off: ${error.message}`);
 	}
 }
 
