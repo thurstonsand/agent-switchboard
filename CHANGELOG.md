@@ -2,41 +2,34 @@
 
 ## [Unreleased]
 
-Schema v17: update swb and the pi line together.
+Agents can move sessions and manage git worktrees and link clickable sessions in the transcript. Schema bumped to v17: update swb and the pi line together, and quit swb's sessions before upgrading.
 
 ### Added
 
-- First-class session mobility and git worktree management across pi, Claude Code, and Codex:
-  - Agent tools: deferred `swb_move_session` and six deferred `swb_worktree_*` tools (`list`, `fork`, `checkout`, `merge`, `remove`, `rebranch`) discovered via `tool_search` / `ToolSearch` in non-Operator sessions (worktree tools require a git repo with `wt` installed). Destructive worktree operations refuse when another open session uses the target worktree.
-  - Native zero-token `/mv` and `/wt` slash commands in pi (yielding cleanly if `@thurstonsand/pi-wt` is installed) and Claude Code, plus `swb move ID DIR` on the CLI.
-  - Deck `m` Move menu (`Move · ⎇ <branch>` with Fork, Checkout, Merge with dirty-tree guard disabling Rebase/Squash, Rebranch, Remove, and Move to directory…; skips straight to the directory picker outside git; works on live idle and dormant sessions; hidden for Operators; available via `M-a m` and Peek).
-
-- Session links. Wherever swb hands an agent a session, in `session_list`, `session_search`, `session_launch`, `session_list_schedules`, and a message's header, the session is a Markdown link, `[↗ *session* › Its title](http://swb.localhost/s/<id>)`, in place of its id and title. Each line tells its agent to use the link when it mentions a session to the user, and a click on one in the Deck goes to that session, or to its row in Archived. A tool's `session` takes the id, the URL, or the whole link. Codex shows the URL after the label, as it does for every link inside tmux.
+- Worktrees and moves: agents get `swb_move_session` and, with `wt` installed, `swb_worktree_*` tools; you get `/mv` and `/wt` in pi and Claude Code (Codex doesn't support custom slash commands), `swb move`, and the Deck's `m` Move menu.
+- Session links: sessions now tell you about sessions in clickable links as `↗ *session* › <Title>`.
 
 ### Changed
 
-- Every tool answers with structured content and declares its shape as an output schema, along with the same in text, alike in pi, Claude Code, and Codex. A tool that only acts answers `{ "response": … }`; `session_send_message` adds whether the session took it (`delivered`), `session_launch` adds the new session's `link` (or, launching later, the schedule's `id`), `session_schedule` the `id`, worktree fork, checkout, and rebranch the `path`; `session_list`, `session_search`, `session_list_schedules`, and `swb_worktree_list` answer their lists. pi's model reads the text, Claude Code's and Codex's the JSON, as each harness does with an MCP tool's result, and a pi or Codex code-mode script gets the object. Codex's call rows show the text. Before, Codex's model read only the data meant for swb's own rendering, never the text pi's and Claude Code's models read, instructions included.
-- On Codex, `session_list`, `session_search`, `session_recall`, and `session_list_schedules` come from a new `swb_read` MCP server, which code mode's `exec` can call; on a code-mode-only model, such as gpt-6-sol, they're only there. The tools that act stay out of `exec`. swb adds `[mcp_servers.swb_read]`, switched off, to `~/.codex/config.toml`.
-- Claude Code and Codex sessions reach swb's tools over one HTTP server the clock runs on 127.0.0.1, rather than an `swb mcp` process each for Claude Code and three for Codex, and each tool call runs in a `swb` process of its own. The server answers Claude Code's calls too, all but `session_recall`, rather than swb's Claude Code line, and swb launches Claude Code allowing swb's tools, so they run without asking, as pi's and Codex's do. `swb mcp` is gone. Codex itself rewrites swb's `[mcp_servers.swb]`, `[mcp_servers.swb_read]`, and `[mcp_servers.swb_workspace]` in `~/.codex/config.toml` as switched-off URLs, in whatever form they were declared, keeping the rest of the file; Codex refuses a server declared with both a command and a URL. Quit swb's sessions before upgrading: a session running when you do keeps the old server, and a Codex one can't start a `session_recall` reader or `/new` until it restarts.
-- On Claude Code, `session_recall`'s answer reaches the caller one way in every mode: swb delivers it as a message once the reader is done, into the caller's running turn at its next step, or starting a turn when the caller is idle. In auto mode it came as the reader's hand-back instead, which Claude Code made the reader send. Esc in the caller leaves the reader running, as Claude Code does its own background agents, and the answer waits for your next input.
-- A message that reaches a working Claude Code session enters its turn as a prompt, after the tool calls under way, and shows in the transcript where Claude read it, as one that starts a turn does. Before, it rode on the next tool result as context, and a `↘` line was its only trace.
-- Remapped Group in the Deck from `m` to `g` (`M-a g` from the Stage), freed `m` for Move, and replaced vim `g`/`G` top/bottom jumps with `Home`/`End`.
-- The Deck uses Pi TUI 1.8.0. The pi line now requires Pi 1.8.0 and counts its `session_recall` reader's tokens and cost in the calling session. The end-to-end tests run against Pi 1.8.0, Claude Code 2.1.335, and Codex 0.173.0.
-- The clock starts a dormant session for a waiting message or reload at most three times, 30 s and then 60 s apart, until it takes what waited. Then it stops, and the session shows a red `!` failed to start, with why, in the roster, the needs-me lens, `swb ls`, and `session_list`. Its messages and reload keep waiting until it starts, by your wake or a sender's, and takes them. Before, a session that kept failing to start was retried forever.
-- A reload completes only once the restarted session is back up. A restart that dies before then leaves the reload waiting, and the clock starts it again under the same three tries. A reload soon after another no longer waits out the clock's backoff.
-- `swb_show_file` works while the Deck shows another session, or no Deck is open. The file opens in the session's Editor, and the session's view changes to show it, beside the agent where the Deck is wide enough, so it's waiting there when you come back. Before, the agent was refused and told to say where the file is instead.
-
-- pi's `PI_IMAGE_PROTOCOL`, `PI_HYPERLINKS`, and `PI_CLIPBOARD_OSC52` are set only in pi's panes, not in Claude Code's and Codex's.
-- Settings writes config.toml with its own editor instead of toml-patch. A comment just above a `[[presets]]` entry moves and goes with that entry, other entries keep their lines as written, and a comment after the last entry stays. A key written in a form Settings doesn't write (a dotted key, an inline table, inline presets, or a list with comments between its entries) is left alone with a message to edit it by hand, instead of crashing the Deck or losing those comments.
+- Every swb tool answers with structured content and an output schema, the same in every harness, and Codex's code mode can call the read-only ones.
+- `swb mcp` is gone. Claude Code and Codex reach swb's tools over an HTTP server the clock runs, and swb rewrites its Codex config entries itself.
+- The pi line requires Pi 1.8.0.
+- Group moved from `m` to `g` in the Deck, and `Home`/`End` replace `g`/`G`.
+- A message to a working Claude Code session enters its turn as a prompt, and shows in the transcript.
+- `swb_show_file` works when you're not looking at the session: the file is waiting in its Editor when you come back.
+- The clock gives up starting a dormant session after three tries and marks it failed to start, instead of retrying forever.
+- A reload completes only once the restarted session is back up.
+- Settings edits config.toml without moving or dropping your comments.
 
 ### Fixed
 
-- A message to a Claude Code session that Esc stops is no longer lost. One waiting for the turn's next step, or arriving while the session is stopped, waits for your next input, then starts the turn after it. Before, swb marked it delivered, and Claude never read it.
-- The Deck recognizes printable keys reported by xterm's `modifyOtherKeys`, including shifted shortcuts such as `?`. Ctrl-modified keys still don't run plain-letter shortcuts.
-- A titled `session_launch` or `swb launch` on Codex keeps its title. Codex titled the thread itself from its first message and could overwrite the name swb set; swb now names the thread before its first turn starts, so Codex never generates one.
-- A session reloading itself, or reloaded from another session or `swb reload`, keeps the keyboard on the Stage while it restarts, instead of handing it to the roster.
-- A session switched off the Stage, or left there as the hidden roster comes back, no longer loses its bottom rows, such as pi's input box border or footer, until it next redraws. swb resized its pane to another size and back, and a harness busy at that moment never redrew what the round trip cut.
-- ctrl-h on the roster no longer pulls the keyboard back to it after the next key moved it away, as a quick ctrl-h then ctrl-l did.
+- Messages to a Claude Code session stopped with Esc are no longer lost; they arrive after your next input.
+- A titled Codex launch keeps its title.
+- The Deck reads shortcuts sent with xterm's `modifyOtherKeys`, such as `?`.
+- The keyboard stays on the Stage while a session reloads.
+- A session leaving the Stage no longer loses its bottom rows.
+- ctrl-h on the roster no longer pulls the keyboard back to it.
+- pi's terminal variables are no longer set in Claude Code and Codex panes.
 
 ## [0.18.1] - 2026-11-23
 
