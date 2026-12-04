@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-04
+
 ### Changed
 
 - pi runs swb's tools the way Claude Code and Codex do, through `swb __call`, so `swb list`, `search`, `list-schedules`, `unschedule`, `show`, `show-file`, `update`, `worktree`, `ask-user`, and `move --agent` are gone. Update swb and the pi line together.
