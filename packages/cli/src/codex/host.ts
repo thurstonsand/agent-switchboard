@@ -210,6 +210,8 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	let stopped = false;
 	const stopTui = () => {
 		stopped = true;
+		// A host shutting down would take what it's handed with it; the session's next host delivers it instead.
+		line.stopping = true;
 		if (tui.exitCode === null) tui.kill("SIGTERM");
 	};
 	// The TUI owns the terminal; a stop from swb reaches this process and goes on to the TUI.

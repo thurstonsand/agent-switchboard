@@ -305,7 +305,8 @@ export default function (pi: ExtensionAPI) {
 	const deliver = () => {
 		const ctx = ctxNow;
 		const session = current;
-		if (!ctx || !session || proc.failure || recorder.waiting > 0) return;
+		// A pi shutting down would take what it's handed with it; the session's next pi delivers it instead.
+		if (!ctx || !session || proc.failure || proc.dying || recorder.waiting > 0) return;
 		write(session, (db) => {
 			if (ctxNow !== ctx || current !== session) return;
 			const version = db.dataVersion();

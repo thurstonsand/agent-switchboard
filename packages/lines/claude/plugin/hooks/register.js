@@ -288,7 +288,7 @@ function inboxIds(batch) {
 /** Marks a batch delivered, just before it's handed to Claude Code. A reader's answer never went through swb's inbox. */
 async function ack($, batch) {
 	const ids = inboxIds(batch);
-	if (ids.length > 0) await swb($, ["__ack", ...ids]);
+	if (ids.length > 0) await swb($, ["__ack", "--host", line.host, ...ids]);
 }
 
 /** The persisted mailbox frame, including launch briefings, drawn without its model-only reply address. */

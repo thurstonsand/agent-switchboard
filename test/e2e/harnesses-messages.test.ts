@@ -97,6 +97,26 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 	}
 });
 
+test("a message sent as a killed harness shuts down reaches the session's next harness, not the one leaving", async () => {
+	s = scenario("harnesses", "wake-shutting-down", { harnesses: ["claude", "codex"] });
+	const [claude, codex] = await Promise.all([
+		launched(s, "claude", "reply SWB-first-claude"),
+		launched(s, "codex", "reply SWB-first-codex"),
+	]);
+	for (const [target, sender] of [
+		[claude, codex],
+		[codex, claude],
+	] as const) {
+		const harness = target.harness as "claude" | "codex";
+		const leaving = host(s, target.id);
+		s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(leaving));
+		const since = Date.now();
+		expect((await send(s, sender.id, target.id, `SWB-late-${harness} are you there`)).output.delivered).toBe(true);
+		expect(host(s, target.id)).not.toBe(leaving);
+		await answered(s, target.id, `got SWB-late-${harness} are you there`, `${harness}'s next harness answering`, since);
+	}
+});
+
 test("a Codex session woken after config.toml changes provider resumes on the provider its conversation was saved with", async () => {
 	s = scenario("harnesses", "codex-provider", { harnesses: ["codex"] });
 	const [sender, codex] = await Promise.all([launched(s, "codex", "reply sender up"), launched(s, "codex", "reply SWB-first-codex")]);

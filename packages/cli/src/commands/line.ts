@@ -7,7 +7,7 @@ import { frame, listen, markDelivered, pendingFor, sender, unmarkDelivered } fro
 import { endHosting, pendingTitle, recordTx, sawRequest, setPhase, settle, startHosting, startTurn } from "@swb/shared/record";
 import { SwbError, UsageError } from "../errors.ts";
 import { openStore } from "../store.ts";
-import { listHosts, SESSIONS, tmuxTry } from "../tmux.ts";
+import { hostPane, listHosts, SESSIONS, tmuxTry } from "../tmux.ts";
 import { claudePermissionMode, claudeTitle } from "../transcripts/claude.ts";
 
 // The Claude line's half in swb. A mod can't open a database, so its hooks run these.
@@ -199,9 +199,15 @@ export async function inbox(args: string[]): Promise<void> {
 	}
 }
 
-/** Marks messages delivered, which the line does just before it hands them to Claude Code. */
-export function ack(ids: string[]): void {
-	if (ids.length === 0) throw new UsageError("__ack: a message id is required");
+/**
+ * Marks messages delivered, which the line does just before it hands them to Claude Code. A Claude Code whose pane is
+ * gone runs on for a while as it shuts down, and would take them with it; it holds them instead, for the session's next
+ * harness.
+ */
+export function ack(args: string[]): void {
+	const { values, positionals: ids } = parseArgs({ args, options: { host: { type: "string" } }, allowPositionals: true });
+	if (!values.host || ids.length === 0) throw new UsageError("__ack: --host and a message id are required");
+	if (!hostPane(values.host)) throw new SwbError(`${values.host} is shutting down`);
 	const db = openStore();
 	recordTx(db, () => {
 		for (const id of ids) markDelivered(db, id);
