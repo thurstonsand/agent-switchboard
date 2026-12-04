@@ -598,10 +598,16 @@ function ensureDirSession(
 		const run = command
 			? `SWB_EDITOR=${quote(name)} SHELL=${shell} ${shell} -lic ${quote(`exec ${command(name)}`)}`
 			: `SHELL=${shell} ${shell} -l`;
+		// At the Stage's size, so moving onto it resizes nothing: nvim resized as it first draws keeps a scroll region
+		// from the size it started at, and shifts what it draws below that region off the top for good.
+		const stage = listPanes(SESSIONS, "#{session_name}", "#{@swb_slot}", "#{pane_width}", "#{pane_height}").find(
+			([session, slot]) => session === DECK && slot === "main",
+		);
 		tmux(
 			SESSIONS,
 			"new-session",
 			"-d",
+			...(stage ? ["-x", stage[2] as string, "-y", stage[3] as string] : []),
 			"-s",
 			name,
 			"-c",

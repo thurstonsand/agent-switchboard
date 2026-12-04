@@ -108,6 +108,9 @@ test("an Editor not yet running starts on the Stage first, so its startup prompt
 	// Too narrow to split, the Editor takes the Stage, with the keyboard, while the call waits on it.
 	await waitState(s, "the Editor on the Stage", (x) => x.staged.view === "editor" && x.focus === "editor");
 	await until(() => s.screen().includes("Press ENTER"), budgets.settle, "nvim's startup prompt on the Stage");
+	// nvim started at the Stage's size: one started smaller and moved here mid-startup puts its prompt higher, and can
+	// scroll everything it draws later off the top.
+	expect(s.screen().trimEnd().split("\n").at(-1)).toContain("Press ENTER");
 	await until(() => banner(s, "a.ts:3") === 1, budgets.settle, "the banner");
 	s.save("prompt.txt", s.screen());
 	await Bun.sleep(1000);
