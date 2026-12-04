@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-04
+
 ### Fixed
 
 - swb needs Claude Code 2.1.333 or later. On an older one, Settings says so and a Claude Code launch fails with the reason, instead of starting a session that never reaches the roster.
