@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A new session whose agent never starts gets a "new session" row, and `x` calls it off; before, it held up `n` until swb restarted.
+
 ## [0.21.0] - 2026-12-04
 
 ### Changed

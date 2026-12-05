@@ -8,7 +8,10 @@ import type { DeckLayout } from "../store.ts";
 import type { Ending } from "../transcripts/conversation.ts";
 import type { CheckoutBranch, WorktreeContext } from "../wt.ts";
 
-/** One roster entry: a Session, or a live agent that has had no prompt yet (provisional, titled by its id). */
+/**
+ * One roster entry: a Session, or an agent with no Session yet (provisional): a live one before its first prompt, titled
+ * by its id, or a new one still starting, titled "new session" and keyed by its tmux session until it registers.
+ */
 export type Entry = SessionState & {
 	view: View;
 	/** The agent's side of split's divider, as dragged for it; null follows agent_width. */
@@ -235,6 +238,7 @@ export type ToWorker =
 	| { type: "unarchive"; req: number; id: string }
 	| { type: "snooze"; req: number; id: string; snooze: Snooze }
 	| { type: "stop"; req: number; id: string }
+	| { type: "callOff"; req: number; host: string }
 	| { type: "reload"; req: number; id: string }
 	| { type: "transcript"; id: string; path: string; harness: Harness }
 	| { type: "peek"; id: string; cwd: string; transcript: string | null; harness: Harness }

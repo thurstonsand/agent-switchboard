@@ -852,7 +852,9 @@ function wake(id: string, keyboard: boolean): void {
 		existing.keyboard ||= keyboard;
 		return;
 	}
-	if (m.entries.get(id)?.live) return;
+	const e = m.entries.get(id);
+	// A new session still starting has no Session to wake yet.
+	if (e?.live || e?.provisional) return;
 	const req = nextReq();
 	m.launches.push({ req, id, host: null, since: Date.now(), keyboard });
 	post({ type: "wake", req, id });
@@ -882,6 +884,11 @@ function newSession(cwd: string, group: string | null, target: LaunchTarget | nu
 	focusOnceShown(() => panes.side?.pane ?? panes.main.pane);
 }
 
+/** A new session still starting, whose row goes by its tmux session until it registers. */
+function startingNew(e: Entry): boolean {
+	return e.provisional && !e.live;
+}
+
 /** Launches whose host is now live resolve; one whose host vanished first failed to start. */
 function settleLaunches(): void {
 	if (!m.snapshot) return;
@@ -899,23 +906,22 @@ function settleLaunches(): void {
 		}
 		if (hosts.has(launch.host)) continue;
 		const lastWords = m.snapshot.died[launch.host] ?? [];
-		launchEnded(
-			launch,
-			lastWords,
-			lastWords.length > 0 ? `the session failed to start: ${lastWords.at(-1)}` : "the session failed to start",
-		);
+		launchEnded(launch, {
+			lines: lastWords,
+			text: lastWords.length > 0 ? `the session failed to start: ${lastWords.at(-1)}` : "the session failed to start",
+		});
 	}
 }
 
 /**
- * A launch that won't come up, whether its host died or it never got one. On view, its session's card says why; a new
- * session's Stage goes back to the cursor's. The keyboard comes back to the roster either way, from a Stage with
- * nothing on it to type into.
+ * A launch that won't come up: its host died, it never got one, or x called it off (no failure). On view, a failed
+ * session's card says why; a new session's Stage goes back to the cursor's. The keyboard comes back to the roster
+ * either way, from a Stage with nothing on it to type into.
  */
-function launchEnded(launch: Launch, lines: string[], text: string): void {
+function launchEnded(launch: Launch, failure: { lines: string[]; text: string } | null): void {
 	m.launches.splice(m.launches.indexOf(launch), 1);
-	if (launch.id !== null && m.stage.staged === launch.id) m.stage.ended = { id: launch.id, failed: true, lines };
-	else toast(text, "error");
+	if (failure && launch.id !== null && m.stage.staged === launch.id) m.stage.ended = { id: launch.id, failed: true, lines: failure.lines };
+	else if (failure) toast(failure.text, "error");
 	if (launch.id === null && m.stage.staged === null) {
 		m.stage.holdForNew = false;
 		const e = cursorEntry();
@@ -1213,7 +1219,7 @@ function onWorker(message: FromWorker): void {
 			break;
 		case "launchFailed": {
 			const launch = m.launches.find((l) => l.req === message.req);
-			if (launch) launchEnded(launch, [message.text], message.text);
+			if (launch) launchEnded(launch, { lines: [message.text], text: message.text });
 			else toast(message.text, "error");
 			break;
 		}
@@ -2396,6 +2402,7 @@ function wakeRow(row = selected()): void {
 	const e = row?.kind === "session" ? row.entry : null;
 	if (!e) return;
 	if (e.live) toast("already running", "info");
+	else if (e.provisional) toast("already starting", "info");
 	else wake(e.id, false);
 }
 
@@ -2419,8 +2426,15 @@ function stopRow(row = selected()): void {
 		toast("dormant", "info");
 		return;
 	}
+	const host = e.starting;
+	if (e.provisional && host !== null) {
+		const own = newLaunch();
+		if (own?.host === host) launchEnded(own, null);
+		post({ type: "callOff", req: nextReq(), host });
+		return;
+	}
 	const launch = launchFor(e.id);
-	if (launch) m.launches.splice(m.launches.indexOf(launch), 1);
+	if (launch) launchEnded(launch, null);
 	post({ type: "stop", req: nextReq(), id: e.id });
 }
 
@@ -2475,13 +2489,19 @@ function finishArchiving(all: boolean | null, deleteWorktree = false): void {
 	}
 	leave();
 	if (!e || all === null) return;
+	const family = all ? openDescendants(m.entries.values(), e.id) : [];
+	// Checked before anything is archived: a session still starting has nothing to archive yet.
+	if (family.some(startingNew)) {
+		toast("a session it started is still starting: wait for it, or x it", "error");
+		return;
+	}
 	const req = nextReq();
 	m.pin = { index: resolveCursor(rosterRows()), req, answered: false };
 	m.lingering = e.id;
 	post({
 		type: "archive",
 		req,
-		ids: [e.id, ...(all ? openDescendants(m.entries.values(), e.id).map((d) => d.id) : [])],
+		ids: [e.id, ...family.map((d) => d.id)],
 		...(deleteWorktree ? { deleteWorktreeFor: e.id } : {}),
 	});
 }
@@ -2559,6 +2579,10 @@ function settlePin(): void {
 function copy(command: boolean, row = selected()): void {
 	const e = row?.kind === "session" ? row.entry : null;
 	if (!e) return;
+	if (startingNew(e)) {
+		toast("no session to copy before it starts", "info");
+		return;
+	}
 	const text = command ? `swb open ${e.id}` : `@session:${e.id}`;
 	afterCommit(
 		() =>
@@ -2595,6 +2619,7 @@ function startNaming(row = selected()): void {
 	const input = new Input({ prompt: "/ ", placeholder: "filter or new Group", placeholderStyle: gray });
 	input.focused = m.filter.focused;
 	if (row?.kind === "session" && row.entry.operator) toast("Operators don't take Groups", "info");
+	else if (row?.kind === "session" && startingNew(row.entry)) toast("nothing to group before it starts", "info");
 	else if (row?.kind === "session") {
 		const group = groupOf(row.entry);
 		const project = row.entry.project;
@@ -2615,7 +2640,7 @@ function startNaming(row = selected()): void {
 		);
 	} else if (row?.kind === "header" && row.group !== null) {
 		const name = row.group;
-		const ids = [...m.entries.values()].filter((e) => e.project === row.project && groupOf(e) === name).map((e) => e.id);
+		const ids = [...m.entries.values()].filter((e) => e.project === row.project && groupOf(e) === name && !startingNew(e)).map((e) => e.id);
 		enter({
 			kind: "name",
 			at: promptAnchor(row),
@@ -2877,6 +2902,10 @@ function finishDrag(y: number): void {
 	m.gesture = { kind: "none" };
 	const e = drag && m.entries.get(drag.id);
 	if (!e || !drag.moved) return;
+	if (startingNew(e)) {
+		toast("nothing to group before it starts", "info");
+		return;
+	}
 	const drop = dropAt(y, e);
 	if (!drop) toast("not a place for it; nothing moved", "info");
 	else if (drop.name !== groupOf(e)) setGroup([e.id], drop.name);
@@ -3668,7 +3697,7 @@ export function peekButtons(row: Row): [label: string, key: string, act: RowAct]
 		if (!e.provisional && !e.snoozed)
 			items.push([e.markedUnseen ? "Unmark Unseen" : isUnseen(e) ? "Keep Unseen" : "Mark Unseen", "u", "unseen"]);
 		if (!e.provisional) items.push(e.snooze ? ["Unsnooze", "s", "snooze"] : ["Snooze…", "s", "snooze"], ["Archive", "a", "archive"]);
-		if (!e.operator) items.push(["Group…", "g", "group"]);
+		if (!e.operator && !startingNew(e)) items.push(["Group…", "g", "group"]);
 	}
 	if (parentOf(e)) items.push(["Parent", "p", "parent"]);
 	return items;
@@ -3933,6 +3962,10 @@ function changeView(swap: boolean): void {
 	const e = panes.applied.id === null ? undefined : m.entries.get(panes.applied.id);
 	if (!e?.open) {
 		toast("no open session on view", "info");
+		return;
+	}
+	if (startingNew(e)) {
+		toast("nothing to show beside it before it starts", "info");
 		return;
 	}
 	const saved = viewOf(e);

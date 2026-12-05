@@ -478,14 +478,15 @@ export function launch(db: Db, spec: LaunchSpec): string {
 		name,
 		"@swb_kind",
 		"harness",
-		// Until it registers, Esc on the Stage goes back to the roster rather than to a harness that would take it as typeahead.
+		// Until it registers, Esc on the Stage goes back to the roster rather than to a harness that would take it as typeahead,
+		// and a new session's row names its harness from here.
 		";",
 		"set",
 		"-p",
 		"-t",
 		`=${name}:`,
 		"@swb_starting",
-		"1",
+		spec.harness,
 		// Kept until the agent registers, so one that dies on startup leaves its last words for the Deck to show.
 		";",
 		"set",
@@ -1169,6 +1170,21 @@ export function stop(db: Db, id: string): void {
 		.filter((host) => hosts.has(host));
 	if (starting.length === 0) throw new SwbError("not running");
 	for (const host of starting) killHome(host);
+}
+
+/**
+ * Closes a new session's harness that hasn't registered yet; until it does, it has recorded nothing to lose. In one tx,
+ * which its registering waits on, so it can't kill a harness that registered after the check.
+ */
+export function callOff(db: Db, host: string): void {
+	db.tx(() => {
+		const unregistered = db.get(
+			"SELECT 1 FROM launches WHERE tmux_session = ? AND resume_id IS NULL AND tmux_session NOT IN (SELECT tmux_session FROM runtimes)",
+			host,
+		);
+		if (!unregistered) throw new SwbError("it started meanwhile");
+		killHome(host);
+	});
 }
 
 /** Back to open; nothing restarts. */

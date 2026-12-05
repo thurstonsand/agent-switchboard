@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { statSync } from "node:fs";
-import { bootId, type Harness, linkedWorktreeAsync, operatorDir, type View } from "@swb/shared";
+import { bootId, type Harness, linkedWorktreeAsync, operatorDir, projectRoot, type View } from "@swb/shared";
 import { span } from "@swb/shared/trace";
 import type { Config } from "../config.ts";
 import { deriveSessions, type RuntimeRecord, runtimeLive, runtimeRecords, type SessionRow, sessionRows, type World } from "../derive.ts";
@@ -11,6 +11,7 @@ import {
 	archive,
 	archiveWorktree,
 	beingStopped,
+	callOff,
 	ensureEditor,
 	ensureSessionsServer,
 	ensureShell,
@@ -66,7 +67,7 @@ const asking = new Set<string>();
 let schedules = new Map<string, ScheduleView[]>();
 let pending = new Map<string, Pending[]>();
 /** What each launch left for the first session its process records, by tmux session, until that session takes it. */
-let launches = new Map<string, { resumeId: string | null; parentId: string | null; group: string | null }>();
+let launches = new Map<string, { resumeId: string | null; parentId: string | null; group: string | null; createdAt: number }>();
 let profile: TerminalProfile | null = null;
 /** The server this Deck last mirrored its terminal's background into, by pid: a new one is mirrored again. */
 let mirroredServer = "";
@@ -185,12 +186,15 @@ function readDb(): void {
 	schedules = schedulesBySession(db);
 	pending = pendingBySession(db);
 	launches = new Map(
-		db
-			.all("SELECT tmux_session, resume_id, parent_id, group_name FROM launches")
-			.map((row) => [
-				row.tmux_session as string,
-				{ resumeId: row.resume_id as string | null, parentId: row.parent_id as string | null, group: row.group_name as string | null },
-			]),
+		db.all("SELECT tmux_session, resume_id, parent_id, group_name, created_at FROM launches").map((row) => [
+			row.tmux_session as string,
+			{
+				resumeId: row.resume_id as string | null,
+				parentId: row.parent_id as string | null,
+				group: row.group_name as string | null,
+				createdAt: row.created_at as number,
+			},
+		]),
 	);
 	for (const [id, view] of pendingViews) {
 		if (!rows.some((row) => row.session_id === id)) continue;
@@ -228,6 +232,48 @@ function worktreeOf(row: SessionRow): string | null {
 	return worktrees.get(cwd) ?? null;
 }
 
+/** Each starting new session's Project, by its directory: asked of git once, not every tick. */
+const roots = new Map<string, string>();
+
+function rootOf(cwd: string): string {
+	if (!roots.has(cwd)) roots.set(cwd, projectRoot(cwd));
+	return roots.get(cwd) as string;
+}
+
+/** A row for an agent with no Session yet: a live one before its first prompt, or a new one still starting. */
+function unprompted(
+	e: Pick<Entry, "id" | "harness" | "parentId" | "title" | "project" | "cwd" | "group" | "live" | "createdAt" | "host" | "starting">,
+): Entry {
+	return {
+		...e,
+		branch: null,
+		operator: e.cwd === operatorDir(),
+		open: true,
+		activity: "idle",
+		unseen: false,
+		markedUnseen: false,
+		cutOff: null,
+		errored: false,
+		asking: false,
+		inactive: false,
+		snoozed: false,
+		snooze: null,
+		snoozedUntil: null,
+		reload: null,
+		failedToStart: null,
+		activityAt: e.createdAt,
+		visitedAt: null,
+		archivedAt: null,
+		view: "agent",
+		agentCols: null,
+		transcript: null,
+		provisional: true,
+		worktree: null,
+		schedules: [],
+		pending: [],
+	};
+}
+
 /** The kinds of session whose own pane the Stage can show. */
 const OWN_PANE = new Set(["harness", "editor", "shell", "placeholder"]);
 
@@ -242,7 +288,6 @@ type Polled = {
 };
 
 function snapshot(): Polled {
-	readDb();
 	// One listing for the whole server: every session has a pane, and harnesses are found by theirs.
 	const panes = listPanes(
 		SESSIONS,
@@ -262,7 +307,12 @@ function snapshot(): Polled {
 		"#{pane_id}",
 		"#{pane_private_modes}",
 		"#{@swb_colors}",
+		// Its own, wherever it is: on the Stage it sits in the Deck's session.
+		"#{pane_start_path}",
 	);
+	// Read after the listing: a harness registers only once its pane exists, so the db never lags a pane that has stopped
+	// starting, and a starting row can't drop out the moment its harness registers.
+	readDb();
 	const listed = [...new Map(panes.map((row) => [row[0] as string, row])).values()];
 	// An Editor or a shell whose program exited, wherever the Stage has its pane, goes with its session.
 	const ended = new Set(panes.filter((row) => row[11] !== "" && row[5] === "" && row[7] === "1").map((row) => row[11] as string));
@@ -321,44 +371,41 @@ function snapshot(): Polled {
 	for (const runtime of runtimes) {
 		if (known.has(runtime.session_id) || !runtimeLive(runtime, w.bootId, w.hosts)) continue;
 		const launch = launches.get(runtime.tmux_session);
-		entries.push({
-			id: runtime.session_id,
-			harness: runtime.harness,
-			parentId: launch?.parentId ?? null,
-			title: null,
-			project: runtime.project_root,
-			cwd: runtime.cwd,
-			branch: null,
-			group: pendingGroups.has(runtime.session_id) ? (pendingGroups.get(runtime.session_id) ?? null) : (launch?.group ?? null),
-			operator: runtime.cwd === operatorDir(),
-			open: true,
-			live: true,
-			activity: "idle",
-			unseen: false,
-			markedUnseen: false,
-			cutOff: null,
-			errored: false,
-			asking: false,
-			inactive: false,
-			snoozed: false,
-			snooze: null,
-			snoozedUntil: null,
-			reload: null,
-			failedToStart: null,
-			createdAt: runtime.started_at,
-			activityAt: runtime.started_at,
-			visitedAt: null,
-			archivedAt: null,
-			view: "agent",
-			agentCols: null,
-			transcript: null,
-			host: runtime.tmux_session,
-			starting: null,
-			provisional: true,
-			worktree: null,
-			schedules: [],
-			pending: [],
-		});
+		entries.push(
+			unprompted({
+				id: runtime.session_id,
+				harness: runtime.harness,
+				parentId: launch?.parentId ?? null,
+				title: null,
+				project: runtime.project_root,
+				cwd: runtime.cwd,
+				group: pendingGroups.has(runtime.session_id) ? (pendingGroups.get(runtime.session_id) ?? null) : (launch?.group ?? null),
+				live: true,
+				createdAt: runtime.started_at,
+				host: runtime.tmux_session,
+				starting: null,
+			}),
+		);
+	}
+	// A new session's harness that hasn't registered has no id yet: its row goes by its tmux session until it does.
+	for (const [, , , , , host, , , , , , , harness, , , , cwd] of alive) {
+		const launch = launches.get(host as string);
+		if (!launch || launch.resumeId !== null || recorded.has(host as string) || !w.hosts.has(host as string) || harness === "") continue;
+		entries.push(
+			unprompted({
+				id: host as string,
+				harness: harness as Harness,
+				parentId: launch.parentId,
+				title: "new session",
+				project: rootOf(cwd as string),
+				cwd: cwd as string,
+				group: launch.group,
+				live: false,
+				createdAt: launch.createdAt,
+				host: null,
+				starting: host as string,
+			}),
+		);
 	}
 	return {
 		snapshot: {
@@ -675,6 +722,15 @@ async function handle(message: ToWorker): Promise<void> {
 		case "stop":
 			try {
 				stop(db, message.id);
+				done(message.req, null);
+			} catch (error) {
+				done(message.req, (error as Error).message);
+			}
+			break;
+		case "callOff":
+			try {
+				callOff(db, message.host);
+				launched.delete(message.host);
 				done(message.req, null);
 			} catch (error) {
 				done(message.req, (error as Error).message);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../packages/cli/src/deck/protocol.ts";
 import { type } from "./harness/agents.ts";
 import { cursorTo, entry, launched, pickNew, reply, rowIndex, seed, sessionRows, state, waitState } from "./harness/deck.ts";
-import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
+import { budgets, launchedId, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 
@@ -149,6 +149,82 @@ test("moving the cursor while n's agent starts stages that row, and the agent la
 	);
 	expect(landed).toMatchObject({ cursor: b, staged: { id: b } });
 	s.save("landed.txt", s.screen());
+});
+
+test("a new session that never registers gets a starting row, from n or swb launch, and x calls it off", async () => {
+	s = scenario("phase2", "new-call-off");
+	const [a] = (await seed(s, { turns: ["a"] })) as [string];
+	s.swb("drive", "start");
+	const signals = join(s.home, "e2e-signals");
+	mkdirSync(signals, { recursive: true });
+	writeFileSync(join(signals, "start.hold"), "");
+	const startingRow = (x: DeckState) => sessionRows(x).find((r) => r.title === "new session");
+	const hosts = () => s.tmux(s.servers.sessions, "list-sessions", "-F", "#{session_name}").split("\n");
+	const projectOf = (x: DeckState, id: string) => x.rows.slice(0, rowIndex(x, id)).findLast((r) => r.kind === "header" && r.group === null);
+
+	const callOff = async (from: string) => {
+		const row = await waitState(s, `${from}'s starting row`, (x) => startingRow(x)?.state === "loading");
+		const host = (startingRow(row) as SessionStateRow).id;
+		expect(hosts()).toContain(host);
+		// Beneath the Project it starts in, beside the session already there.
+		expect(projectOf(row, host)).toEqual(projectOf(row, a));
+		await cursorTo(s, host);
+		await until(() => s.screen().includes("new session"), budgets.settle, `${from}'s row on screen`);
+		s.save(`${from}-starting.txt`, s.screen());
+		s.keys("x");
+		const off = await waitState(s, `x calls ${from}'s start off`, (x) => !startingRow(x));
+		expect(off.waking).toEqual([]);
+		expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
+		await until(() => !hosts().includes(host), budgets.settle, `${from}'s tmux session gone`);
+		s.save(`${from}-called-off.txt`, s.screen());
+	};
+
+	await pickNew(s);
+	await until(() => s.signal("start.entered"), budgets.ready, "n's agent held mid-start");
+	s.keys("M-a", "h");
+	await waitState(s, "roster focus", (x) => x.focus === "roster");
+	await callOff("n");
+
+	rmSync(join(signals, "start.entered"));
+	const launching = Bun.spawn([`${s.bin}/swb`, "launch", "--cwd", s.project], {
+		env: s.env,
+		cwd: s.project,
+		stdin: new Blob(["reply never"]),
+		stdout: "ignore",
+		stderr: "pipe",
+	});
+	await until(() => s.signal("start.entered"), budgets.ready, "swb launch's agent held mid-start");
+	await callOff("launch");
+	const calledOffAt = Date.now();
+	expect(await launching.exited).not.toBe(0);
+	expect(Date.now() - calledOffAt).toBeLessThan(budgets.settle);
+	expect(await new Response(launching.stderr).text()).toContain("was called off before it started");
+
+	// One that does come up takes its row's place, the cursor and the Stage with it.
+	rmSync(join(signals, "start.entered"));
+	const landing = Bun.spawn([`${s.bin}/swb`, "launch", "--cwd", s.project], {
+		env: s.env,
+		cwd: s.project,
+		stdin: new Blob(["reply landed"]),
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	await until(() => s.signal("start.entered"), budgets.ready, "the next launch held mid-start");
+	const held = (await waitState(s, "its starting row", (x) => startingRow(x)?.state === "loading")).rows;
+	const host = (held.find((r) => r.kind === "session" && r.title === "new session") as SessionStateRow).id;
+	await cursorTo(s, host);
+	release(s, "start");
+	const id = launchedId(await new Response(landing.stdout).text());
+	await waitState(
+		s,
+		"the cursor and the Stage on the session it became",
+		(x) => x.cursor === id && x.staged.id === id && !startingRow(x),
+		budgets.ready,
+	);
+
+	// n isn't held up by the start it called off: a new one comes all the way up.
+	await pickNew(s);
+	await waitState(s, "n's next agent live", (x) => x.waking.length === 0 && sessionRows(x).some((r) => r.provisional), budgets.ready);
 });
 
 test("a new session whose directory is gone before Enter fails back to the roster, with the cursor's session on the Stage", async () => {

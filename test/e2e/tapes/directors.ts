@@ -487,6 +487,22 @@ export const directors: Record<string, Director> = {
 		},
 	},
 
+	"new-call-off": {
+		setup: async (s) => {
+			await seed(s, { turns: ["plan the v3 migration"], title: "Plan the v3 migration" });
+			mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
+			writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
+		},
+		run: async (s) => {
+			const starting = (x: DeckState) => sessionRows(x).some((r) => r.title === "new session");
+			await entered(s, "start");
+			await waitDeck(s, "the new session's starting row", (x) => starting(x) && x.focus === "roster");
+			const off = await waitDeck(s, "x calls it off", (x) => !starting(x));
+			expect(off.waking).toEqual([]);
+			expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
+		},
+	},
+
 	"stuck-start": {
 		harnesses: ["claude", "codex"],
 		setup: async (s) => {

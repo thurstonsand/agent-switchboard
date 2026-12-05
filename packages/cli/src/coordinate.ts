@@ -233,9 +233,10 @@ async function registered(db: Db, host: string, timeoutMs: number): Promise<stri
 	for (;;) {
 		const row = db.get("SELECT session_id FROM runtimes WHERE tmux_session = ?", host);
 		if (row) return row.session_id as string;
+		const pane = listHosts("#{pane_dead}").find(([name]) => name === host);
+		if (!pane) throw new SwbError(`the new session (${host}) was called off before it started`);
 		// A harness that dies first, as a Codex without swb's tools does, says why in what it left in its pane.
-		if (listHosts("#{pane_dead}").some(([name, dead]) => name === host && dead === "1"))
-			throw new SwbError(`the new session (${host}) ended before it started:\n${lastWords(host).join("\n")}`);
+		if (pane[1] === "1") throw new SwbError(`the new session (${host}) ended before it started:\n${lastWords(host).join("\n")}`);
 		if (Date.now() > deadline) throw new SwbError(`the new session (${host}) didn't start within ${timeoutMs / 1000} s`);
 		await Bun.sleep(100);
 	}
