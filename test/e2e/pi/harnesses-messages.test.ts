@@ -27,7 +27,6 @@ const sawMarker = (harness: "claude" | "codex", marker: string) => s.requests(ha
 /** The db's write lock held for `ms`, past every connection's busy_timeout, while `during` runs. */
 async function locked(ms: number, during: () => Promise<unknown> = async () => {}): Promise<void> {
 	const db = s.db();
-	db.exec("PRAGMA busy_timeout = 5000");
 	db.exec("BEGIN IMMEDIATE");
 	const end = Date.now() + ms;
 	try {

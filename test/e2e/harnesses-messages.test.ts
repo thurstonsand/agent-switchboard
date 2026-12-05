@@ -52,7 +52,6 @@ test("messages a Stop leaves with Claude Code wait for the person's next input, 
 /** The db's write lock held for `ms`, past every connection's busy_timeout, while `during` runs. */
 async function _locked(ms: number, during: () => Promise<unknown> = async () => {}): Promise<void> {
 	const db = s.db();
-	db.exec("PRAGMA busy_timeout = 5000");
 	db.exec("BEGIN IMMEDIATE");
 	const end = Date.now() + ms;
 	try {

@@ -229,12 +229,15 @@ export function scenario(
 	const call = (tool: string, from: string, args: Record<string, unknown> = {}) =>
 		checked(["__call", tool, "--from", from], callTry(tool, from, args));
 	const dbFile = join(home, ".local/state/agent-switchboard/swb.db");
-	const db = () => new Database(dbFile, { readwrite: true, create: false });
+	const db = () => {
+		const conn = new Database(dbFile, { readwrite: true, create: false });
+		// A write waits out swb's, as swb's own connections do.
+		conn.exec("PRAGMA busy_timeout = 5000");
+		return conn;
+	};
 	const query = <T>(sql: string, ...params: (string | number | null)[]): T[] => {
 		const conn = db();
 		try {
-			// A write waits out swb's, as swb's own connections do.
-			conn.exec("PRAGMA busy_timeout = 5000");
 			return conn.prepare(sql).all(...params) as T[];
 		} finally {
 			conn.close();
