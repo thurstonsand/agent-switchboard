@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { host, launched, ready } from "./harness/agents.ts";
 import { entry, reply, waitState } from "./harness/deck.ts";
-import { AGENT, alive, budgets, repo, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, alive, budgets, release, repo, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -62,6 +62,33 @@ test("a session that won't start for its message gets three tries from the clock
 	await until(() => s.signal("replied.SWB-queued") !== "", ready, "the queued message answered");
 	await until(() => marks()?.n == null && marks()?.failure == null, 30_000, "the target's tries started over");
 	expect(entry(s, target.id).failedToStart).toBeNull();
+	sending.kill();
+});
+
+test("a start that stays up without registering, as at a prompt for me, uses none of the clock's tries, and its message lands once it does", async () => {
+	s = scenario("phase5", "wake-held");
+	const sender = await launched(s, AGENT, "reply sender up");
+	const target = await launched(s, AGENT, "reply target up");
+	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, target.id)));
+	await until(() => !entry(s, target.id).live, budgets.settle, "the target dormant");
+	mkdirSync(join(s.home, "e2e-signals"), { recursive: true });
+	writeFileSync(join(s.home, "e2e-signals", "start.hold"), "");
+
+	const sending = Bun.spawn([`${s.bin}/swb`, "send", "--from", sender.id, "--to", target.id], {
+		env: s.env,
+		cwd: s.project,
+		stdin: new Blob(["reply SWB-held"]),
+		stdout: "ignore",
+		stderr: "ignore",
+	});
+	await until(() => s.signal("start.entered") !== "", ready, "the target's harness held mid-start");
+	// Long enough for the clock's reconcile to look at it, with nothing to back off from.
+	await Bun.sleep(17_000);
+	expect(s.query<{ n: number | null }>("select wake_attempts as n from marks where session_id = ?", target.id)[0]?.n ?? 0).toBe(0);
+	expect(entry(s, target.id).failedToStart).toBeNull();
+
+	release(s, "start");
+	await until(() => s.signal("replied.SWB-held") !== "", ready, "the message answered once the target came up");
 	sending.kill();
 });
 

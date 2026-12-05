@@ -19,8 +19,8 @@ export type Entry = SessionState & {
 	transcript: string | null;
 	/** The tmux session hosting it, when live. */
 	host: string | null;
-	/** The tmux session of a harness started on it that hasn't registered yet, whoever started it, while it's dormant. */
-	starting: string | null;
+	/** A harness started on it that hasn't registered yet, whoever started it, while it's dormant: its tmux session and when. */
+	starting: { host: string; since: number } | null;
 	provisional: boolean;
 	worktree: string | null;
 	/** What its Peek lists: schedules aimed at it, or launches it set, pending ones and the last that finished. */

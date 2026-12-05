@@ -320,7 +320,7 @@ function phaseStatus(e: Entry): string {
 	const state = stateOf(e);
 	switch (state) {
 		case "loading":
-			return cyan("starting");
+			return stuck(e, Date.now()) ? attention("still opening") : cyan("starting");
 		case "blocked":
 			return attention("blocked");
 		case "working":
@@ -348,11 +348,25 @@ const CAUSES: Record<CutOff, string> = { shutdown: "shut down", killed: "killed"
 
 export const archivedKey = (e: Entry) => Math.max(e.activityAt, e.archivedAt ?? 0);
 
-/** How long a session has been starting, while it is. */
+/** How long a session has been starting, while it is, and whether that's long enough to look at what its harness shows. */
 export function launchElapsed(e: Entry, now: number): string {
-	const launch = launchFor(e.id);
-	return launch && !e.live ? gray(` ${((now - launch.since) / 1000).toFixed(1)} s`) : "";
+	const since = startedAt(e);
+	if (since === undefined) return "";
+	if (!stuck(e, now)) return gray(` ${((now - since) / 1000).toFixed(1)} s`);
+	return `${gray(` · ${Math.floor((now - since) / 1000)} s`)} · check the screen`;
 }
+
+function startedAt(e: Entry): number | undefined {
+	return e.live ? undefined : (launchFor(e.id)?.since ?? e.starting?.since);
+}
+
+function stuck(e: Entry, now: number): boolean {
+	const since = startedAt(e);
+	return since !== undefined && now - since >= STUCK_MS;
+}
+
+/** Longer than any harness takes to come up on its own, so one still starting is likely waiting on me, or broken. */
+const STUCK_MS = 15_000;
 
 // ── stage ───────────────────────────────────────────────────────────────
 
@@ -493,7 +507,7 @@ function agentStage(): Applied {
 	if (e.live && e.host)
 		return { kind: "live", id: e.id, host: e.host, card: null, view: "agent", target: e.host, side: null, split: null, shell: null };
 	const launch = launchFor(e.id);
-	const host = launch?.host ?? e.starting;
+	const host = launch?.host ?? e.starting?.host;
 	if (host) return starting(e.id, host);
 	if (comingBack(e)) return onCard("loading", e.id, card(e, launch?.keyboard && rosterOffScreen() ? [ESC_LINE] : []));
 	return onCard("dormant", e.id, card(e));
@@ -2426,8 +2440,8 @@ function stopRow(row = selected()): void {
 		toast("dormant", "info");
 		return;
 	}
-	const host = e.starting;
-	if (e.provisional && host !== null) {
+	const host = e.starting?.host;
+	if (e.provisional && host !== undefined) {
 		const own = newLaunch();
 		if (own?.host === host) launchEnded(own, null);
 		post({ type: "callOff", req: nextReq(), host });

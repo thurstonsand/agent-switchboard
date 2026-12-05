@@ -3,7 +3,7 @@ import { PENDING_MESSAGE } from "@swb/shared/states";
 import { launchSession } from "../coordinate.ts";
 import { states } from "../derive.ts";
 import { type Fired, fire, newSessionName, nextDue } from "../schedules.ts";
-import { wake } from "../sessions.ts";
+import { startingHost, wake } from "../sessions.ts";
 import { openStore, setReload } from "../store.ts";
 import { hostPane, SESSIONS, SWB, tmuxTry } from "../tmux.ts";
 
@@ -89,6 +89,8 @@ export async function clock(): Promise<void> {
 				recordTx(db, () => setReload(db, s.id, null));
 				continue;
 			}
+			// A harness that's up and hasn't registered is still trying, maybe at a prompt for me: only one that quits uses a try.
+			if (startingHost(db, s.id)) continue;
 			const tried = tries.get(s.id);
 			if (tried && now < tried.at + WAKE_BACKOFF_MS * 2 ** (tried.n - 1)) continue;
 			if (tried && tried.n >= WAKE_ATTEMPTS) {

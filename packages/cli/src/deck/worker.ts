@@ -349,8 +349,8 @@ function snapshot(): Polled {
 	const recorded = new Set(runtimes.map((runtime) => runtime.tmux_session));
 	const resuming = new Map(
 		[...w.hosts].flatMap((host) => {
-			const id = recorded.has(host) ? null : launches.get(host)?.resumeId;
-			return id ? [[id, host] as const] : [];
+			const launch = recorded.has(host) ? undefined : launches.get(host);
+			return launch?.resumeId ? [[launch.resumeId, { host, since: launch.createdAt }] as const] : [];
 		}),
 	);
 	const entries: Entry[] = deriveSessions(rows, w).map((state, i) => {
@@ -403,7 +403,7 @@ function snapshot(): Polled {
 				live: false,
 				createdAt: launch.createdAt,
 				host: null,
-				starting: host as string,
+				starting: { host: host as string, since: launch.createdAt },
 			}),
 		);
 	}

@@ -760,6 +760,20 @@ export function lastWords(host: string): string[] {
 		: [];
 }
 
+/** The tmux sessions among `hosts` of harnesses started on a session that haven't registered yet. */
+function startingHosts(db: Db, id: string, hosts: Set<string>): string[] {
+	return db
+		.all("SELECT tmux_session FROM launches WHERE resume_id = ? AND tmux_session NOT IN (SELECT tmux_session FROM runtimes)", id)
+		.map((row) => row.tmux_session as string)
+		.filter((host) => hosts.has(host));
+}
+
+/** A harness started on a session that is still up and hasn't registered yet, which may be waiting on the user. */
+export function startingHost(db: Db, id: string): string | null {
+	const up = listHosts("#{pane_dead}").filter(([, dead]) => dead !== "1");
+	return startingHosts(db, id, new Set(up.map(([host]) => host as string)))[0] ?? null;
+}
+
 /** Starts a dormant session, unless something already hosts it, and returns its tmux session. */
 export function wake(db: Db, id: string, then: Wake): string {
 	ensureSessionsServer();
@@ -798,9 +812,8 @@ export function wake(db: Db, id: string, then: Wake): string {
 		const hosts = listed.filter(([, dead]) => dead !== "1");
 		const host = liveHost(db, id, new Set(hosts.map(([name]) => name as string)));
 		if (host) return host;
-		const recorded = new Set(db.all("SELECT tmux_session FROM runtimes").map((row) => row.tmux_session as string));
-		const inFlight = hosts.find(([name]) => resuming.has(name as string) && !recorded.has(name as string));
-		if (inFlight) return inFlight[0] as string;
+		const inFlight = startingHosts(db, id, new Set(hosts.map(([name]) => name as string)))[0];
+		if (inFlight) return inFlight;
 		const session = db.get(
 			"SELECT cwd, project_root, harness, transcript, phase, effort, parent_id FROM sessions WHERE session_id = ?",
 			id,
@@ -1164,10 +1177,7 @@ export function stop(db: Db, id: string): void {
 		stopAgents([runtime]);
 		return;
 	}
-	const starting = db
-		.all("SELECT tmux_session FROM launches WHERE resume_id = ? AND tmux_session NOT IN (SELECT tmux_session FROM runtimes)", id)
-		.map((row) => row.tmux_session as string)
-		.filter((host) => hosts.has(host));
+	const starting = startingHosts(db, id, hosts);
 	if (starting.length === 0) throw new SwbError("not running");
 	for (const host of starting) killHome(host);
 }

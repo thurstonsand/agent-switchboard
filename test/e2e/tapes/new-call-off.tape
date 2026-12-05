@@ -1,4 +1,4 @@
-# A new session whose agent never registers has a starting row, and x calls it off.
+# A new session whose agent never registers has a starting row, which says so after 15 s, and x calls it off.
 Source common.tape
 
 Type "# a new session that never registers gets a row; x calls it off" Sleep 1s Enter
@@ -14,7 +14,8 @@ Type "h"
 Sleep 800ms
 Type "k"
 Wait+Screen /new session/
-Sleep 2s
+Wait+Screen /still opening/
+Sleep 1s
 Screenshot ../artifacts/phase6/videos/new-call-off-starting.png
 Type "x"
 Sleep 2.5s
