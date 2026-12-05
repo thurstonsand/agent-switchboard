@@ -5,6 +5,7 @@
 ### Fixed
 
 - A new session whose agent never starts gets a "new session" row, and `x` calls it off; before, it held up `n` until swb restarted.
+- `x` shuts down a session that hasn't had its first prompt yet, instead of failing with `no session`.
 - A session that hasn't come up after 15 s says so in its Peek; its harness's screen says why.
 - A session the clock woke that's waiting at a prompt is no longer marked failed to start; its messages arrive once it's up.
 

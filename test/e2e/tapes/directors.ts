@@ -503,6 +503,18 @@ export const directors: Record<string, Director> = {
 		},
 	},
 
+	"unprompted-shut-down": {
+		setup: async (s) => {
+			await seed(s, { turns: ["plan the v3 migration"], title: "Plan the v3 migration" });
+		},
+		run: async (s) => {
+			const unprompted = (x: DeckState) => sessionRows(x).some((r) => r.provisional);
+			await waitDeck(s, "the new session up, unprompted", (x) => unprompted(x) && x.focus === "roster");
+			const off = await waitDeck(s, "x shuts it down", (x) => !unprompted(x));
+			expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
+		},
+	},
+
 	"stuck-start": {
 		harnesses: ["claude", "codex"],
 		setup: async (s) => {

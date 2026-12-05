@@ -1164,19 +1164,21 @@ export function archive(db: Db, ids: string[], from: string | null): { refused: 
 }
 
 /**
- * Stops a live idle agent, keeping its session open to wake later; refuses mid-turn, as archive does. A harness still
- * starting on it is closed outright: it may never register, and until it does it has recorded nothing to save.
+ * Stops a live idle agent, keeping its session open to wake later; refuses mid-turn, as archive does. One before its
+ * first prompt has no session to keep, and leaves the roster. A harness still starting on it is closed outright: it may
+ * never register, and until it does it has recorded nothing to save.
  */
 export function stop(db: Db, id: string): void {
 	const hosts = new Set(listHosts().map(([host]) => host as string));
 	const session = db.get("SELECT phase FROM sessions WHERE session_id = ?", id);
-	if (!session) throw new SwbError(`no session ${id}`);
 	const runtime = liveRuntime(db, id, hosts);
 	if (runtime) {
-		if (session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
+		// No row yet means no prompt yet, so no turn to wait for.
+		if (session && session.phase !== "idle") throw new SwbError("turn running: wait for it to complete");
 		stopAgents([runtime]);
 		return;
 	}
+	if (!session) throw new SwbError(`no session ${id}`);
 	const starting = startingHosts(db, id, hosts);
 	if (starting.length === 0) throw new SwbError("not running");
 	for (const host of starting) killHome(host);

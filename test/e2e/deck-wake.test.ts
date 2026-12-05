@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../packages/cli/src/deck/protocol.ts";
-import { type } from "./harness/agents.ts";
+import { host, type } from "./harness/agents.ts";
 import { cursorTo, entry, launched, pickNew, reply, rowIndex, seed, sessionRows, state, waitState } from "./harness/deck.ts";
 import { budgets, launchedId, release, type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -211,8 +211,8 @@ test("a new session that never registers gets a starting row, from n or swb laun
 	});
 	await until(() => s.signal("start.entered"), budgets.ready, "the next launch held mid-start");
 	const held = (await waitState(s, "its starting row", (x) => startingRow(x)?.state === "loading")).rows;
-	const host = (held.find((r) => r.kind === "session" && r.title === "new session") as SessionStateRow).id;
-	await cursorTo(s, host);
+	const heldHost = (held.find((r) => r.kind === "session" && r.title === "new session") as SessionStateRow).id;
+	await cursorTo(s, heldHost);
 	release(s, "start");
 	const id = launchedId(await new Response(landing.stdout).text());
 	await waitState(
@@ -224,7 +224,20 @@ test("a new session that never registers gets a starting row, from n or swb laun
 
 	// n isn't held up by the start it called off: a new one comes all the way up.
 	await pickNew(s);
-	await waitState(s, "n's next agent live", (x) => x.waking.length === 0 && sessionRows(x).some((r) => r.provisional), budgets.ready);
+	const up = await waitState(s, "n's next agent live", (x) => x.staged.kind === "live" && x.staged.id !== id, budgets.ready);
+	const fresh = up.staged.id as string;
+	expect(sessionRows(up).find((r) => r.id === fresh)?.provisional).toBe(true);
+
+	// Before its first prompt there's no session to keep: x shuts it down, and its row goes.
+	const freshHost = host(s, fresh);
+	s.keys("M-a", "h");
+	await waitState(s, "roster focus", (x) => x.focus === "roster");
+	await cursorTo(s, fresh);
+	s.keys("x");
+	const gone = await waitState(s, "the unprompted session gone", (x) => !sessionRows(x).some((r) => r.id === fresh));
+	expect(gone.toasts.filter((t) => t.level === "error")).toEqual([]);
+	await until(() => !hosts().includes(freshHost), budgets.settle, "its tmux session gone");
+	s.save("unprompted-shut-down.txt", s.screen());
 });
 
 test("a new session whose directory is gone before Enter fails back to the roster, with the cursor's session on the Stage", async () => {
