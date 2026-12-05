@@ -227,7 +227,9 @@ test("a session an agent started nests under it; its Peek's Parent action and p 
 		launchTry(s, "reply loose", { from: root, title: "loose", group: null }),
 		launchTry(s, "reply carried", { from: root, cwd: other, title: "carried", group: "lab" }),
 	];
-	st = await waitState(s, "every child provisional", (x) => sessionRows(x).filter((r) => r.provisional).length === 4, budgets.ready);
+	// Registered, before their first prompt: a child still starting has a row too, by its tmux session.
+	const registered = (x: DeckState) => sessionRows(x).filter((r) => r.provisional && r.state !== "loading");
+	st = await waitState(s, "every child provisional", (x) => registered(x).length === 4, budgets.ready);
 	/** Each held row's place: its Project's header, its Group, and how it nests. */
 	const placed = (x: DeckState) => {
 		let project = "";
