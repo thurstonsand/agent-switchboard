@@ -86,7 +86,11 @@ test("swb_show_file opens the file at its line in nvim, splits the Stage onto it
 	// A file that isn't there is the agent's to hear about; the view stays where it is.
 	await prefixKeys(s, "M-a", "l", "the keyboard back on the agent", (x) => x.focus === "stage");
 	call(s, { path: "missing.ts" });
-	await until(() => s.screen().includes(`no file ${s.project}/missing.ts`), budgets.settle, "the refusal in the agent");
+	await until(
+		() => s.requests("codex").some((r) => String(r.toolOutput).includes(`no file ${s.project}/missing.ts`)),
+		budgets.settle,
+		"the refusal reaches the model",
+	);
 	await until(() => s.ls().find((e) => e.id === id)?.activity === "idle", budgets.settle, "the refused turn over");
 	saveAgent(s, id, "agent-refused.ansi");
 	expect(state(s).staged.view).toBe("split");
@@ -160,7 +164,11 @@ test("only an nvim Editor gives agents swb_show_file, and one still running as a
 	const live = await started(s, "--", "new");
 	const since = Date.now();
 	call(s, { path: "a.ts", line: 3 });
-	await until(() => s.screen().includes("isn't one swb can open files in"), budgets.settle, "the refusal in the agent");
+	await until(
+		() => s.requests("codex").some((r) => String(r.toolOutput).includes("isn't one swb can open files in")),
+		budgets.settle,
+		"the refusal reaches the model",
+	);
 	expect(Date.now() - since).toBeLessThan(5_000);
 	expect(state(s).staged).toMatchObject({ id: live.staged.id, view: "agent" });
 });

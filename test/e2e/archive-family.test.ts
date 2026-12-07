@@ -235,18 +235,17 @@ test("swb_update_session archives a whole family; one member mid-turn refuses th
 	const heldId = launchedId((await held).out);
 	const family = [root, one, grand, heldId];
 	const { id: caller } = await liveSession(s, "caller");
+	const reported = (text: string) => s.requests("codex").some((r) => String(r.toolOutput).includes(text));
 
 	s.keys("-l", `call swb_update_session {"session":"${root}","archived":true,"family":true,"title":"Never set"}`, "Enter");
-	await until(() => s.screen().includes("Nothing changed"), budgets.settle, "the refusal");
-	expect(s.screen()).toContain('"Held" is mid-turn');
+	await until(() => reported('Nothing changed: "Held" is mid-turn'), budgets.settle, "the refusal reaches the model");
 	for (const id of family) expect(entry(s, id).open).toBe(true);
 	expect(entry(s, root).title).toBe("Root");
-	s.save("refused.txt", s.screen());
 
 	s.keys("-l", `call swb_update_session {"session":"${root}","archived":true,"family":true,"cancel_turns":true}`, "Enter");
 	await until(() => family.every((id) => !entry(s, id).open && !entry(s, id).live), budgets.settle, "the family archived and stopped");
 	expect(entry(s, heldId).cutOff).toBeNull();
 	expect(entry(s, caller)).toMatchObject({ open: true, live: true });
-	expect(s.screen()).toContain("Cancelled the turns of");
+	await until(() => reported("Cancelled the turns of"), budgets.settle, "the confirmation reaches the model");
 	s.save("forced.txt", s.screen());
 });

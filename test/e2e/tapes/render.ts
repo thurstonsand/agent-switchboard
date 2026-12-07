@@ -1,8 +1,7 @@
 // Renders every tape in this directory (or the ones named on the command line) against a disposable scenario.
 // The tape is the human at the keyboard; its director, run alongside, plays the rest of the world (held turns
 // released, processes killed, the clock moved) and asserts on `swb deck state`. Either failing fails the render.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pixiBin, repo, type Scenario, scenario, which } from "../harness/index.ts";
 import { directors, tapes as tapeFiles } from "./registry.ts";
@@ -11,12 +10,7 @@ const tapes = import.meta.dir;
 const videos = join(repo, "test/e2e/artifacts/phase6/videos");
 
 const vhs = which("vhs");
-// VHS runs the ttyd it finds on PATH. On macOS, xterm.js in VHS's headless Chrome takes Option for a third-level shift and
-// sends Alt+a as a plain a; this ttyd has it send ESC first, as on every other platform.
 const recorder = pixiBin();
-const ttydDir = mkdtempSync(join(tmpdir(), "swb-vhs-"));
-writeFileSync(join(ttydDir, "ttyd"), `#!/bin/sh\nexec ${join(recorder, "ttyd")} -t macOptionIsMeta=true "$@"\n`, { mode: 0o755 });
-const toolPath = [ttydDir, recorder].join(":");
 
 /** The Deck as text and ANSI, taken when the director finishes, while the tape still holds the Deck open. */
 function snapshot(s: Scenario): void {
@@ -38,7 +32,7 @@ async function render(name: string): Promise<void> {
 		await director.setup?.(s);
 		const proc = Bun.spawn([vhs, "-q", tapeFiles[name] as string, "-o", join(videos, `${name}.mp4`)], {
 			cwd: tapes,
-			env: { ...s.env, PATH: `${s.env.PATH}:${toolPath}`, SWB_DEMO_PROJECT: s.project },
+			env: { ...s.env, PATH: `${s.env.PATH}:${recorder}`, SWB_DEMO_PROJECT: s.project },
 			stdout: "pipe",
 			stderr: "pipe",
 		});
@@ -87,5 +81,4 @@ for (const name of wanted.length > 0 ? wanted : all) {
 		console.log(`✗ ${name}: ${(error as Error).message}`);
 	}
 }
-rmSync(ttydDir, { recursive: true, force: true });
 if (failed > 0) process.exit(1);

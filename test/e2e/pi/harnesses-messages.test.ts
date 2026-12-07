@@ -229,10 +229,12 @@ test("an agent that ends its turn on swb_ask_user stays Asking in every harness,
 		await answered(s, e.id, "Rebuilding drops errored_at", `${e.harness}'s question`, since);
 		expect(asking(e.id)).toBe(true);
 	}
-	// What the user reads for the call: swb's summary where the line draws the row, the result's text where Codex does.
+	// The pi and Claude lines draw swb's summary. Codex collapses completed tool calls, but the model still reads the result.
 	expect(pane(s, pi.id)).toContain("Asking: this session is waiting on you");
 	expect(pane(s, claude.id)).toMatch(/Ask *\n\s+⎿ {2}Asking: this session is waiting on you/);
-	expect(pane(s, codex.id)).toContain("└ This session is now marked as requiring a response from the user.");
+	expect(
+		s.requests("codex").some((r) => String(r.toolOutput).includes("This session is now marked as requiring a response from the user.")),
+	).toBe(true);
 	const listed = JSON.parse(s.call("session_list", pi.id)) as { output: { sessions: { link: string }[] } };
 	expect(listed.output.sessions).toContainEqual(
 		expect.objectContaining({ link: expect.stringContaining(`/s/${claude.id})`), harness: "claude", state: "asking" }),
