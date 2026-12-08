@@ -434,10 +434,11 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 			env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${port}`;
 			env.ANTHROPIC_API_KEY = CLAUDE_KEY;
 			env.DISABLE_AUTOUPDATER = "1";
-			// Offline: no plugin marketplace download.
+			// Offline: no plugin marketplace download, telemetry, or GrowthBook feature-flag fetch; tests run against
+			// Claude Code's built-in defaults so live flag flips cannot change results.
 			env.CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL = "1";
-			// Auto mode's built-in classifier, which the fake answers. Without this, whether Claude Code falls back to it
-			// behind a gateway depends on feature flags it fetches at runtime.
+			env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+			// Auto mode's built-in classifier, which the fake answers, rather than depending on feature flags.
 			env.CLAUDE_CODE_AUTO_MODE_SERVER = "0";
 			mkdirSync(join(home, ".claude"), { recursive: true });
 			writeFileSync(join(home, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash"], defaultMode: "default" } }));
@@ -507,6 +508,9 @@ function trustHarnesses(home: string, harnesses: ("claude" | "codex")[], dir: st
 			? (JSON.parse(readFileSync(path, "utf8")) as { projects: Record<string, unknown> })
 			: {
 					hasCompletedOnboarding: true,
+					// With GrowthBook off, tengu_maple_pier falls back to true and pops up the auto-mode default nudge
+					// after turn 1 because settings.json pins defaultMode: "default".
+					hasSeenAutoDefaultNudge: true,
 					theme: "dark",
 					customApiKeyResponses: { approved: [CLAUDE_KEY.slice(-20)], rejected: [] },
 					projects: {} as Record<string, unknown>,
