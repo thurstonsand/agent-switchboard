@@ -276,7 +276,7 @@ Every tmux name below takes a suffix of `-<SWB_INSTANCE>` when that variable is 
     - chrome: `status off` (on for the Deck while the Stage fills it), pane border labels on the Deck's windows only;
     - colors: no foreground and no `pane-colours` for the server, so the Deck's panes ask the real terminal; the background is mirrored in by the roster (see Theme below);
     - managed pi gets `PI_IMAGE_PROTOCOL=none`, which makes pi's existing text fallback for images explicit.
-  - Hooks call the absolute path of the running `swb` executable, through `run-shell -b`, with its output redirected, because a failed `run-shell -b` paints its error over the active pane.
+  - Hooks and bindings call the absolute path of the running `swb` executable, with its output redirected, because a failed `run-shell` paints its error over the active pane. Hooks run it through `run-shell -b`. A key or click runs it through plain `run-shell`, which holds that terminal's later keys and clicks until it exits: in the background, a later key that tmux handles itself, such as ctrl-l's `select-pane`, would act first, and the command would undo it.
   - It holds five kinds of tmux session, tagged with user options. Each one's own pane carries `@swb_home=<session>`, and every command finds a pane by that, never by the session it sits in, because the Deck moves it:
     - **Harness sessions**, one per harness process, named `<project>-<4 hex>` (its host), never renamed. The harness's pane also carries `@swb_host=<host>`. Which session one hosts comes from `runtimes`, never from tmux.
     - **Editor and shell sessions**: `@swb_kind=editor|shell`, `@swb_dir=<dir>`. Named `<dirname>-edit-<4 hex>` and `<dirname>-sh-<4 hex>`.
@@ -499,7 +499,7 @@ gc()
 ### Views: editor swap and split
 
 ```text
-M-a e | M-a v (prefix bindings) → run-shell -b "swb __deck view-swap|view-split" → POST /cmd
+M-a e | M-a v (prefix bindings) → run-shell "swb __deck view-swap|view-split" → POST /cmd
   selected session S, dir D = S.cwd
   editor for D exists? else tmux new-session -d -c D (@swb_kind=editor, @swb_dir=D) "$SHELL -lic 'exec <editor>'"
   db.tx: marks.view = pi | editor | split

@@ -7,11 +7,24 @@ export const DRIVE = instanced("swb-drive");
 
 export const SWB = process.execPath;
 
-/** Runs an swb command from tmux; its output and exit status are dropped, because `run-shell -b` paints either over the pane. */
-export function notify(command: string): string {
+/** An swb command for run-shell; its output and exit status are dropped, because run-shell paints either over the pane. */
+function swbShell(command: string): string {
 	if (!/^[A-Za-z0-9/._+@-]+$/.test(SWB))
 		throw new SwbError(`swb's path ${SWB} has characters tmux hooks can't quote; move it somewhere plainer`);
-	return `run-shell -b "${SWB} ${command} >/dev/null 2>&1 || true"`;
+	return `"${SWB} ${command} >/dev/null 2>&1 || true"`;
+}
+
+/** Runs an swb command from tmux in the background. */
+export function notify(command: string): string {
+	return `run-shell -b ${swbShell(command)}`;
+}
+
+/**
+ * Runs an swb command from a key or click, and holds that client's later keys and clicks until it exits. In the
+ * background, a later key tmux handles itself, a select-pane say, would act first, and the command would undo it.
+ */
+export function inOrder(command: string): string {
+	return `run-shell ${swbShell(command)}`;
 }
 
 export function hook(name: string, command: string): string {

@@ -1990,6 +1990,8 @@ Bun.serve({
 			} finally {
 				commit();
 			}
+			// A key's command holds the keys after it until it answers, so it answers once the panes it moved are in place.
+			await panes.settled();
 			return new Response("ok");
 		}
 		return new Response("not found", { status: 404 });

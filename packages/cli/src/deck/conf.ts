@@ -1,5 +1,5 @@
 import { SESSION_URL } from "@swb/shared";
-import { hook, notify } from "../tmux.ts";
+import { hook, inOrder, notify } from "../tmux.ts";
 
 /** The Deck's session. There is one, which every `swb` attaches its terminal to. */
 export const DECK = "deck";
@@ -7,7 +7,10 @@ export const DECK = "deck";
 /** The session whose pane renders the Deck's cards. */
 export const PLACEHOLDER = "placeholder";
 
-const deckCmd = (what: string) => notify(`__deck ${what}`);
+/** A key's or click's command to the Deck, which the keys and clicks after it wait for. */
+const deckCmd = (what: string) => inOrder(`__deck ${what}`);
+/** Word to the Deck from a hook, or ahead of a key's own effect, which nothing waits for. */
+const tellDeck = (what: string) => notify(`__deck ${what}`);
 const roster = (what: string) => deckCmd(`roster ${what}`);
 /** From the roster: the pane the keyboard last left, or the session's agent when that pane is gone. */
 const backToStage = `if -F '#{P:#{?pane_last,1,}}' { last-pane } { ${deckCmd("stage")} }`;
@@ -20,7 +23,7 @@ export function nav(k: "h" | "j" | "k" | "l"): string {
 	const narrow = k === "h" ? "select-pane -Z -t :.0" : k === "l" ? "select-pane -Z -t :.1" : "";
 	const [edge, flag] = { h: ["left", "L"], j: ["bottom", "D"], k: ["top", "U"], l: ["right", "R"] }[k];
 	// Past the left edge is always the roster: hidden, or still joining back after M-a z, the roster queues the move behind that.
-	// From the roster itself there's nowhere to go, and a focus that lands after the next key would pull it back.
+	// From the roster itself there's nowhere to go.
 	const off = k === "h" ? `if -F '${IN_ROSTER}' {} { ${roster("focus")} }` : "";
 	return `if -F '#{@swb_narrow}' { ${narrow} } { if -F '#{pane_at_${edge}}' { ${off} } { select-pane -${flag} } }`;
 }
@@ -35,7 +38,7 @@ export function nav(k: "h" | "j" | "k" | "l"): string {
 const OVER_OVERLAY = "#{pane_floating_flag}";
 const POINTER_AWAY = `#{&&:#{@swb_watch},#{&&:#{!=:#{mouse_pane},#{@swb_roster}},#{!:${OVER_OVERLAY}}}}`;
 const KEY_AWAY = "#{&&:#{@swb_watch},#{!=:#{pane_id},#{@swb_roster}}}";
-const LEAVE = `set -u @swb_watch ; if -F '#{@swb_leave}' { run-shell -C '#{@swb_leave}' ; set -u @swb_leave } ; ${deckCmd("pointer-out")}`;
+const LEAVE = `set -u @swb_watch ; if -F '#{@swb_leave}' { run-shell -C '#{@swb_leave}' ; set -u @swb_leave } ; ${tellDeck("pointer-out")}`;
 
 const IN_ROSTER = "#{==:#{pane_id},#{@swb_roster}}";
 
@@ -185,32 +188,32 @@ export function deckConf(): string[] {
 		`bind Tab if -F '#{@swb_narrow}' { if -F '#{pane_index}' { select-pane -Z -t :.0 } { select-pane -Z -t :.1 } } { if -F '#{@swb_hidden}' { ${roster("focus")} } { if -F '#{pane_index}' { select-pane -t :.0 } { ${backToStage} } } }`,
 		`bind h ${nav("h")}`,
 		// j and k move between panes on the Stage; the roster has none above or below, so there they move between sessions.
-		`bind j if -F '${IN_ROSTER}' { ${notify("__deck key J")} } { ${nav("j")} }`,
-		`bind k if -F '${IN_ROSTER}' { ${notify("__deck key K")} } { ${nav("k")} }`,
+		`bind j if -F '${IN_ROSTER}' { ${deckCmd("key J")} } { ${nav("j")} }`,
+		`bind k if -F '${IN_ROSTER}' { ${deckCmd("key K")} } { ${nav("k")} }`,
 		`bind l if -F '#{||:#{@swb_narrow},#{||:#{pane_index},#{@swb_hidden}}}' { ${nav("l")} } { ${backToStage} }`,
 		...(["h", "j", "k", "l"] as const).map(
 			(k) => `bind -n C-${k} { ${ARRIVAL_SEEN} ; if -F '#{@swb_editor}' { send-keys C-${k} } { ${nav(k)} } }`,
 		),
 		// z says which it means as it's pressed, so it lands the same whichever order it and an h just after reach the roster.
 		`bind z if -F '#{@swb_narrow}' { select-pane -Z -t :.0 } { if -F '#{@swb_hidden}' { ${roster("show")} } { ${roster("hide")} } }`,
-		...[..."nNawxRyY/JKmgdSpu,[]f!"].map((k) => `bind ${k} ${notify(`__deck key ${k}`)}`),
-		`bind e ${notify("__deck view-swap")}`,
-		`bind v ${notify("__deck view-split")}`,
-		`bind = ${notify("__deck split-reset")}`,
-		`bind s ${notify("__deck shell")}`,
+		...[..."nNawxRyY/JKmgdSpu,[]f!"].map((k) => `bind ${k} ${deckCmd(`key ${k}`)}`),
+		`bind e ${deckCmd("view-swap")}`,
+		`bind v ${deckCmd("view-split")}`,
+		`bind = ${deckCmd("split-reset")}`,
+		`bind s ${deckCmd("shell")}`,
 		"bind q detach-client",
-		`bind ? ${notify("__deck help")}`,
+		`bind ? ${deckCmd("help")}`,
 		hook("client-focus-in", "__deck terminals"),
 		hook("client-focus-out", "__deck terminals"),
 		hook("client-attached", "__deck terminals"),
 		hook("client-detached", "__deck terminals"),
 		hook("client-light-theme", "__deck terminal-scheme light"),
 		hook("client-dark-theme", "__deck terminal-scheme dark"),
-		deckHook("window-pane-changed[0]", deckCmd("focus #{pane_id}")),
+		deckHook("window-pane-changed[0]", tellDeck("focus #{pane_id}")),
 		deckHook("window-pane-changed[1]", KEY_TARGETS),
 		deckHook("window-layout-changed[0]", KEY_TARGETS),
-		deckHook("session-window-changed[0]", deckCmd("focus #{pane_id}")),
-		deckHook("window-resized[0]", deckCmd("layout")),
+		deckHook("session-window-changed[0]", tellDeck("focus #{pane_id}")),
+		deckHook("window-resized[0]", tellDeck("layout")),
 	];
 }
 
