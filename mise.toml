@@ -134,7 +134,16 @@ description = "Real harnesses in private tmux servers; SWB_E2E_JOBS sets local w
 depends = ["build", "dist:pi"]
 run = """
 if [ -n "${SWB_E2E_SHARD:-}" ]; then
-  bun test --timeout 180000 --max-concurrency 1 --shard="$SWB_E2E_SHARD" --timings=test/e2e/timings.json test/e2e
+  # SWB_E2E_TIMINGS (CI) holds what the last green run measured, which outweighs the committed timings; this shard
+  # writes what it measures to its next/, for the run after. Every shard has to read the same files to cut the same way.
+  set -- --timings=test/e2e/timings.json
+  if [ -n "${SWB_E2E_TIMINGS:-}" ]; then
+    set -- --update-timings "--timings=$SWB_E2E_TIMINGS/next/${SWB_E2E_SHARD%/*}.json" "$@"
+    for measured in "$SWB_E2E_TIMINGS"/*.json; do
+      if [ -e "$measured" ]; then set -- "$@" "--timings=$measured"; fi
+    done
+  fi
+  bun test --timeout 180000 --max-concurrency 1 --shard="$SWB_E2E_SHARD" "$@" test/e2e
 else
   # deck-latency times keystrokes in milliseconds, so it runs alone, after the rest; a failure in either still fails the run.
   status=0
