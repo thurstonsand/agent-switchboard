@@ -58,58 +58,44 @@ test("session_launch with no preset carries the caller's harness and model forwa
 	expect(claudeModel(carried.id)).toContain("opus");
 });
 
-test("session_launch and a scheduled launch, from pi, Claude Code, or Codex, start their child in the launcher's Group, the Group named, or none", async () => {
-	s = piScenario("harnesses", "launch-group", { harnesses: ["claude", "codex"] });
-	const parents = await Promise.all(
-		(["pi", "claude", "codex"] as const).map((harness) => launched(s, harness, `reply ${harness} up`, undefined, ["--group", "base"])),
-	);
-	expect(parents.map((p) => p.group)).toEqual(["base", "base", "base"]);
+// harnesses.test.ts has Claude Code and Codex launch the same way.
+test("session_launch and a scheduled launch, from pi, start their child in the launcher's Group, the Group named, or none", async () => {
+	s = piScenario("harnesses", "launch-group");
+	const parent = await launched(s, "pi", "reply pi up", undefined, ["--group", "base"]);
+	expect(parent.group).toBe("base");
 	const cases = [
 		["kept", undefined, "base"],
 		["named", "ops", "ops"],
 		["none", null, null],
 	] as const;
-	for (const parent of parents)
-		for (const [name, group, expected] of cases) {
-			const title = `${parent.harness} ${name}`;
-			const asked = group === undefined ? "" : `,"group":${JSON.stringify(group)}`;
-			const since = type(
-				s,
-				parent.id,
-				`call session_launch {"harness":"pi","briefing":"reply ${title}","title":"${title}"${asked},"report_back":false}`,
-			);
-			const child = await until(
-				() => s.ls().find((e) => e.parentId === parent.id && e.title === title && e.activity === "idle" && e.activityAt >= since),
-				ready,
-				`${title} launched`,
-			);
-			expect(child.group).toBe(expected);
-			await settled(s, parent.id, `${parent.harness} done launching ${name}`, since);
-			s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, child.id)));
-		}
-	const scheduling = Date.now();
-	for (const parent of parents) {
-		const title = `${parent.harness} scheduled`;
+	for (const [name, group, expected] of cases) {
+		const asked = group === undefined ? "" : `,"group":${JSON.stringify(group)}`;
 		const since = type(
 			s,
 			parent.id,
-			`call session_launch {"harness":"pi","briefing":"reply ${title}","title":"${title}","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
+			`call session_launch {"harness":"pi","briefing":"reply ${name}","title":"${name}"${asked},"report_back":false}`,
 		);
-		await settled(s, parent.id, `${parent.harness} done scheduling`, since);
+		const child = await until(
+			() => s.ls().find((e) => e.parentId === parent.id && e.title === name && e.activity === "idle" && e.activityAt >= since),
+			ready,
+			`${name} launched`,
+		);
+		expect(child.group).toBe(expected);
+		await settled(s, parent.id, `done launching ${name}`, since);
+		s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host(s, child.id)));
 	}
-	const fired = await until(
-		() => {
-			const children = s.ls().filter((e) => e.title?.endsWith(" scheduled") && e.activity === "idle" && e.activityAt >= scheduling);
-			return children.length === 3 && children;
-		},
-		ready,
-		"the scheduled launches",
+	const since = type(
+		s,
+		parent.id,
+		`call session_launch {"harness":"pi","briefing":"reply scheduled","title":"scheduled","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
 	);
-	expect(fired.map((e) => [e.title, e.group]).sort()).toEqual([
-		["claude scheduled", "night shift"],
-		["codex scheduled", "night shift"],
-		["pi scheduled", "night shift"],
-	]);
+	await settled(s, parent.id, "done scheduling", since);
+	const fired = await until(
+		() => s.ls().find((e) => e.title === "scheduled" && e.activity === "idle" && e.activityAt >= since),
+		ready,
+		"the scheduled launch",
+	);
+	expect(fired.group).toBe("night shift");
 });
 
 test("sessions an agent starts in a worktree no harness has trusted start, and a message still reaches each after a wake, in place or moved out of the deleted worktree", async () => {

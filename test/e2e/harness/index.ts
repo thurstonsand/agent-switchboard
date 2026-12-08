@@ -395,6 +395,12 @@ export function gitWorktree(s: Scenario, main: string, branch: string, path = `$
 	return path;
 }
 
+/** Switches a Codex feature on in the scenario's config.toml, beside the ones every scenario switches off. */
+export function codexFeature(s: Scenario, name: string): void {
+	const path = join(s.home, ".codex/config.toml");
+	writeFileSync(path, readFileSync(path, "utf8").replace("\n[features]\n", `\n[features]\n${name} = true\n`));
+}
+
 /** The harness a scenario starts sessions on unless it names its harnesses, as the Deck labels it. */
 export const AGENT = "codex";
 
@@ -440,6 +446,8 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 			env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
 			// Auto mode's built-in classifier, which the fake answers, rather than depending on feature flags.
 			env.CLAUDE_CODE_AUTO_MODE_SERVER = "0";
+			// No suggested next prompt after every turn: one more request, and one more render, that no test reads.
+			env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false";
 			mkdirSync(join(home, ".claude"), { recursive: true });
 			writeFileSync(join(home, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash"], defaultMode: "default" } }));
 		} else {
@@ -470,6 +478,11 @@ function startFakes(root: string, home: string, harnesses: ("claude" | "codex")[
 					'"gpt-6-sol" = 1',
 					'"gpt-6.1-sol" = 1',
 					'"gpt-6.2-sol" = 1',
+					"",
+					// Each start would otherwise clone OpenAI's plugin repository from GitHub and snapshot a login shell.
+					"[features]",
+					"plugins = false",
+					"shell_snapshot = false",
 					"",
 				].join("\n"),
 			);

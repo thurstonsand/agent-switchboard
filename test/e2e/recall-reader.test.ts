@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CodexClient } from "../../packages/cli/src/codex/client.ts";
 import { host, launched, pane, recalled, settled, subagentDone, type } from "./harness/agents.ts";
 import { cursorTo, entry } from "./harness/deck.ts";
-import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { budgets, codexFeature, type Scenario, scenario, until } from "./harness/index.ts";
 
 // session_recall's reader works from a map of the session in its first message, then finds and reads entries by ref:
 // through a compaction, and into a subagent's own conversation.
@@ -246,8 +246,8 @@ function multiAgent(version: "v1" | "v2"): void {
 		writeFileSync(join(s.home, ".codex/catalog.json"), JSON.stringify(catalog));
 		top = `model_catalog_json = ${JSON.stringify(join(s.home, ".codex/catalog.json"))}\n`;
 	}
-	const feature = version === "v1" ? "multi_agent" : "multi_agent_v2";
-	writeFileSync(config, `${top}${readFileSync(config, "utf8")}\n[features]\n${feature} = true\n`);
+	writeFileSync(config, `${top}${readFileSync(config, "utf8")}`);
+	codexFeature(s, version === "v1" ? "multi_agent" : "multi_agent_v2");
 }
 
 for (const version of ["v1", "v2"] as const)

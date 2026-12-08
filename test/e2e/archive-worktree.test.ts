@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pane, ready, settled, type } from "./harness/agents.ts";
+import { pane, ready, recalled, settled, type } from "./harness/agents.ts";
 import { click, cursorTo, entry, launched, state, waitState } from "./harness/deck.ts";
 import { AGENT, budgets, git, gitRepo, gitWorktree, launchedId, type Scenario, scenario, until } from "./harness/index.ts";
 import { swbIn } from "./harness/schedules.ts";
@@ -64,6 +64,7 @@ for (const harness of ["claude", "codex"] as const) {
 		expect(entry(s, child)).toMatchObject({ open: false, live: false });
 		expect(entry(s, id)).toMatchObject({ cutOff: null, project: s.project, branch: "feature", cwd: subdir });
 		expect(existsSync(tree)).toBe(false);
+		expect(recalled(s, child)).toContain("tools child");
 		expect(git(s, s.project, "branch", "--list", "feature").trim()).toBe("feature");
 		expect(git(s, s.project, "worktree", "list", "--porcelain")).not.toContain(tree);
 		const search = s.call("session_search", main, { query: '"tool done" archived:yes' });
@@ -72,7 +73,7 @@ for (const harness of ["claude", "codex"] as const) {
 		);
 		for (const [resumed, marker, previous] of [
 			[id, "linked", subdir],
-			[child, "child", tree],
+			// The child, archived with it, resumes as the peer does; its conversation is checked above.
 			[peer, "archived-peer", tree],
 		] as const) {
 			s.swb("unarchive", resumed);

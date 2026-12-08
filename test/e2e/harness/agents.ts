@@ -237,11 +237,11 @@ export async function cardEndings(s: Scenario, harness: Harness): Promise<void> 
 	// Waking the cut-off session starts a turn that picks its last one back up; waking the stopped one doesn't.
 	const prompted = (id: string) =>
 		(s.query<{ at: number }>("select last_prompt_at as at from sessions where session_id = ?", id)[0] as { at: number }).at;
-	const before = { cut: prompted(cut.id), stopped: prompted(stopped.id) };
+	const before = prompted(cut.id);
 	await cursorTo(s, cut.id);
 	s.keys("w");
 	await until(
-		() => entry(s, cut.id).live && entry(s, cut.id).activity === "idle" && prompted(cut.id) > before.cut,
+		() => entry(s, cut.id).live && entry(s, cut.id).activity === "idle" && prompted(cut.id) > before,
 		ready,
 		"the cut-off turn continued and settled",
 	);
@@ -249,8 +249,23 @@ export async function cardEndings(s: Scenario, harness: Harness): Promise<void> 
 	await cursorTo(s, stopped.id);
 	s.keys("w");
 	await until(() => entry(s, stopped.id).live, ready, "the stopped session awake");
-	await Bun.sleep(3000);
-	expect(prompted(stopped.id)).toBe(before.stopped);
+	// A continue, typed or not, would start as the woken harness comes up, so by the time this prompt's reply is
+	// recorded it would show beside it.
+	type(s, stopped.id, "reply after waking");
+	const woken = await until(
+		() => {
+			const text = recalled(s, stopped.id);
+			return /reply after waking[\s\S]* · agent\b/.test(text) && text;
+		},
+		ready,
+		"the reply after waking recorded",
+	);
+	// Claude Code writes "No response requested." as it resumes a conversation stopped mid-turn; no model turn wrote it.
+	const afterStop = (woken.split("[the turn was stopped]").at(-1) as string).replace(
+		/\[\w+ · agent[^\]]*\]\nNo response requested\.\n/,
+		"",
+	);
+	expect(afterStop.match(/ · (user|agent)\b/g)).toEqual([" · user", " · agent"]);
 	s.save("continued.txt", pane(s, cut.id));
 
 	// The next turn clears an error.

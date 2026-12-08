@@ -139,7 +139,8 @@ else
   # deck-latency times keystrokes in milliseconds, so it runs alone, after the rest; a failure in either still fails the run.
   status=0
   jobs="${SWB_E2E_JOBS:-$(( $(getconf _NPROCESSORS_ONLN) * 3 / 2 ))}"
-  bun test --timeout 180000 --parallel="$jobs" --timings=test/e2e/timings.json --path-ignore-patterns='**/deck-latency.test.ts' test/e2e || status=$?
+  # --no-isolate: a worker's files share one global, as a CI shard's serial run does, and skip re-running the fixtures' setup.
+  bun test --timeout 180000 --parallel="$jobs" --no-isolate --timings=test/e2e/timings.json --path-ignore-patterns='**/deck-latency.test.ts' test/e2e || status=$?
   bun test --timeout 180000 test/e2e/deck-latency.test.ts || status=$?
   exit $status
 fi

@@ -6,6 +6,7 @@ import { sessionLink } from "../../../packages/shared/src/index.ts";
 import { claudeAutoMode, recalled, subagentDone, type as typeAgent } from "../harness/agents.ts";
 import { config, cursorTo, glide, headerRows, launched, launchTry, seed, sessionRows } from "../harness/deck.ts";
 import {
+	codexFeature,
 	git,
 	gitRepo,
 	gitWorktree,
@@ -333,8 +334,7 @@ export const directors: Record<string, Director> = {
 		harnesses: ["codex"],
 		setup: async (s) => {
 			files(s);
-			const config = join(s.home, ".codex/config.toml");
-			writeFileSync(config, `${readFileSync(config, "utf8")}\n[features]\nmulti_agent_v2 = true\n`);
+			codexFeature(s, "multi_agent_v2");
 			const parent = await launch(s, "codex", "Find the deploy beacon");
 			// The message is OpenAI's encrypted token, as a real model writes it; the fake reads it.
 			const token = `gAAAAA${Buffer.from("reply The beacon at src/main.ts:1 says hello").toString("base64url")}`;

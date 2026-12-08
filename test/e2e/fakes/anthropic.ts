@@ -10,7 +10,7 @@
 // A message from another session (its text contains 'Message from [↗', which swb's MCP server's instructions only name in part)
 // is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`, and session_recall's
 // answer arriving as a message "recalled: <the reader's answer>".
-// Requests without tools (titles) get a short reply, auto mode's classifier allows every action, and prompt suggestions none. Every request is appended to $FAKE_LOG as one
+// Requests without tools (titles) get a short reply, and auto mode's classifier allows every action. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and
 // the conversation as sent, instructions included.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -185,21 +185,19 @@ const server = Bun.serve({
 					? `got ${relayed}`
 					: inbound
 						? `got ${lastLine(inbound, header)}`
-						: lastTyped.startsWith("[SUGGESTION MODE")
-							? ""
-							: tools.length === 0 && lastTyped.startsWith("<session>")
-								? JSON.stringify({ title: title(lastTyped) })
-								: tools.length === 0 && lastTyped.includes("<transcript>")
-									? "<severity>10</severity>"
-									: tools.length === 0
-										? "ok"
-										: verb === "hold"
-											? `released ${rest.join(" ")}`
-											: verb === "reply"
-												? rest.join(" ")
-												: toolResult
-													? "tool done"
-													: `ack ${lastTyped.slice(0, 60)}`;
+						: tools.length === 0 && lastTyped.startsWith("<session>")
+							? JSON.stringify({ title: title(lastTyped) })
+							: tools.length === 0 && lastTyped.includes("<transcript>")
+								? "<severity>10</severity>"
+								: tools.length === 0
+									? "ok"
+									: verb === "hold"
+										? `released ${rest.join(" ")}`
+										: verb === "reply"
+											? rest.join(" ")
+											: toolResult
+												? "tool done"
+												: `ack ${lastTyped.slice(0, 60)}`;
 			content = [{ type: "text", text }];
 		}
 		const stop = content.some((c) => (c as { type: string }).type === "tool_use") ? "tool_use" : "end_turn";

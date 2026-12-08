@@ -6,7 +6,7 @@ import { SCHEMA_VERSION } from "../../../packages/shared/src/index.ts";
 import { repliedSignal } from "../fakes/agent.ts";
 import { recalled } from "../harness/agents.ts";
 import { config, launched, seed } from "../harness/deck.ts";
-import { git, gitRepo, gitWorktree, type Harness, type LsEntry, release, repo, until } from "../harness/index.ts";
+import { codexFeature, git, gitRepo, gitWorktree, type Harness, type LsEntry, release, repo, until } from "../harness/index.ts";
 import {
 	type Director,
 	deck,
@@ -811,8 +811,7 @@ const pi: Record<string, PiDirector> = {
 				const proc = Bun.spawnSync(argv, { cwd, env: s.env, stdout: "pipe", stderr: "pipe" });
 				if (proc.exitCode !== 0) throw new Error(`${argv[0]} exited ${proc.exitCode}: ${proc.stderr.toString().slice(-1500)}`);
 			};
-			const config = join(s.home, ".codex/config.toml");
-			writeFileSync(config, `${readFileSync(config, "utf8")}\n[features]\nmulti_agent_v2 = true\n`);
+			codexFeature(s, "multi_agent_v2");
 			outside([join(s.bin, "pi"), "-p", "reply The deploy script lives in the scripts folder"]);
 			// A worktree since deleted: its session still comes in, and still searches.
 			const gone = join(s.root, "old-worktree");

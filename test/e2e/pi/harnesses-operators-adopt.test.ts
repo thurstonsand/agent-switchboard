@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launched } from "../harness/agents.ts";
 import { entry } from "../harness/deck.ts";
-import { git, gitRepo, type Scenario } from "../harness/index.ts";
+import { codexFeature, git, gitRepo, type Scenario } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
@@ -23,8 +23,7 @@ afterEach(async () => {
 
 test("swb adopt --all tracks every session pi, Claude Code, and Codex ran outside swb, archived and searchable, and skips what isn't one", async () => {
 	s = piScenario("harnesses", "adopt-all", { harnesses: ["claude", "codex"] });
-	const codexConfig = join(s.home, ".codex/config.toml");
-	writeFileSync(codexConfig, `${readFileSync(codexConfig, "utf8")}\n[features]\nmulti_agent_v2 = true\n`);
+	codexFeature(s, "multi_agent_v2");
 	const outside = (argv: string[], cwd = s.project) => {
 		const proc = Bun.spawnSync(argv, { cwd, env: s.env, stdout: "pipe", stderr: "pipe" });
 		if (proc.exitCode !== 0)

@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pane, ready, settled, type } from "./harness/agents.ts";
 import { entry, seed, waitState } from "./harness/deck.ts";
-import { gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
+import { codexFeature, gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
 
@@ -36,7 +36,7 @@ test("an Operator in Claude Code or Codex reads the Operator AGENTS.md, not the 
 	trusted.projects[operator] = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true };
 	writeFileSync(claudeJson, JSON.stringify(trusted));
 	// Subagents on in the user's Codex config, which the Operator turns off.
-	appendFileSync(join(s.home, ".codex", "config.toml"), "\n[features]\nmulti_agent_v2 = true\n");
+	codexFeature(s, "multi_agent_v2");
 	await seed(s, { turns: ["work"] });
 	s.swb("drive", "start", "--size", "160x40");
 	await waitState(s, "ready", (x) => x.ready);
