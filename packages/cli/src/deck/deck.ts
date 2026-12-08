@@ -1,5 +1,5 @@
-import { basename, join } from "node:path";
-import { type Harness, stateDir } from "@swb/shared";
+import { basename } from "node:path";
+import type { Harness } from "@swb/shared";
 import { now, since, span } from "@swb/shared/trace";
 import { type Config, loadConfig, type Width } from "../config.ts";
 import { SwbError } from "../errors.ts";
@@ -8,8 +8,8 @@ import { buildStamp, ensureSessionsServer, newer } from "../sessions.ts";
 import { openStore } from "../store.ts";
 import { CLIENT_CWD, cleanEnv, listPanes, quote, SESSIONS, SWB, tmux, tmuxClient, tmuxTry } from "../tmux.ts";
 import { VERSION } from "../version.ts";
+import { deckSocket, postCommand } from "./client.ts";
 import { applyPrefix, DECK, deckWindow, nav, PLACEHOLDER } from "./conf.ts";
-import type { DeckState } from "./protocol.ts";
 
 export const HELP_POPUP = ["-T", " swb keys ", `${SWB} __help`];
 
@@ -32,11 +32,6 @@ export function agentCols(width: Width, dragged: number | null, stageCols: numbe
 
 export const NARROW_BELOW = 100;
 export const SPLIT_FROM = 160;
-
-/** The Deck's socket, the one file it keeps: everything else it shares lives in its processes and in tmux. */
-export function deckSocket(): string {
-	return join(stateDir(), "deck.sock");
-}
 
 /** The Deck's pane showing a session's own pane, or null when the Deck doesn't show it. */
 export function deckShowing(home: string): string | null {
@@ -381,19 +376,4 @@ async function postIntent(intent: DeckIntent): Promise<void> {
 			await Bun.sleep(20);
 		}
 	}
-}
-
-/**
- * The Deck as a driver sees it. `settled` waits for it to catch up with the db and tmux as they are now, and come to
- * rest, so the state holds everything that happened before asking.
- */
-export async function fetchState(settled: boolean): Promise<DeckState> {
-	const response = await fetch(`http://deck/state${settled ? "?settled" : ""}`, { unix: deckSocket() });
-	if (!response.ok) throw new SwbError(`deck: GET /state: ${response.status} ${await response.text()}`);
-	return (await response.json()) as DeckState;
-}
-
-export async function postCommand(cmd: string, args: string[]): Promise<void> {
-	const response = await fetch("http://deck/cmd", { unix: deckSocket(), method: "POST", body: JSON.stringify({ cmd, args }) });
-	if (!response.ok) throw new SwbError(`deck: ${cmd}: ${await response.text()}`);
 }

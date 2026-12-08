@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { stateDir } from "@swb/shared";
+import { fetchState, postCommand } from "../deck/client.ts";
 import { DECK } from "../deck/conf.ts";
-import { fetchState, postCommand } from "../deck/deck.ts";
 import { SwbError, UsageError } from "../errors.ts";
 import { cleanEnv, DRIVE, killServer, quote, SESSIONS, SWB, tmux, tmuxClient, tmuxTry } from "../tmux.ts";
 import { HARNESS_CONF, theme, themeCommands } from "./drive-terminal.ts";
@@ -70,7 +69,7 @@ async function raw(...sequences: string[]): Promise<void> {
 }
 
 /** The cells a line of the screen shows `text` at, by the column each starts in. */
-function columnsOf(line: string, text: string): number[] {
+function columnsOf(line: string, text: string, visibleWidth: (text: string) => number): number[] {
 	const found: number[] = [];
 	for (let at = line.indexOf(text); at !== -1; at = line.indexOf(text, at + 1)) found.push(visibleWidth(line.slice(0, at)));
 	return found;
@@ -87,12 +86,14 @@ const AIM_MS = 5000;
  */
 async function clickOn(text: string, at: [number, number] | null): Promise<void> {
 	requireDeck();
+	// Only a click aims by text: pi-tui would add to every other drive command's start.
+	const { visibleWidth } = await import("@earendil-works/pi-tui");
 	for (let tries = 1; ; tries++) {
 		await fetchState(SETTLE);
 		const screen = harness("capture-pane", "-p", "-t", PANE);
 		let cell = at;
 		if (cell === null) {
-			const found = screen.split("\n").flatMap((line, y) => columnsOf(line, text).map((x): [number, number] => [x, y]));
+			const found = screen.split("\n").flatMap((line, y) => columnsOf(line, text, visibleWidth).map((x): [number, number] => [x, y]));
 			if (found.length !== 1)
 				throw new SwbError(`drive: click --on ${JSON.stringify(text)}: on screen ${found.length} times, not once\n${screen}`);
 			const [x, y] = found[0] as [number, number];

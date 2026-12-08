@@ -1,8 +1,9 @@
 import { parseArgs } from "node:util";
 import { UsageError } from "../errors.ts";
 import { SESSIONS, tmux } from "../tmux.ts";
+import { deckSocket } from "./client.ts";
 import { DECK } from "./conf.ts";
-import { type DeckIntent, deckSocket } from "./deck.ts";
+import type { DeckIntent } from "./deck.ts";
 
 // What this roster process was started with: the intent of the swb that started it, its pane, and its socket.
 

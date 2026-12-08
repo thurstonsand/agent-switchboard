@@ -685,6 +685,11 @@ export function toolLabels(): Record<ToolName, string> {
 	return Object.fromEntries((Object.keys(TOOLS) as ToolName[]).map((name) => [name, TOOLS[name].label])) as Record<ToolName, string>;
 }
 
+/** READER_PROMPT, for a line to inline by macro without bundling TypeBox. */
+export function readerPrompt(): string {
+	return READER_PROMPT;
+}
+
 /** The reader's tools as plain JSON Schema. */
 export function readerToolsAsJson(): { name: ReaderToolName; description: string; inputSchema: unknown }[] {
 	return asJson(READER_TOOLS);

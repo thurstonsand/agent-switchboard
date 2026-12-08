@@ -6,7 +6,8 @@ import { asked, isArchived, markArchived, recordTx, titleOf } from "@swb/shared/
 import { RELOAD_UNSTARTED } from "@swb/shared/states";
 import { ASKED, reply, type ToolArgs, type ToolResult } from "@swb/shared/tools";
 import { loadConfig } from "./config.ts";
-import { deckShowing, fetchState, postCommand, SPLIT_FROM } from "./deck/deck.ts";
+import { fetchState, postCommand } from "./deck/client.ts";
+import { deckShowing, SPLIT_FROM } from "./deck/deck.ts";
 import { displayName, openDescendants, projectName, type SessionState, sessionState, states } from "./derive.ts";
 import { checkBody, SwbError } from "./errors.ts";
 import { requestedGroup } from "./groups.ts";

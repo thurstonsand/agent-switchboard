@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { fetchState, postCommand } from "../deck/deck.ts";
+import { fetchState, postCommand } from "../deck/client.ts";
 import { UsageError } from "../errors.ts";
 
 export async function deckCommand(args: string[]): Promise<void> {

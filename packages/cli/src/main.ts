@@ -1,29 +1,6 @@
 import { BUSY_EXIT, HARNESSES, isBusy, projectRoot, wordList } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import { booted, span } from "@swb/shared/trace";
-import { codexHost } from "./codex/host.ts";
-import { adopt } from "./commands/adopt.ts";
-import { archive } from "./commands/archive.ts";
-import { clock } from "./commands/clock.ts";
-import { launch, move, recall, schedule, send, wtSlash } from "./commands/coordinate.ts";
-import { deckCommand, deckNotify } from "./commands/deck.ts";
-import { dirs } from "./commands/dirs.ts";
-import { drive } from "./commands/drive.ts";
-import { gc } from "./commands/gc.ts";
-import { ack, claudeHook, inbox, record, unack } from "./commands/line.ts";
-import { LS_HELP, ls } from "./commands/ls.ts";
-import { migrate } from "./commands/migrate.ts";
-import { models } from "./commands/models.ts";
-import { newSession } from "./commands/new.ts";
-import { open } from "./commands/open.ts";
-import { quit } from "./commands/quit.ts";
-import { reload } from "./commands/reload.ts";
-import { snooze } from "./commands/snooze.ts";
-import { unarchive } from "./commands/unarchive.ts";
-import { wake } from "./commands/wake.ts";
-import { readConfig } from "./config.ts";
-import { editorNav, openDeck } from "./deck/deck.ts";
-import { help } from "./deck/help.ts";
 import { SwbError, UsageError } from "./errors.ts";
 import { VERSION } from "./version.ts";
 
@@ -95,20 +72,22 @@ const CHECKS_CONFIG = new Set([
 	"show-file",
 ]);
 
+// Each command imports only what it runs: swb starts for every hook, key, and tool call, and the rest would cost each start
+// milliseconds.
 async function main(args: string[]): Promise<void> {
 	const [command, ...rest] = args;
 	if (rest.includes("--help")) {
-		console.log(command === "ls" ? LS_HELP : USAGE);
+		console.log(command === "ls" ? (await import("./commands/ls.ts")).LS_HELP : USAGE);
 		return;
 	}
 	// A config.toml swb can't read stops every command a person or agent runs, before it does anything.
-	if (CHECKS_CONFIG.has(command)) readConfig();
+	if (CHECKS_CONFIG.has(command)) (await import("./config.ts")).readConfig();
 	switch (command) {
 		case undefined:
-			return openDeck(null);
+			return (await import("./deck/deck.ts")).openDeck(null);
 		case "-c":
 		case "--continue":
-			return openDeck({ kind: "continue", root: projectRoot(process.cwd()), cwd: process.cwd() });
+			return (await import("./deck/deck.ts")).openDeck({ kind: "continue", root: projectRoot(process.cwd()), cwd: process.cwd() });
 		case "--version":
 			console.log(VERSION);
 			return;
@@ -117,51 +96,51 @@ async function main(args: string[]): Promise<void> {
 			console.log(USAGE);
 			return;
 		case "new":
-			return newSession(rest);
+			return (await import("./commands/new.ts")).newSession(rest);
 		case "open":
-			return open(rest);
+			return (await import("./commands/open.ts")).open(rest);
 		case "adopt":
-			return adopt(rest);
+			return (await import("./commands/adopt.ts")).adopt(rest);
 		case "ls":
-			return ls(rest);
+			return (await import("./commands/ls.ts")).ls(rest);
 		case "dirs":
-			return dirs(rest);
+			return (await import("./commands/dirs.ts")).dirs(rest);
 		case "models":
-			return models(rest);
+			return (await import("./commands/models.ts")).models(rest);
 		case "archive":
-			return archive(rest);
+			return (await import("./commands/archive.ts")).archive(rest);
 		case "unarchive":
-			return unarchive(rest);
+			return (await import("./commands/unarchive.ts")).unarchive(rest);
 		case "snooze":
-			return snooze(rest);
+			return (await import("./commands/snooze.ts")).snooze(rest);
 		case "quit":
-			return quit(rest);
+			return (await import("./commands/quit.ts")).quit(rest);
 		case "schedule":
-			return schedule(rest);
+			return (await import("./commands/coordinate.ts")).schedule(rest);
 		case "move":
-			return move(rest);
+			return (await import("./commands/coordinate.ts")).move(rest);
 		case "wt":
-			return wtSlash(rest);
+			return (await import("./commands/coordinate.ts")).wtSlash(rest);
 		case "launch":
-			return launch(rest);
+			return (await import("./commands/coordinate.ts")).launch(rest);
 		case "send":
-			return send(rest);
+			return (await import("./commands/coordinate.ts")).send(rest);
 		case "recall":
-			return recall(rest);
+			return (await import("./commands/coordinate.ts")).recall(rest);
 		case "wake":
-			return wake(rest);
+			return (await import("./commands/wake.ts")).wake(rest);
 		case "reload":
-			return reload(rest);
+			return (await import("./commands/reload.ts")).reload(rest);
 		case "deck":
-			return deckCommand(rest);
+			return (await import("./commands/deck.ts")).deckCommand(rest);
 		case "migrate":
-			return migrate();
+			return (await import("./commands/migrate.ts")).migrate();
 		case "drive":
-			return drive(rest);
+			return (await import("./commands/drive.ts")).drive(rest);
 		case "gc":
-			return gc();
+			return (await import("./commands/gc.ts")).gc();
 		case "__deck":
-			return deckNotify(rest);
+			return (await import("./commands/deck.ts")).deckNotify(rest);
 		case "__roster":
 			await import("./deck/roster.ts");
 			return;
@@ -169,27 +148,29 @@ async function main(args: string[]): Promise<void> {
 			await import("./deck/placeholder.ts");
 			return;
 		case "__clock":
-			return clock();
+			return (await import("./commands/clock.ts")).clock();
 		case "__codex":
-			return codexHost(rest);
+			return (await import("./codex/host.ts")).codexHost(rest);
 		case "__mcp_env":
 			return (await import("./endpoint.ts")).mcpEnv();
 		case "__call":
 			return (await import("./call.ts")).callCommand(rest);
-		case "__record":
+		case "__record": {
+			const { record } = await import("./commands/line.ts");
 			return span(`record.${rest[0]}`, () => record(rest));
+		}
 		case "__inbox":
-			return inbox(rest);
+			return (await import("./commands/line.ts")).inbox(rest);
 		case "__ack":
-			return ack(rest);
+			return (await import("./commands/line.ts")).ack(rest);
 		case "__unack":
-			return unack(rest);
+			return (await import("./commands/line.ts")).unack(rest);
 		case "__claude_hook":
-			return claudeHook(rest);
+			return (await import("./commands/line.ts")).claudeHook(rest);
 		case "__help":
-			return help();
+			return (await import("./deck/help.ts")).help();
 		case "__nav":
-			return editorNav(rest[0] ?? "", process.env.SWB_EDITOR ?? "");
+			return (await import("./deck/deck.ts")).editorNav(rest[0] ?? "", process.env.SWB_EDITOR ?? "");
 		default:
 			throw new UsageError(`unknown command ${command}\n\n${USAGE}`);
 	}

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `swb` starts faster for every hook, tool call, and Deck key, since it loads only the command it runs: a line's `__record` takes about 11 ms of CPU, down from 30.
+
 ### Fixed
 
 - A new session whose agent never starts gets a "new session" row, and `x` calls it off; before, it held up `n` until swb restarted.
