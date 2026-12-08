@@ -1,6 +1,6 @@
-# Renovate runs under Node 26 without adding it to the default toolset.
+# Renovate's own toolset, overlaid on mise.toml by its tasks.
+# Renovate runs on mise.toml's Node. A second Node here would leave Renovate's Node PRs without mise.lock.
 [tools]
-node = "26.14.0"
 # mise safe mode ignores the root [settings] when Renovate updates this lock.
 "npm:renovate" = { version = "45.15.1", minimum_release_age = "3d", allow_builds = [
   "re2",
