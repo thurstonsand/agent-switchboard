@@ -29,11 +29,18 @@ export function claudeOperatorSettings(): string {
 
 /**
  * A Codex Operator's `-c` overrides: the folder trusted, which Codex requires before it reads a folder's AGENTS.md,
- * and no subagents. Codex has no way to skip the user's ~/.codex/AGENTS.md, so that one still loads.
+ * no upward project-root walk (so an ancestor `.git`, such as a dotfiles repo, can't pull in AGENTS.md files above
+ * the Operator folder), and no subagents. Codex has no way to skip the user's ~/.codex/AGENTS.md, so that one still
+ * loads.
  */
 export function codexOperatorConfig(): string[] {
 	// agents.enabled is the switch a model's own multi-agent setting can't override; multi_agent_v2 overrides it.
-	return [`projects={${JSON.stringify(operatorDir())}={trust_level="trusted"}}`, "agents.enabled=false", "features.multi_agent_v2=false"];
+	return [
+		`projects={${JSON.stringify(operatorDir())}={trust_level="trusted"}}`,
+		"project_root_markers=[]",
+		"agents.enabled=false",
+		"features.multi_agent_v2=false",
+	];
 }
 
 /** The AGENTS.md swb ships, then mine, from Settings. */

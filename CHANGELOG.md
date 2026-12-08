@@ -9,6 +9,7 @@
 - A session that hasn't come up after 15 s says so in its Peek; its harness's screen says why.
 - A session the clock woke that's waiting at a prompt is no longer marked failed to start; its messages arrive once it's up.
 - A key or click right after a Deck key or click that swb carries out waits for it, instead of landing first and being undone: a click on pi just after `◂ show list` keeps the keyboard, and on a busy machine so do ctrl-l after a ctrl-h that brings back a hidden roster, and ctrl-h or typing after `M-a l` or `M-a Tab` from the roster.
+- A Codex Operator no longer reads AGENTS.md files above the Operator folder when an ancestor directory has a `.git` repo.
 
 ## [0.21.0] - 2026-12-04
 

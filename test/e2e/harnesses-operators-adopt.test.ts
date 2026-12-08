@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path";
 import { pane, ready, settled, type } from "./harness/agents.ts";
 import { entry, seed, waitState } from "./harness/deck.ts";
-import { type Scenario, scenario, until } from "./harness/index.ts";
+import { gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
 
 // Claude Code and Codex, as swb hosts them: the real TUIs in the sessions server, scripted by fake model servers.
 
@@ -25,7 +25,11 @@ test("an Operator in Claude Code or Codex reads the Operator AGENTS.md, not the 
 	const operator = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
 	mkdirSync(operator, { recursive: true });
 	writeFileSync(join(s.home, ".claude", "CLAUDE.md"), "SWB-USER-CLAUDE-MD\n");
+	// An ancestor git repo (like a dotfiles repo in HOME or XDG_CONFIG_HOME) makes Codex walk up for AGENTS.md unless
+	// swb disables its project-root search.
+	gitRepo(s, s.env.XDG_CONFIG_HOME as string);
 	writeFileSync(join(s.env.XDG_CONFIG_HOME as string, "AGENTS.md"), "SWB-ANCESTOR-AGENTS-MD\n");
+	writeFileSync(join(s.env.XDG_CONFIG_HOME as string, "CLAUDE.md"), "SWB-ANCESTOR-CLAUDE-MD\n");
 	// Claude Code asks once whether to trust a folder, as for any project. Codex's trust comes from swb.
 	const claudeJson = join(s.home, ".claude.json");
 	const trusted = JSON.parse(readFileSync(claudeJson, "utf8")) as { projects: Record<string, unknown> };
@@ -82,6 +86,7 @@ test("an Operator in Claude Code or Codex reads the Operator AGENTS.md, not the 
 		expect(tools.some((name) => name.endsWith("session_launch"))).toBe(true);
 		if (harness === "claude") {
 			expect(turn.context).not.toContain("SWB-USER-CLAUDE-MD");
+			expect(turn.context).not.toContain("SWB-ANCESTOR-CLAUDE-MD");
 			expect(tools).not.toContain("Agent");
 		} else {
 			expect(tools.filter((name) => /_agent/.test(name))).toEqual([]);
