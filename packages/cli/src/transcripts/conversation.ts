@@ -37,17 +37,34 @@ export type Conversation = { entries: Entry[]; leaf: string | null; subagents: S
 /** A transcript's JSON lines; the last may be mid-write, and is skipped until it parses. */
 export function lines(path: string): unknown[] {
 	const raw = path.endsWith(".zst") ? new TextDecoder().decode(Bun.zstdDecompressSync(readFileSync(path))) : readFileSync(path, "utf8");
-	return raw
-		.split("\n")
-		.filter((line) => line !== "")
-		.flatMap((line, i, all) => {
+	const out: unknown[] = [];
+	let start = 0;
+	let lineNo = 0;
+	while (start < raw.length) {
+		const nl = raw.indexOf("\n", start);
+		const end = nl === -1 ? raw.length : nl;
+		if (end > start) {
+			lineNo++;
 			try {
-				return [JSON.parse(line)];
+				out.push(JSON.parse(raw.slice(start, end)));
 			} catch (error) {
-				if (i === all.length - 1) return [];
-				throw new SwbError(`${path} line ${i + 1}: ${(error as Error).message}`);
+				let hasMore = false;
+				if (nl !== -1) {
+					for (let k = end + 1; k < raw.length; k++) {
+						if (raw.charCodeAt(k) !== 10) {
+							hasMore = true;
+							break;
+						}
+					}
+				}
+				if (!hasMore) break;
+				throw new SwbError(`${path} line ${lineNo}: ${(error as Error).message}`);
 			}
-		});
+		}
+		if (nl === -1) break;
+		start = nl + 1;
+	}
+	return out;
 }
 
 /** The entries from the first to `ref`, following parents. */

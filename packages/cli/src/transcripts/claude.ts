@@ -68,14 +68,16 @@ const READER_TYPE = "swb:reader";
 function subagents(path: string): Subagent[] {
 	const dir = join(dirname(path), basename(path, ".jsonl"), "subagents");
 	if (!existsSync(dir)) return [];
-	return readdirSync(dir).flatMap((name) => {
-		const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
-		if (!id) return [];
-		const sidecar = join(dir, `agent-${id}.meta.json`);
-		const meta = existsSync(sidecar) ? (JSON.parse(readFileSync(sidecar, "utf8")) as { agentType?: string; description?: string }) : {};
-		if (meta.agentType === READER_TYPE) return [];
-		return [{ id, label: meta.description ?? meta.agentType ?? id, path: join(dir, name) }];
-	});
+	return readdirSync(dir)
+		.sort()
+		.flatMap((name) => {
+			const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
+			if (!id) return [];
+			const sidecar = join(dir, `agent-${id}.meta.json`);
+			const meta = existsSync(sidecar) ? (JSON.parse(readFileSync(sidecar, "utf8")) as { agentType?: string; description?: string }) : {};
+			if (meta.agentType === READER_TYPE) return [];
+			return [{ id, label: meta.description ?? meta.agentType ?? id, path: join(dir, name) }];
+		});
 }
 
 /**

@@ -104,14 +104,14 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 	since = type(s, caller.id, `ask-id ${pi.id} :: What markers did the pi session mention?`);
 	await answered(s, caller.id, "recalled: reader found: SWB-pi-target", "pi reader answer in caller TUI", since);
 	s.swb("archive", target.id);
-	since = type(s, caller.id, `ask-id ${target.id} :: What markers were in the archived session?`);
+	since = type(s, caller.id, `ask-id ${target.id} :: reader-map What markers were in the archived session?`);
 	await until(
 		() =>
 			s
 				.requests("claude")
 				.some(
 					(r) =>
-						String(r.prompt).includes('Its answer to "What markers were in the archived session?"') &&
+						String(r.prompt).includes('Its answer to "reader-map What markers were in the archived session?"') &&
 						String(r.prompt).includes("reader found: SWB-target-secret"),
 				),
 		30000,
@@ -133,13 +133,14 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 			"Glob",
 			"Grep",
 			"Read",
+			"mcp__swb__recall_map",
 			"mcp__swb__recall_read",
 			"mcp__swb__recall_search",
 		]);
 		expect(r.model).toBe("claude-opus-5-5");
 	}
 	const main = s.requests("claude").find((r) => String(r.prompt).startsWith("ask "));
-	expect(String(main?.tools)).not.toMatch(/__recall_(search|read)\b/);
+	expect(String(main?.tools)).not.toMatch(/__recall_(map|search|read)\b/);
 	expect(main?.tools).toContain("DeferredToolPlaceholder");
 	expect(JSON.stringify(main?.toolSpecs)).not.toContain("swb:reader");
 	expect(String(main?.context)).not.toContain("swb:reader");

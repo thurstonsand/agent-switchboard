@@ -36,7 +36,7 @@ const USAGE = `swb: Agent Switchboard
                                --cron, as swb schedule takes them, it launches then instead, or anew each time the cron fires
   swb send --from ID --to ID [--report-back] [--request-id KEY] [--cancel]
                                message a session; the body on stdin
-  swb recall begin|search|read ID
+  swb recall begin|map|search|read ID
                                session_recall's reader, bound to a session: its first message from {"question"}, then its tools,
                                each taking its arguments as JSON on stdin
   swb recall sync              bring the search index up to date with every session's transcripts

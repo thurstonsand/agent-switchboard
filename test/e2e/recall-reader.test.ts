@@ -1,13 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CodexClient } from "../../packages/cli/src/codex/client.ts";
 import { host, launched, pane, recalled, settled, subagentDone, type } from "./harness/agents.ts";
 import { cursorTo, entry } from "./harness/deck.ts";
 import { budgets, codexFeature, type Scenario, scenario, until } from "./harness/index.ts";
 
-// session_recall's reader works from a map of the session in its first message, then finds and reads entries by ref:
-// through a compaction, and into a subagent's own conversation.
+// session_recall's reader starts from a fixed-size overview header, then maps structure on demand, searches within the
+// session, and reads entries by ref: through compactions, abandoned branches, subagents, and oversized transcripts.
 
 let s: Scenario;
 afterEach(async () => {
@@ -21,7 +21,7 @@ afterEach(async () => {
 	}
 });
 
-function recall(op: "begin" | "search", id: string, args: Record<string, unknown>): string {
+function recall(op: "begin" | "map" | "search", id: string, args: Record<string, unknown>): string {
 	const run = Bun.spawnSync([`${s.bin}/swb`, "recall", op, id], { env: s.env, cwd: s.project, stdin: Buffer.from(JSON.stringify(args)) });
 	if (run.exitCode !== 0) throw new Error(`swb recall ${op}: ${run.stderr.toString()}`);
 	return (JSON.parse(run.stdout.toString()) as { text: string }).text;
@@ -50,7 +50,7 @@ async function ask(caller: string, target: string, question: string): Promise<st
 	return answer;
 }
 
-test("a reader's map marks a compaction, and it reads the turns from before it", async () => {
+test("recall_begin gives a compact overview, recall_map marks compactions, and the reader reads across them", async () => {
 	s = scenario("recall-reader", "compaction", { harnesses: ["codex"] });
 	const codex = await launched(s, "codex", "reply SWB-before-compact alpha");
 	const compacting = type(s, codex.id, "/compact");
@@ -59,17 +59,25 @@ test("a reader's map marks a compaction, and it reads the turns from before it",
 	type(s, codex.id, "reply SWB-after-compact beta");
 	await until(() => recalled(s, codex.id).includes("SWB-after-compact beta\n"), budgets.ready, "the turn after the compaction");
 
-	const map = recall("begin", codex.id, { question: "What came before the compaction?" });
+	const overview = recall("begin", codex.id, { question: "What came before the compaction?" });
+	const map = recall("map", codex.id, { section: "turns" });
+	s.save("begin.txt", overview);
 	s.save("map.txt", map);
+	console.log(overview);
 	console.log(map);
-	expect(map).toStartWith(`Question about session ${codex.id}:\n\nWhat came before the compaction?\n\n---\n`);
-	const turns = map.split("\n").filter((line) => /^- \S+ · .* entries · "/.test(line));
-	expect(turns.map((line) => /"(.*)"$/.exec(line)?.[1])).toEqual(["reply SWB-before-compact alpha", "reply SWB-after-compact beta"]);
-	const order = map.split("\n").filter((line) => /^- (compaction|\S+ · .* entries)/.test(line));
-	expect(order[1]).toStartWith("- compaction ");
+	expect(overview).toStartWith(`Question about session ${codex.id}:\n\nWhat came before the compaction?\n\n---\n`);
+	expect(overview).toContain("Structure: 2 active turns, 1 compaction, 0 abandoned branches, 0 subagents.");
+	expect(overview).toContain("Active anchors: first ");
+	expect(overview).toContain("last compaction ");
+	expect(overview).not.toContain("SWB-after-compact");
 
-	// The ref the map gives the first turn reads it, and on through the compaction.
-	const first = /^- (\S+) · /.exec(turns[0] as string)?.[1] as string;
+	const turns = map.split("\n").filter((line) => /^- \[\d+\] \S+ · .* entries · "/.test(line));
+	expect(turns.map((line) => /"(.*)"$/.exec(line)?.[1])).toEqual(["reply SWB-before-compact alpha", "reply SWB-after-compact beta"]);
+	const order = map.split("\n").filter((line) => /^- \[\d+\] (compaction|\S+ · .* entries)/.test(line));
+	expect(order[1]).toMatch(/^- \[1\] compaction \S+ · .* · \d[\d,]* chars:/);
+
+	// The ref recall_map gives the first turn reads it, and on through the compaction.
+	const first = /^- \[\d+\] (\S+) · /.exec(turns[0] as string)?.[1] as string;
 	const read = recalled(s, codex.id, { ref: first });
 	expect(read).toStartWith(`[${first} · user`);
 	const pieces = ["SWB-before-compact alpha", "compaction summary", "SWB-after-compact beta"].map((piece) => read.indexOf(piece));
@@ -78,6 +86,9 @@ test("a reader's map marks a compaction, and it reads the turns from before it",
 
 	const caller = await launched(s, "codex", "reply caller ready");
 	expect(await ask(caller.id, codex.id, "Which markers, before and after the compaction?")).toBe(
+		"reader found: SWB-before-compact SWB-after-compact",
+	);
+	expect(await ask(caller.id, codex.id, "reader-map Which markers via recall_map?")).toBe(
 		"reader found: SWB-before-compact SWB-after-compact",
 	);
 });
@@ -99,17 +110,11 @@ test("a Codex session rewound again and again, across a wake and an archive, rea
 			client.close();
 		}
 	};
-	/** The prompts on the branch swb reads as active, from the reader's map. */
-	const section = (map: string, heading: string) => {
-		const from = map.split("\n").findIndex((line) => line.startsWith(heading));
-		if (from === -1) return [];
-		const rest = map.split("\n").slice(from + 1);
-		return rest.slice(0, rest.findIndex((line) => !line.startsWith("- ")) >>> 0);
-	};
+	/** The prompts on the branch swb reads as active, from recall_map. */
 	const active = () =>
-		section(recall("begin", codex.id, { question: "?" }), "Its turns on the active branch").flatMap(
-			(line) => /^- \d+ · .* entries · "(.*)"$/.exec(line)?.[1] ?? [],
-		);
+		recall("map", codex.id, { section: "turns" })
+			.split("\n")
+			.flatMap((line) => /^- \[\d+\] \d+ · .* entries · "(.*)"$/.exec(line)?.[1] ?? []);
 	const turn = async (marker: string) => {
 		const since = type(s, codex.id, `reply ${marker}`);
 		await until(() => active().includes(`reply ${marker}`), budgets.ready, `the turn ${marker}`);
@@ -181,26 +186,30 @@ test("a Codex session rewound again and again, across a wake and an archive, rea
 	).toEqual(["turn N agent", "turn N user"]);
 
 	// Codex's own /archive moves the thread's four rollouts to archived_sessions; swb archives it, and reads all of them.
-	const size = (map: string) => /; (\d+) entries, /.exec(map)?.[1];
+	const size = (overview: string) => /; (\d+) entries/.exec(overview)?.[1];
 	const live = size(recall("begin", codex.id, { question: "?" }));
 	const client = await CodexClient.connect(socket(), "swb-evidence");
 	await client.request("thread/archive", { threadId: codex.id });
 	client.close();
 	await until(() => entry(s, codex.id).archivedAt !== null, budgets.settle, "archived in swb");
 	expect(readdirSync(join(s.home, ".codex/archived_sessions")).filter((f) => f.includes(codex.id))).toHaveLength(4);
-	const map = recall("begin", codex.id, { question: "What was undone?" });
-	s.save("map.txt", map);
-	console.log(map);
+	const overview = recall("begin", codex.id, { question: "What was undone?" });
+	const branchesMap = recall("map", codex.id, { section: "branches" });
+	s.save("begin.txt", overview);
+	s.save("map.txt", branchesMap);
+	console.log(overview);
+	console.log(branchesMap);
 	expect(active()).toEqual(["reply SWB-rewind-golf"]);
 	expect(Number(live)).toBeGreaterThan(14);
-	expect(size(map)).toBe(live as string);
+	expect(size(overview)).toBe(live as string);
+	expect(overview).toContain("1 abandoned branch");
 	// Each revert cut off a branch, and the last, undoing every turn, cut off the rest along with them.
-	const branches = section(map, "Abandoned branches");
+	const branches = branchesMap.split("\n").filter((line) => line.startsWith("- "));
 	expect(branches).toHaveLength(1);
 	expect(branches[0]).toEndWith('"reply SWB-rewind-alpha"');
 });
 
-test("a Claude Code subagent appears in the map, and its refs search and read its own conversation", async () => {
+test("a Claude Code subagent appears in recall_map, and its refs search and read its own conversation", async () => {
 	s = scenario("recall-reader", "subagent", { harnesses: ["claude", "codex"] });
 	const other = await launched(s, "claude", "reply SWB-sub-beacon elsewhere");
 	const parent = await launched(s, "claude", "reply parent ready");
@@ -208,11 +217,21 @@ test("a Claude Code subagent appears in the map, and its refs search and read it
 	type(s, parent.id, `call Agent ${JSON.stringify(subagent)}`);
 	await subagentDone(s, parent.id, subagent.description);
 
-	const map = recall("begin", parent.id, { question: "What did the subagent find?" });
-	s.save("map.txt", map);
-	console.log(map);
-	const sub = /^- (sub:[^/]+\/) · "Find the beacon" · \d+ entries · .* · "reply SWB-sub-beacon"$/m.exec(map)?.[1];
+	const overview = recall("begin", parent.id, { question: "What did the subagent find?" });
+	const subMap = recall("map", parent.id, { section: "subagents" });
+	s.save("begin.txt", overview);
+	s.save("map.txt", subMap);
+	console.log(overview);
+	console.log(subMap);
+	expect(overview).toContain("1 subagent.");
+	expect(overview).not.toContain("Find the beacon");
+	const sub = /^- \[0\] (sub:[^/]+\/) · "Find the beacon" · \d+ entries · .* · "reply SWB-sub-beacon"$/m.exec(subMap)?.[1];
 	expect(sub).toBeDefined();
+
+	// recall_map can also inspect a single subagent's own turns.
+	const subTurns = recall("map", parent.id, { subagent: sub as string });
+	expect(subTurns).toContain(`- [0] ${sub}`);
+	expect(subTurns).toContain('"reply SWB-sub-beacon"');
 
 	// Search stays in the one session, and finds the subagent's entries under its refs.
 	const hits = recall("search", parent.id, { query: "SWB-sub-beacon" });
@@ -261,9 +280,9 @@ for (const version of ["v1", "v2"] as const)
 		type(s, parent.id, `call spawn_agent ${JSON.stringify(spawn)}`);
 		const map = await until(
 			() => {
-				const now = recall("begin", parent.id, { question: "What did the subagent find?" });
+				const now = recall("map", parent.id, { section: "subagents" });
 				// The child's rollout can be listed before its prompt is written into it.
-				const whole = version === "v1" ? / · "reply SWB-codex-child"$/m : /^- sub:[^/]+\/ · "find_beacon" · \d+ entries · /m;
+				const whole = version === "v1" ? / · "reply SWB-codex-child"$/m : /^- \[0\] sub:[^/]+\/ · "find_beacon" · \d+ entries · /m;
 				return whole.test(now) && now;
 			},
 			budgets.ready,
@@ -271,7 +290,7 @@ for (const version of ["v1", "v2"] as const)
 		);
 		s.save("map.txt", map);
 		console.log(map);
-		const line = /^- (sub:[^/]+\/) · "([^"]+)" · \d+ entries · .*$/m.exec(map);
+		const line = /^- \[0\] (sub:[^/]+\/) · "([^"]+)" · \d+ entries · .*$/m.exec(map);
 		const sub = line?.[1] as string;
 		if (version === "v2") expect(line?.[2]).toBe("find_beacon");
 		if (version === "v1") expect(line?.[0]).toEndWith(' · "reply SWB-codex-child"');
@@ -309,3 +328,188 @@ for (const version of ["v1", "v2"] as const)
 			expect(line).not.toContain("gAAAAA");
 		}
 	});
+
+test("an oversized session with 60 compactions, a 16,000-entry abandoned branch, and 90 subagents stays bounded and navigable", async () => {
+	s = scenario("recall-reader", "oversized-stress", { harnesses: ["codex"] });
+	const id = "11111111-2222-3333-4444-555555555555";
+	const projectSlug = s.project.replaceAll(/[^A-Za-z0-9]/g, "-");
+	const claudeDir = join(s.home, ".claude/projects", projectSlug);
+	const subDir = join(claudeDir, id, "subagents");
+	mkdirSync(subDir, { recursive: true });
+
+	const rows: string[] = [];
+	let parentUuid: string | null = null;
+	let seq = 0;
+	const baseTime = Date.parse("2026-06-01T10:00:00.000Z");
+	const nextUuid = () => {
+		seq += 1;
+		return `${seq.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+	};
+	const pushRow = (entry: Record<string, unknown>, parent: string | null): string => {
+		const uuid = nextUuid();
+		rows.push(
+			JSON.stringify({
+				sessionId: id,
+				cwd: s.project,
+				uuid,
+				parentUuid: parent,
+				timestamp: new Date(baseTime + seq * 1000).toISOString(),
+				...entry,
+			}),
+		);
+		return uuid;
+	};
+
+	const compactionBody = "Cumulative summary block ".repeat(800); // ~20 KB per compaction -> ~1.2 MB total
+	let forkAnchor: string | null = null;
+	// 120 active turns with 60 compactions interleaved (every 2 turns)
+	for (let t = 0; t < 120; t++) {
+		const u = pushRow(
+			{
+				type: "user",
+				message: { role: "user", content: `Turn ${t} prompt SWB-turn-${t} ${"detail ".repeat(15)}` },
+			},
+			parentUuid,
+		);
+		const a = pushRow(
+			{
+				type: "assistant",
+				message: { role: "assistant", content: [{ type: "text", text: `Reply ${t} SWB-reply-${t}` }] },
+			},
+			u,
+		);
+		parentUuid = a;
+		if (t === 5) forkAnchor = a;
+		if (t % 2 === 1) {
+			parentUuid = pushRow(
+				{
+					type: "user",
+					isCompactSummary: true,
+					message: { role: "user", content: `Compaction ${Math.floor(t / 2)}: ${compactionBody}` },
+				},
+				parentUuid,
+			);
+		}
+	}
+
+	// Build a 16,000-entry deep abandoned branch off forkAnchor (overflows Bun's call stack under recursive traversal).
+	let branchParent = forkAnchor;
+	for (let i = 0; i < 16_000; i++) {
+		branchParent = pushRow(
+			i === 0
+				? { type: "user", message: { role: "user", content: "Abandoned deep experiment SWB-abandoned-root" } }
+				: i === 15_999
+					? { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Deep leaf SWB-abandoned-leaf" }] } }
+					: { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: `step ${i}` }] } },
+			branchParent,
+		);
+	}
+	// Add one final active turn after the abandoned entries so the active leaf stays last in the file.
+	const tailUser = pushRow({ type: "user", message: { role: "user", content: "Final active wrap-up SWB-active-tail" } }, parentUuid);
+	pushRow(
+		{ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Completed final release SWB-tail-outcome" }] } },
+		tailUser,
+	);
+
+	writeFileSync(join(claudeDir, `${id}.jsonl`), `${rows.join("\n")}\n`);
+
+	// 89 valid subagents with long labels and prompts (~400 chars per formatted line -> > 32 KB for 90 items).
+	for (let i = 0; i < 89; i++) {
+		const subId = `s${String(i).padStart(3, "0")}`;
+		const label = `Subagent ${i} ${"x".repeat(200)}`;
+		writeFileSync(join(subDir, `agent-${subId}.meta.json`), JSON.stringify({ agentType: "general-purpose", description: label }));
+		const subU = `${(900000 + i * 2).toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+		const subA = `${(900001 + i * 2).toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+		writeFileSync(
+			join(subDir, `agent-${subId}.jsonl`),
+			`${[
+				JSON.stringify({
+					sessionId: id,
+					cwd: s.project,
+					uuid: subU,
+					parentUuid: null,
+					isSidechain: true,
+					timestamp: new Date(baseTime + i * 1000).toISOString(),
+					type: "user",
+					message: { role: "user", content: `Subagent prompt ${i} SWB-sub-${i} ${"detail ".repeat(30)}` },
+				}),
+				JSON.stringify({
+					sessionId: id,
+					cwd: s.project,
+					uuid: subA,
+					parentUuid: subU,
+					isSidechain: true,
+					timestamp: new Date(baseTime + i * 1000 + 500).toISOString(),
+					type: "assistant",
+					message: { role: "assistant", content: [{ type: "text", text: `Subagent answer ${i}` }] },
+				}),
+			].join("\n")}\n`,
+		);
+	}
+
+	const adopt = Bun.spawnSync([`${s.bin}/swb`, "adopt", "--all"], { env: s.env, cwd: s.project });
+	expect(adopt.exitCode).toBe(0);
+
+	// Add subagent #89 with a corrupt non-final line AFTER adopt to prove recallBegin and page 0 never read it.
+	writeFileSync(join(subDir, "agent-s089.meta.json"), JSON.stringify({ agentType: "general-purpose", description: "Corrupt subagent 89" }));
+	writeFileSync(join(subDir, "agent-s089.jsonl"), "{broken json\n{}\n");
+
+	const overview = recall("begin", id, { question: "What happened at the end?" });
+	s.save("begin.txt", overview);
+	expect(overview.length).toBeLessThan(1500);
+	expect(overview).toContain("Structure: 121 active turns, 60 compactions, 1 abandoned branch, 90 subagents.");
+	expect(overview).toContain("Active anchors: first ");
+	expect(overview).not.toContain("Corrupt subagent 89");
+	expect(overview).not.toContain("Cumulative summary block");
+
+	// Active turns & compactions paginate cleanly: default 40 items, middle turns browsable, negative offset reads tail.
+	const page0 = recall("map", id, { section: "turns" });
+	expect(page0).toContain("Active turns and summaries 0..39 of 181:");
+	expect(page0).toContain('Next page: recall_map with section "turns", offset 40.');
+	const middle = recall("map", id, { section: "turns", offset: 90, limit: 5 });
+	expect(middle).toContain("Active turns and summaries 90..94 of 181:");
+	expect(middle).toContain("SWB-turn-60");
+	const tail = recall("map", id, { section: "turns", offset: -3 });
+	expect(tail).toContain("Active turns and summaries 178..180 of 181:");
+	expect(tail).toContain("SWB-active-tail");
+	expect(tail).toContain("- last entry: ");
+
+	// Deep 16,000-entry abandoned branch resolves iteratively without stack overflow and reads cleanly.
+	const branches = recall("map", id, { section: "branches" });
+	s.save("branches.txt", branches);
+	expect(branches).toContain("Abandoned branches 0..0 of 1:");
+	expect(branches).toContain("16000 entries");
+	expect(branches).toContain("SWB-abandoned-root");
+	const leafRef = /leaf (\S+)/.exec(branches)?.[1] as string;
+	expect(leafRef).toBeDefined();
+	expect(recalled(s, id, { ref: leafRef, before: 2 })).toContain("SWB-abandoned-leaf");
+
+	// Subagents paginate by both count and 32 KB char budget without touching unread pages (#89).
+	const subPageSmall = recall("map", id, { section: "subagents", offset: 0, limit: 5 });
+	expect(subPageSmall).toContain("Subagents 0..4 of 90:");
+	expect(subPageSmall).not.toContain("unreadable");
+	const subPageBudget = recall("map", id, { section: "subagents", offset: 0, limit: 100 });
+	expect(subPageBudget.length).toBeLessThan(33_000);
+	expect(subPageBudget).toContain('Next page: recall_map with section "subagents" and offset ');
+	const subLast = recall("map", id, { section: "subagents", offset: -1, limit: 1 });
+	expect(subLast).toContain("Subagents 89..89 of 90:");
+	expect(subLast).toContain("unreadable:");
+
+	// Prefix-only subagent argument fails loudly instead of falling back to the root conversation.
+	const badSub = Bun.spawnSync([`${s.bin}/swb`, "recall", "map", id], {
+		env: s.env,
+		cwd: s.project,
+		stdin: Buffer.from(JSON.stringify({ subagent: "sub:" })),
+	});
+	expect(badSub.exitCode).not.toBe(0);
+	expect(badSub.stderr.toString()).toContain("subagent must name a subagent id");
+
+	// Search finds needles across middle active turns, the 3,500-entry abandoned branch, and subagents in O(1) per hit.
+	expect(recall("search", id, { query: "SWB-turn-60" })).toContain("SWB-turn-60");
+	expect(recall("search", id, { query: "SWB-abandoned-leaf" })).toContain("abandoned branch");
+	expect(recall("search", id, { query: "SWB-sub-42" })).toContain("sub:s042/");
+
+	// Real Codex reader drives recall_map -> recall_read end-to-end against the oversized adopted session.
+	const caller = await launched(s, "codex", "reply caller ready");
+	expect(await ask(caller.id, id, "reader-map branches What was the abandoned experiment?")).toContain("SWB-abandoned-root");
+});

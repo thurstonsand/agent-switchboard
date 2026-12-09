@@ -19,7 +19,7 @@ Sleep 800ms
 Type "q"
 Sleep 1s
 Type `P=$(swb ls --json | jq -r '.[0].id')` Enter
-Type `echo '{"question":"Where is the beacon?"}' | swb recall begin $P | jq -r .text | sed -n '/Its subagents/,$p'` Sleep 400ms Enter
+Type `echo '{"section":"subagents"}' | swb recall map $P | jq -r .text` Sleep 400ms Enter
 Wait+Screen /find_beacon/
 Sleep 1.5s
 Type `echo '{"query":"beacon"}' | swb recall search $P | jq -r .text` Sleep 400ms Enter

@@ -1,7 +1,7 @@
 import type { Db } from "@swb/shared";
 import { parsed, READER_PROMPT, readerToolsAsJson, reply, type ToolResult } from "@swb/shared/tools";
 import { SwbError } from "../errors.ts";
-import { recallBegin, recallRead, recallSearch } from "../recall/read.ts";
+import { recallBegin, recallMap, recallRead, recallSearch } from "../recall/read.ts";
 import { CodexClient } from "./client.ts";
 import { codexSocket, READER_SOURCE } from "./host.ts";
 
@@ -51,11 +51,13 @@ export async function askCodex(
 		if (method !== "item/tool/call" || params.threadId !== threadId) return undefined;
 		try {
 			const result =
-				params.tool === "recall_search"
-					? recallSearch(db, session, parsed("recall_search", params.arguments))
-					: params.tool === "recall_read"
-						? recallRead(db, session, parsed("recall_read", params.arguments))
-						: null;
+				params.tool === "recall_map"
+					? recallMap(db, session, parsed("recall_map", params.arguments))
+					: params.tool === "recall_search"
+						? recallSearch(db, session, parsed("recall_search", params.arguments))
+						: params.tool === "recall_read"
+							? recallRead(db, session, parsed("recall_read", params.arguments))
+							: null;
 			if (!result) throw new SwbError(`reader: unknown tool ${params.tool}`);
 			return { contentItems: [{ type: "inputText", text: result.text }], success: true };
 		} catch (error) {

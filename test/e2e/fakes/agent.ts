@@ -92,11 +92,20 @@ export function readerQuestion(prompt: string): string | null {
 }
 
 export function agentStep(prompt: string, toolOutput: string | null): Step {
-	if (readerQuestion(prompt) !== null) {
-		if (toolOutput === null) return { tool: "recall_search", args: { query: "SWB" } };
+	const rq = readerQuestion(prompt);
+	if (rq !== null) {
+		if (toolOutput === null) {
+			const map = /^reader-map(?:\s+(turns|branches|subagents))?\b/.exec(rq);
+			if (map) return { tool: "recall_map", args: map[1] ? { section: map[1] } : {} };
+			return { tool: "recall_search", args: { query: "SWB" } };
+		}
 		if (toolOutput.startsWith("Hits") || toolOutput.startsWith("Nothing matches")) {
 			const ref = /^- (\S+) · /m.exec(toolOutput)?.[1];
 			return { tool: "recall_read", args: ref ? { ref, before: 100 } : {} };
+		}
+		if (/^(Active turns and summaries|Abandoned branches|Subagents) /.test(toolOutput)) {
+			const ref = /^- \[\d+\] (?:(?:compaction|branch summary) )?(\S+) · /m.exec(toolOutput)?.[1];
+			return { tool: "recall_read", args: ref ? { ref } : {} };
 		}
 		const markers = [...new Set([...toolOutput.matchAll(/SWB-[A-Za-z0-9-]+/g)].map((m) => m[0]))];
 		return { text: markers.length > 0 ? `reader found: ${markers.join(" ")}` : "reader found nothing" };

@@ -8,8 +8,14 @@ import { locateTranscript, readConversation } from "../transcripts/read.ts";
 // Brings the index up to date with the transcripts. Any number of swb processes may do this at once: each parses
 // outside a transaction, then writes a source only if no one else has since it read the source's checkpoint.
 
-/** A Session as the index needs it. */
-export type Indexed = { id: string; harness: Harness; cwd: string; transcript: string };
+/** A Session as the index needs it, optionally carrying an already-parsed main transcript and its stat checkpoint. */
+export type Indexed = {
+	id: string;
+	harness: Harness;
+	cwd: string;
+	transcript: string;
+	loaded?: { path: string; size: number; mtime: number; conversation: Conversation };
+};
 
 const CALL_MAX = 2000;
 const RESULT_MAX = 500;
@@ -67,7 +73,7 @@ function extract(conversation: Conversation, cwd: string): { chunks: Chunk[]; to
 
 type Source = { path: string; subagent: string | null; label: string | null };
 
-function checkpoint(path: string): { size: number; mtime: number } | null {
+export function fileCheckpoint(path: string): { size: number; mtime: number } | null {
 	try {
 		const stat = statSync(path);
 		return { size: stat.size, mtime: Math.trunc(stat.mtimeMs) };
@@ -80,13 +86,17 @@ function checkpoint(path: string): { size: number; mtime: number } | null {
 /** Indexes one source if it changed since it was indexed, and returns the subagents its conversation names. */
 function syncSource(index: Db, session: Indexed, source: Source): Source[] {
 	const stored = index.get("SELECT size, mtime FROM sources WHERE path = ?", source.path);
-	const now = checkpoint(source.path);
+	const now = fileCheckpoint(source.path);
 	if (!now) {
 		if (stored) index.run("DELETE FROM sources WHERE path = ?", source.path);
 		return [];
 	}
 	if (stored && stored.size === now.size && stored.mtime === now.mtime) return [];
-	const conversation = readConversation(source.path, session.harness, source.subagent !== null);
+	const loaded = session.loaded;
+	const conversation =
+		source.subagent === null && loaded && loaded.path === source.path && loaded.size === now.size && loaded.mtime === now.mtime
+			? loaded.conversation
+			: readConversation(source.path, session.harness, source.subagent !== null);
 	const { chunks, touches } = extract(conversation, session.cwd);
 	index.tx(() => {
 		const current = index.get("SELECT id, size, mtime FROM sources WHERE path = ?", source.path);

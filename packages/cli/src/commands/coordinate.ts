@@ -3,7 +3,7 @@ import { harness, sessionId } from "@swb/shared";
 import { parsed } from "@swb/shared/tools";
 import { launchSession, send as sendMessage } from "../coordinate.ts";
 import { UsageError } from "../errors.ts";
-import { recallBegin, recallRead, recallSearch } from "../recall/read.ts";
+import { recallBegin, recallMap, recallRead, recallSearch } from "../recall/read.ts";
 import { syncAll } from "../recall/search.ts";
 import { schedule as scheduleMessage } from "../schedules.ts";
 import { openStore } from "../store.ts";
@@ -17,8 +17,8 @@ function print(result: unknown): void {
 
 /**
  * What every line's reader runs, bound to the session it was asked about, named as a session argument is: `swb recall
- * begin ID` writes its first message from the question, and `search` and `read` are its tools, each taking its arguments as JSON on stdin. The
- * clock's `swb recall sync` keeps the index warm.
+ * begin ID` writes its first message from the question, and `map`, `search`, and `read` are its tools, each taking its
+ * arguments as JSON on stdin. The clock's `swb recall sync` keeps the index warm.
  */
 export async function recall(args: string[]): Promise<void> {
 	const [op, ref, ...rest] = args;
@@ -27,15 +27,16 @@ export async function recall(args: string[]): Promise<void> {
 		syncAll(openStore());
 		return;
 	}
-	if (!id || rest.length > 0 || (op !== "begin" && op !== "search" && op !== "read"))
-		throw new UsageError("recall: begin|search|read ID | sync");
+	if (!id || rest.length > 0 || (op !== "begin" && op !== "map" && op !== "search" && op !== "read"))
+		throw new UsageError("recall: begin|map|search|read ID | sync");
 	const input = JSON.parse((await Bun.stdin.text()) || "{}") as unknown;
 	const db = openStore();
 	if (op === "begin") {
 		const { question } = input as { question?: unknown };
 		if (typeof question !== "string") throw new UsageError('recall begin: {"question": "…"} on stdin');
 		print(recallBegin(db, id, question));
-	} else if (op === "search") print(recallSearch(db, id, parsed("recall_search", input)));
+	} else if (op === "map") print(recallMap(db, id, parsed("recall_map", input)));
+	else if (op === "search") print(recallSearch(db, id, parsed("recall_search", input)));
 	else print(recallRead(db, id, parsed("recall_read", input)));
 }
 

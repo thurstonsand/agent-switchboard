@@ -4,7 +4,10 @@ Source common.tape
 Type "# session_recall's reader: a map of the session, then search and read by ref" Sleep 1s Enter
 Type `P=$(swb ls --json | jq -r '.[] | select(.title == "Parent ready").id')` Enter
 Type `echo '{"question":"What did the beacon search find?"}' | swb recall begin $P | jq -r .text` Sleep 400ms Enter
-Wait+Screen /Its subagents/
+Wait+Screen /Active anchors/
+Sleep 1.5s
+Type `echo '{"section":"subagents"}' | swb recall map $P | jq -r .text` Sleep 400ms Enter
+Wait+Screen /Subagents 0\.\./
 Sleep 1.5s
 Type `echo '{"query":"beacon"}' | swb recall search $P | jq -r .text` Sleep 400ms Enter
 Wait+Screen /Hits, best first/

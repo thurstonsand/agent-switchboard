@@ -142,7 +142,7 @@ function drawCalls($, e) {
 }
 
 /**
- * session_recall's reader: a subagent of this session, with its own two tools beside Read, Grep, and Glob, which the
+ * session_recall's reader: a subagent of this session, with its own recall tools beside Read, Grep, and Glob, which the
  * mod registers and answers since only it knows which session each reader reads. The model never sees either.
  */
 async function registerReader($) {

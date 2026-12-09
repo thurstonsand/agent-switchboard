@@ -31,7 +31,7 @@ Sleep 800ms
 Type "q"
 Sleep 1s
 Type `P=$(swb ls --json | jq -r '.[0].id')` Enter
-Type `echo '{"question":"What did they call the release?"}' | swb recall begin $P | jq -r .text | tail -6` Sleep 400ms Enter
+Type `echo '{"section":"branches"}' | swb recall map $P | jq -r .text` Sleep 400ms Enter
 Wait+Screen /Abandoned branches/
 Sleep 1.5s
 Type `echo '{"query":"version"}' | swb recall search $P | jq -r .text` Sleep 400ms Enter

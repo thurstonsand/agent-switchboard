@@ -411,6 +411,40 @@ export const ASKED: ToolResult<"swb_ask_user"> = {
  * with its own context, bound to the session asked about, and hands it these beside the harness's read-only file tools.
  */
 export const READER_TOOLS = {
+	recall_map: {
+		label: "Map session",
+		description:
+			"Browse the session's structure in pages: its active-branch turns and compaction/branch summaries, its abandoned branches, or its subagents.",
+		guidelines: [
+			"Use recall_map when you need session structure, chronology, abandoned branches, subagent ids, or when recall_search misses. Negative offset counts back from the end (e.g. -10 for the last 10).",
+		],
+		parameters: Type.Object({
+			section: Type.Optional(
+				Type.Enum(["turns", "branches", "subagents"], {
+					description: '"turns" (default): active-branch turns and summaries; "branches": abandoned branches; "subagents": subagents.',
+				}),
+			),
+			offset: Type.Optional(
+				Type.Integer({
+					description: "0-based item index to start from (default 0). Negative values count back from the end (e.g. -10).",
+				}),
+			),
+			limit: Type.Optional(
+				Type.Integer({
+					minimum: 1,
+					maximum: 100,
+					description: "Maximum items to return (default 40, max 100).",
+				}),
+			),
+			subagent: Type.Optional(
+				Type.String({
+					minLength: 1,
+					description: "A subagent id (with or without sub: prefix) to map its own turns or branches.",
+				}),
+			),
+		}),
+		readOnly: true,
+	},
 	recall_search: {
 		label: "Search session",
 		description:
@@ -448,8 +482,8 @@ export const READER_TOOLS = {
 	},
 } satisfies Record<string, ReaderSpec>;
 
-/** The reader's instructions, the same in every harness; its first message, which swb writes, maps the session. */
-export const READER_PROMPT = `You answer one question about another session's conversation, for the session that asked. Your first message has the question and a map of that session: its turns, compactions, abandoned branches, and subagents, each by ref. Find what bears on the question with recall_search, read it with recall_read, then answer.
+/** The reader's instructions, the same in every harness; its first message, which swb writes, introduces the session. */
+export const READER_PROMPT = `You answer one question about another session's conversation, for the session that asked. Your first message has the question and a brief overview of that session: its size, counts, and active-branch anchors. Find what bears on the question with recall_search, inspect structure (turns, compactions, abandoned branches, subagents) on demand with recall_map when needed, read entries with recall_read, then answer.
 
 Rules:
 - A compaction or branch summary is a way to find what happened, not evidence of it. Read the entries it stands for before you rely on it.

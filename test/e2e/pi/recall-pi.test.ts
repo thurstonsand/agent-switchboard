@@ -82,7 +82,7 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 	// It searches, reads, then answers.
 	expect(reader).toHaveLength(3);
 	for (const request of reader) {
-		expect(request.tools.sort()).toEqual(["find", "grep", "ls", "read", "recall_read", "recall_search"]);
+		expect(request.tools.sort()).toEqual(["find", "grep", "ls", "read", "recall_map", "recall_read", "recall_search"]);
 		expect(request.model).toBe("faux/faux-1");
 		expect(request.thinking).toBe("high");
 		expect(request.pid).toBe(parent.pid);
@@ -100,6 +100,7 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 	expect(entry(s, target.id).open).toBe(false);
 	const archivedBefore = snapshot();
 	await ask(caller.id, `ask-id ${target.id} :: Read the archived marker`, "reader found: SWB-pi-history");
+	await ask(caller.id, `ask-id ${target.id} :: reader-map Read via recall_map`, "reader found: SWB-pi-history");
 	expect(snapshot()).toEqual(archivedBefore);
 	expect(entry(s, target.id)).toMatchObject({ open: false, live: false });
 });

@@ -30,6 +30,7 @@ import {
 	READER_PROMPT,
 	READER_TOOLS,
 	type ReaderResult,
+	type ReaderToolName,
 	reply,
 	summarize,
 	TOOLS,
@@ -687,6 +688,7 @@ export default function (pi: ExtensionAPI) {
 			await resourceLoader.reload();
 			signal?.throwIfAborted();
 			const sessionManager = SessionManager.inMemory(ctx.cwd);
+			const readerToolNames = Object.keys(READER_TOOLS) as ReaderToolName[];
 			const { session } = await createAgentSession({
 				cwd: ctx.cwd,
 				model: ctx.model,
@@ -694,29 +696,25 @@ export default function (pi: ExtensionAPI) {
 				thinkingLevel: pi.getThinkingLevel(),
 				resourceLoader,
 				sessionManager,
-				tools: ["read", "grep", "find", "ls", "recall_search", "recall_read"],
-				customTools: [
-					defineTool({
-						name: "recall_search",
-						label: READER_TOOLS.recall_search.label,
-						description: [READER_TOOLS.recall_search.description, ...READER_TOOLS.recall_search.guidelines].join("\n"),
-						parameters: READER_TOOLS.recall_search.parameters,
+				tools: ["read", "grep", "find", "ls", ...readerToolNames],
+				customTools: readerToolNames.map((name) => {
+					const spec = READER_TOOLS[name];
+					return defineTool({
+						name,
+						label: spec.label,
+						description: [spec.description, ...spec.guidelines].filter(Boolean).join("\n"),
+						parameters: spec.parameters,
 						async execute(_id, params, signal) {
-							const result = await swb<ReaderResult>(proc.launch.bin, ["recall", "search", args.session], JSON.stringify(params), signal);
+							const result = await swb<ReaderResult>(
+								proc.launch.bin,
+								["recall", name.replace("recall_", ""), args.session],
+								JSON.stringify(params),
+								signal,
+							);
 							return { content: [{ type: "text", text: result.text }], details: {} };
 						},
-					}),
-					defineTool({
-						name: "recall_read",
-						label: READER_TOOLS.recall_read.label,
-						description: READER_TOOLS.recall_read.description,
-						parameters: READER_TOOLS.recall_read.parameters,
-						async execute(_id, params, signal) {
-							const result = await swb<ReaderResult>(proc.launch.bin, ["recall", "read", args.session], JSON.stringify(params), signal);
-							return { content: [{ type: "text", text: result.text }], details: {} };
-						},
-					}),
-				],
+					});
+				}),
 			});
 			let aborting: Promise<void> | undefined;
 			const abort = () => {
@@ -731,6 +729,7 @@ export default function (pi: ExtensionAPI) {
 				const last = session.messages.findLast((message) => message.role === "assistant");
 				if (last?.role !== "assistant") throw new Error("Reader returned no assistant message");
 				if (last.stopReason === "error") throw new Error(last.errorMessage || "Reader failed");
+				if (last.stopReason === "aborted") throw new Error(last.errorMessage || "Reader aborted");
 				const answer = last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 				if (!answer.trim()) throw new Error("Reader returned no answer");
 				return reply(answer);

@@ -341,8 +341,11 @@ export const directors: Record<string, Director> = {
 			typeInto(s, parent, `call spawn_agent ${JSON.stringify({ message: token, task_name: "find_beacon" })}`);
 			await until(
 				() => {
-					const map = Bun.spawnSync([`${s.bin}/swb`, "recall", "begin", parent], { env: s.env, stdin: Buffer.from('{"question":"?"}') });
-					return map.stdout.toString().includes("Its subagents");
+					const map = Bun.spawnSync([`${s.bin}/swb`, "recall", "map", parent], {
+						env: s.env,
+						stdin: Buffer.from('{"section":"subagents"}'),
+					});
+					return map.stdout.toString().includes("find_beacon");
 				},
 				TAPE,
 				"the subagent in its parent's map",

@@ -3,32 +3,76 @@ import { harnessName } from "@swb/shared/mailbox";
 import type { ReaderResult, ToolArgs } from "@swb/shared/tools";
 import { displayName, sessionState } from "../derive.ts";
 import { SwbError } from "../errors.ts";
-import { activePath, type Conversation, type Entry, pathTo } from "../transcripts/conversation.ts";
+import { activePath, type Conversation, type Entry } from "../transcripts/conversation.ts";
 import { locateTranscript, readConversation } from "../transcripts/read.ts";
 import { parseQuery } from "./query.ts";
 import { filePatterns, stamp as localStamp, matches } from "./search.ts";
 import { openRecall } from "./store.ts";
-import { syncSessions } from "./sync.ts";
+import { fileCheckpoint, syncSessions } from "./sync.ts";
 
-// What session_recall's reader works with, the same in every harness: a map of the session it was asked about, search
-// within it, and reading it by ref. Search goes through the index; reading, straight to the transcript.
+// What session_recall's reader works with, the same in every harness: a fixed-size overview header, paginated
+// structural maps on demand, search within the session, and reading entries by ref along their branch.
 
-const TURNS_HEAD = 20;
-const TURNS_TAIL = 50;
 const EXCERPT = 160;
 const PAGE_MAX = 50_000;
+const MAP_PAGE_MAX = 32_000;
+const MAP_LIMIT_DEFAULT = 40;
 const ENTRY_MAX = 12_000;
 const TRIMMED_MAX = 300;
 const HITS = 20;
 
-type Target = { id: string; harness: Harness; cwd: string; title: string; conversation: Conversation };
+type Target = {
+	id: string;
+	harness: Harness;
+	cwd: string;
+	title: string;
+	transcript: string;
+	located: string;
+	checkpoint: { size: number; mtime: number } | null;
+	conversation: Conversation;
+};
+
+type ConversationIndex = {
+	conversation: Conversation;
+	byRef: Map<string, Entry>;
+	active: Entry[];
+	/** Active-branch entry ref -> ref of the prompt starting its turn, or null if before the first prompt. */
+	activeTurnByRef: Map<string, string | null>;
+	entrySizes: Map<string, number>;
+};
+
+type TurnItem =
+	| { kind: "turn"; ref: string; at: string | null; count: number; text: string }
+	| { kind: "compaction" | "branch"; ref: string; at: string | null; size: number };
+
+type AbandonedBranch = {
+	startRef: string;
+	parentRef: string | null;
+	leafRef: string;
+	leaves: number;
+	count: number;
+	lastAt: string | null;
+	prompt: string | null;
+};
 
 function target(db: Db, id: string): Target {
 	const row = db.get("SELECT harness, cwd, transcript FROM sessions WHERE session_id = ?", id);
 	if (!row) throw new SwbError(`no session ${id}`);
 	const harness = row.harness as Harness;
-	const conversation = readConversation(locateTranscript(row.transcript as string, harness), harness);
-	return { id, harness, cwd: row.cwd as string, title: displayName(sessionState(db, id)), conversation };
+	const transcript = row.transcript as string;
+	const located = locateTranscript(transcript, harness);
+	const checkpoint = fileCheckpoint(located);
+	const conversation = readConversation(located, harness);
+	return {
+		id,
+		harness,
+		cwd: row.cwd as string,
+		title: displayName(sessionState(db, id)),
+		transcript,
+		located,
+		checkpoint,
+		conversation,
+	};
 }
 
 const SUB = /^sub:([^/]+)\/(.*)$/;
@@ -38,14 +82,53 @@ function conversationOf(t: Target, ref: string | undefined): { conversation: Con
 	const sub = ref === undefined ? null : SUB.exec(ref);
 	if (!sub) return { conversation: t.conversation, prefix: "", ref };
 	const subagent = t.conversation.subagents.find((s) => s.id === sub[1]);
-	if (!subagent) throw new SwbError(`no subagent ${sub[1]}; the map lists them`);
+	if (!subagent) throw new SwbError(`no subagent ${sub[1]}; recall_map with section "subagents" lists them`);
 	return { conversation: readConversation(subagent.path, t.harness, true), prefix: `sub:${subagent.id}/`, ref: sub[2] || undefined };
 }
 
-function find(conversation: Conversation, ref: string): Entry {
-	const exact = conversation.entries.find((e) => e.ref === ref);
+function indexConversation(conversation: Conversation): ConversationIndex {
+	const byRef = new Map<string, Entry>();
+	for (const e of conversation.entries) byRef.set(e.ref, e);
+	const active: Entry[] = [];
+	for (
+		let entry = conversation.leaf === null ? undefined : byRef.get(conversation.leaf);
+		entry;
+		entry = entry.parent === null ? undefined : byRef.get(entry.parent)
+	)
+		active.push(entry);
+	active.reverse();
+	const activeTurnByRef = new Map<string, string | null>();
+	let currentPrompt: string | null = null;
+	for (const e of active) {
+		if (isPrompt(e)) currentPrompt = e.ref;
+		activeTurnByRef.set(e.ref, currentPrompt);
+	}
+	return { conversation, byRef, active, activeTurnByRef, entrySizes: new Map() };
+}
+
+function childrenOf(entries: Entry[]): Map<string | null, Entry[]> {
+	const children = new Map<string | null, Entry[]>();
+	for (const e of entries) {
+		let list = children.get(e.parent);
+		if (!list) {
+			list = [];
+			children.set(e.parent, list);
+		}
+		list.push(e);
+	}
+	return children;
+}
+
+function pathIn(byRef: Map<string, Entry>, leafRef: string): Entry[] {
+	const path: Entry[] = [];
+	for (let entry = byRef.get(leafRef); entry; entry = entry.parent === null ? undefined : byRef.get(entry.parent)) path.push(entry);
+	return path.reverse();
+}
+
+function find(idx: ConversationIndex, ref: string): Entry {
+	const exact = idx.byRef.get(ref);
 	if (exact) return exact;
-	const found = conversation.entries.filter((e) => e.ref.startsWith(ref));
+	const found = idx.conversation.entries.filter((e) => e.ref.startsWith(ref));
 	if (found.length === 1) return found[0] as Entry;
 	throw new SwbError(found.length === 0 ? `no entry ${ref}` : `${ref} names ${found.length} entries; give more of it`);
 }
@@ -61,102 +144,240 @@ const textOf = (e: Entry) =>
 		.join("\n")
 		.trim();
 const isPrompt = (e: Entry) => e.role === "user" && textOf(e) !== "";
-const size = (e: Entry) => render(e, "whole").length;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The session's turns as its prompts start them, compactions where they fall, then where it ends. */
-function turns(path: Entry[], prefix: string): string[] {
-	const lines: string[] = [];
-	let turn: { entry: Entry; count: number } | null = null;
+function entrySize(idx: ConversationIndex, e: Entry): number {
+	const cached = idx.entrySizes.get(e.ref);
+	if (cached !== undefined) return cached;
+	const measured = render(e, "whole").length;
+	idx.entrySizes.set(e.ref, measured);
+	return measured;
+}
+
+/** The active branch's turns as prompts start them, and compactions or branch summaries where they fall. */
+function activeItems(path: Entry[]): TurnItem[] {
+	const items: TurnItem[] = [];
+	let turn: { ref: string; at: string | null; count: number; text: string } | null = null;
 	const close = () => {
-		if (turn)
-			lines.push(
-				`- ${prefix}${turn.entry.ref} · ${stamp(turn.entry.at)} · ${turn.count} entries · "${oneLine(textOf(turn.entry), EXCERPT)}"`,
-			);
+		if (turn) items.push({ kind: "turn", ...turn });
 		turn = null;
 	};
 	for (const e of path) {
 		if (isPrompt(e)) {
 			close();
-			turn = { entry: e, count: 0 };
+			turn = { ref: e.ref, at: e.at, count: 0, text: textOf(e) };
 		}
 		if (e.role === "compaction" || e.role === "branch") {
 			close();
-			lines.push(
-				e.role === "compaction"
-					? `- compaction ${prefix}${e.ref} · ${stamp(e.at)}: a summary of what came before, which the session read in its place`
-					: `- branch summary ${prefix}${e.ref} · ${stamp(e.at)}: a summary of the branch the session rewound away from here`,
-			);
+			items.push({ kind: e.role, ref: e.ref, at: e.at, size: textOf(e).length });
 		}
 		if (turn) turn.count++;
 	}
 	close();
-	if (lines.length <= TURNS_HEAD + TURNS_TAIL) return lines;
-	return [
-		...lines.slice(0, TURNS_HEAD),
-		`- … ${lines.length - TURNS_HEAD - TURNS_TAIL} more between; recall_search finds them`,
-		...lines.slice(-TURNS_TAIL),
-	];
+	return items;
 }
 
-/** Rewinds the session left: each branch off the active one that says something, by where it starts. */
-function abandoned(c: Conversation): string[] {
-	const active = new Set(activePath(c).map((e) => e.ref));
-	const children = new Map<string | null, Entry[]>();
-	for (const e of c.entries) children.set(e.parent, [...(children.get(e.parent) ?? []), e]);
-	const subtree = (e: Entry): Entry[] => [e, ...(children.get(e.ref) ?? []).flatMap(subtree)];
-	return c.entries
-		.filter((e) => !active.has(e.ref) && (e.parent === null || active.has(e.parent)))
-		.flatMap((start) => {
-			const all = subtree(start);
-			const said = all.filter((e) => (e.role === "user" || e.role === "agent") && textOf(e) !== "");
-			if (said.length === 0) return [];
-			const prompt = said.find(isPrompt);
-			const last =
-				all
-					.map((e) => e.at ?? "")
-					.sort()
-					.at(-1) ?? "";
-			return [
-				`- ${start.ref} · ${stamp(last)} · ${all.length} entries${start.parent ? `, off ${start.parent}` : ""}${prompt ? ` · "${oneLine(textOf(prompt), EXCERPT)}"` : ""}`,
-			];
+/** Rewinds the session left: each branch off the active one that says something, traversed iteratively in O(N). */
+function abandonedBranches(idx: ConversationIndex): AbandonedBranch[] {
+	const children = childrenOf(idx.conversation.entries);
+	const active = idx.activeTurnByRef;
+	const branches: AbandonedBranch[] = [];
+	for (const start of idx.conversation.entries) {
+		if (active.has(start.ref) || (start.parent !== null && !active.has(start.parent))) continue;
+		let count = 0;
+		let hasSaid = false;
+		let prompt: string | null = null;
+		let lastAt = "";
+		let leaves = 0;
+		let leafRef = start.ref;
+		const stack: Entry[] = [start];
+		while (stack.length > 0) {
+			const cur = stack.pop() as Entry;
+			count++;
+			const body = cur.role === "user" || cur.role === "agent" ? textOf(cur) : "";
+			if (body !== "") {
+				hasSaid = true;
+				if (prompt === null && cur.role === "user") prompt = body;
+			}
+			const at = cur.at ?? "";
+			if (at >= lastAt) lastAt = at;
+			const kids = children.get(cur.ref);
+			if (!kids || kids.length === 0) {
+				leaves++;
+				leafRef = cur.ref;
+			} else {
+				for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i] as Entry);
+			}
+		}
+		if (!hasSaid) continue;
+		branches.push({
+			startRef: start.ref,
+			parentRef: start.parent,
+			leafRef,
+			leaves,
+			count,
+			lastAt: lastAt || null,
+			prompt,
 		});
+	}
+	return branches;
 }
 
-/** session_recall's first message to its reader: the question, then a map of the session it's about. */
+/** session_recall's first message to its reader: the question and a fixed-size overview with active anchors. */
 export function recallBegin(db: Db, id: string, question: string): ReaderResult {
 	const t = target(db, id);
-	const path = activePath(t.conversation);
+	const idx = indexConversation(t.conversation);
+	const path = idx.active;
 	const first = path[0];
 	const last = path.at(-1);
-	const branches = abandoned(t.conversation);
-	const subagents = t.conversation.subagents.flatMap((s) => {
-		try {
-			const c = readConversation(s.path, t.harness, true);
-			const prompt = activePath(c).find(isPrompt);
-			return [
-				`- sub:${s.id}/ · "${s.label}" · ${c.entries.length} entries · ${stamp(c.entries.at(-1)?.at ?? null)}${prompt ? ` · "${oneLine(textOf(prompt), EXCERPT)}"` : ""}`,
-			];
-		} catch (error) {
-			return [`- sub:${s.id}/ · "${s.label}" · unreadable: ${(error as Error).message}`];
-		}
-	});
+	const items = activeItems(path);
+	const turnCount = items.filter((item) => item.kind === "turn").length;
+	const compactionCount = items.filter((item) => item.kind === "compaction").length;
+	const branchSummaryCount = items.filter((item) => item.kind === "branch").length;
+	const abandonedCount = abandonedBranches(idx).length;
+	const subagentCount = t.conversation.subagents.length;
+
+	const anchors: string[] = [];
+	if (first) anchors.push(`first ${first.ref}`);
+	const lastSummary = items.findLast((item) => item.kind === "compaction" || item.kind === "branch");
+	if (lastSummary) {
+		const summaryAt = path.findIndex((e) => e.ref === lastSummary.ref);
+		const after = summaryAt === -1 ? 0 : path.length - 1 - summaryAt;
+		anchors.push(`last ${lastSummary.kind === "compaction" ? "compaction" : "branch summary"} ${lastSummary.ref} (${after} entries after)`);
+	}
+	const lastTurn = items.findLast((item) => item.kind === "turn");
+	if (lastTurn) anchors.push(`last turn ${lastTurn.ref} (${lastTurn.count} entries)`);
+	if (last) anchors.push(`last entry ${last.ref}`);
+
+	const structure = [
+		plural(turnCount, "active turn"),
+		plural(compactionCount, "compaction"),
+		...(branchSummaryCount > 0 ? [plural(branchSummaryCount, "branch summary", "branch summaries")] : []),
+		plural(abandonedCount, "abandoned branch", "abandoned branches"),
+		plural(subagentCount, "subagent"),
+	].join(", ");
+
 	const text = [
 		`Question about session ${id}:`,
 		"",
 		question.trim(),
 		"",
 		"---",
-		`The session: "${t.title}", ${harnessName(t.harness)}, in ${t.cwd}; ${t.conversation.entries.length} entries${first ? `, ${stamp(first.at)} to ${stamp(last?.at ?? null)}` : ""}.`,
+		`The session: "${t.title}", ${harnessName(t.harness)}, in ${t.cwd}; ${t.conversation.entries.length} entries${path.length !== t.conversation.entries.length ? ` (${path.length} active)` : ""}${first ? `, ${stamp(first.at)} to ${stamp(last?.at ?? null)}` : ""}.`,
+		`Structure: ${structure}.`,
+		`Active anchors: ${anchors.length > 0 ? anchors.join(", ") : "none yet"}.`,
 		"",
-		"Refs name its entries: recall_search finds them by what they say, and recall_read reads on from one along its branch. A subagent's refs are under sub:<id>/.",
-		"",
-		"Its turns on the active branch, the one it continues from, each by the ref of its prompt:",
-		...(path.length === 0 ? ["- none yet"] : turns(path, "")),
-		...(last ? [`- last entry: ${last.ref}`] : []),
-		...(branches.length > 0 ? ["", "Abandoned branches, which the session rewound away from:", ...branches] : []),
-		...(subagents.length > 0 ? ["", "Its subagents:", ...subagents] : []),
+		"Refs name its entries (subagents under sub:<id>/): recall_search finds them by text, file, or time; recall_read reads along a branch from a ref; recall_map browses turns, compactions, abandoned branches, and subagents in pages.",
 	].join("\n");
 	return { text };
+}
+
+function paginate(
+	total: number,
+	rawOffset: number | undefined,
+	rawLimit: number | undefined,
+	renderItem: (index: number) => string,
+): { offset: number; lines: string[]; nextOffset: number | undefined } {
+	const offset = rawOffset === undefined ? 0 : rawOffset < 0 ? Math.max(0, total + rawOffset) : rawOffset;
+	if (offset >= total) return { offset, lines: [], nextOffset: undefined };
+	const limit = rawLimit ?? MAP_LIMIT_DEFAULT;
+	const end = Math.min(total, offset + limit);
+	const lines: string[] = [];
+	let used = 0;
+	for (let i = offset; i < end; i++) {
+		const line = renderItem(i);
+		if (lines.length > 0 && used + line.length + 1 > MAP_PAGE_MAX) return { offset, lines, nextOffset: i };
+		lines.push(line);
+		used += line.length + 1;
+	}
+	const nextOffset = offset + lines.length < total ? offset + lines.length : undefined;
+	return { offset, lines, nextOffset };
+}
+
+/** recall_map: paginated browsing of active turns/summaries, abandoned branches, or subagents. */
+export function recallMap(db: Db, id: string, args: ToolArgs<"recall_map">): ReaderResult {
+	const t = target(db, id);
+	const section = args.section ?? "turns";
+	const subId = args.subagent === undefined ? undefined : args.subagent.replace(/^sub:/, "").replace(/\/.*$/, "");
+	if (subId === "") throw new SwbError("recall_map: subagent must name a subagent id");
+	if (subId !== undefined && section === "subagents") throw new SwbError("recall_map: subagents are only listed at the session root");
+	const { conversation: c, prefix } =
+		subId !== undefined ? conversationOf(t, `sub:${subId}/`) : { conversation: t.conversation, prefix: "" };
+	const subHint = subId !== undefined ? ` and subagent "${subId}"` : "";
+
+	if (section === "subagents") {
+		const subagents = t.conversation.subagents;
+		if (subagents.length === 0) return { text: "No subagents." };
+		const page = paginate(subagents.length, args.offset, args.limit, (i) => {
+			const s = subagents[i] as (typeof subagents)[number];
+			try {
+				const sc = readConversation(s.path, t.harness, true);
+				const prompt = activePath(sc).find(isPrompt);
+				return `- [${i}] sub:${s.id}/ · "${oneLine(s.label, EXCERPT)}" · ${sc.entries.length} entries · ${stamp(sc.entries.at(-1)?.at ?? null)}${prompt ? ` · "${oneLine(textOf(prompt), EXCERPT)}"` : ""}`;
+			} catch (error) {
+				return `- [${i}] sub:${s.id}/ · "${oneLine(s.label, EXCERPT)}" · unreadable: ${(error as Error).message}`;
+			}
+		});
+		if (page.lines.length === 0) return { text: `No subagents at offset ${page.offset} (total: ${subagents.length}).` };
+		const lastIndex = page.offset + page.lines.length - 1;
+		return {
+			text: [
+				`Subagents ${page.offset}..${lastIndex} of ${subagents.length}:`,
+				...page.lines,
+				...(page.nextOffset !== undefined ? ["", `Next page: recall_map with section "subagents" and offset ${page.nextOffset}.`] : []),
+			].join("\n"),
+		};
+	}
+
+	const idx = indexConversation(c);
+
+	if (section === "branches") {
+		const branches = abandonedBranches(idx);
+		if (branches.length === 0) return { text: `No abandoned branches${prefix ? ` in ${prefix}` : ""}.` };
+		const page = paginate(branches.length, args.offset, args.limit, (i) => {
+			const b = branches[i] as AbandonedBranch;
+			const leafPart =
+				b.leaves > 1
+					? `, ${b.leaves} leaves, latest ${prefix}${b.leafRef}`
+					: b.leafRef !== b.startRef
+						? `, leaf ${prefix}${b.leafRef}`
+						: "";
+			return `- [${i}] ${prefix}${b.startRef} · ${stamp(b.lastAt)} · ${b.count} entries${b.parentRef ? `, off ${prefix}${b.parentRef}` : ""}${leafPart}${b.prompt ? ` · "${oneLine(b.prompt, EXCERPT)}"` : ""}`;
+		});
+		if (page.lines.length === 0) return { text: `No abandoned branches at offset ${page.offset} (total: ${branches.length}).` };
+		const lastIndex = page.offset + page.lines.length - 1;
+		return {
+			text: [
+				`Abandoned branches ${page.offset}..${lastIndex} of ${branches.length}${prefix ? ` in ${prefix}` : ""}:`,
+				...page.lines,
+				...(page.nextOffset !== undefined
+					? ["", `Next page: recall_map with section "branches", offset ${page.nextOffset}${subHint}.`]
+					: []),
+			].join("\n"),
+		};
+	}
+
+	const items = activeItems(idx.active);
+	if (items.length === 0) return { text: `No turns yet${prefix ? ` in ${prefix}` : ""}.` };
+	const page = paginate(items.length, args.offset, args.limit, (i) => {
+		const item = items[i] as TurnItem;
+		if (item.kind === "turn")
+			return `- [${i}] ${prefix}${item.ref} · ${stamp(item.at)} · ${item.count} entries · "${oneLine(item.text, EXCERPT)}"`;
+		return item.kind === "compaction"
+			? `- [${i}] compaction ${prefix}${item.ref} · ${stamp(item.at)} · ${item.size.toLocaleString("en-US")} chars: a summary of what came before, which the session read in its place`
+			: `- [${i}] branch summary ${prefix}${item.ref} · ${stamp(item.at)} · ${item.size.toLocaleString("en-US")} chars: a summary of the branch the session rewound away from here`;
+	});
+	if (page.lines.length === 0) return { text: `No turns at offset ${page.offset} (total: ${items.length}).` };
+	const lastIndex = page.offset + page.lines.length - 1;
+	const last = idx.active.at(-1);
+	return {
+		text: [
+			`Active turns and summaries ${page.offset}..${lastIndex} of ${items.length}${prefix ? ` in ${prefix}` : ""}:`,
+			...page.lines,
+			...(page.nextOffset === undefined && last ? [`- last entry: ${prefix}${last.ref}`] : []),
+			...(page.nextOffset !== undefined ? ["", `Next page: recall_map with section "turns", offset ${page.nextOffset}${subHint}.`] : []),
+		].join("\n"),
+	};
 }
 
 /** recall_search: the index, within the one session. */
@@ -169,24 +390,38 @@ export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">
 	const limit = args.limit ?? HITS;
 	const index = openRecall();
 	try {
-		const transcript = db.get("SELECT transcript FROM sessions WHERE session_id = ?", id)?.transcript as string;
-		syncSessions(index, [{ id, harness: t.harness, cwd: t.cwd, transcript }]);
-		const subs = new Map<string, Conversation>();
-		const conversation = (subagent: string | null) => {
-			if (!subagent) return t.conversation;
-			if (!subs.has(subagent)) subs.set(subagent, conversationOf(t, `sub:${subagent}/`).conversation);
-			return subs.get(subagent) as Conversation;
+		syncSessions(index, [
+			{
+				id,
+				harness: t.harness,
+				cwd: t.cwd,
+				transcript: t.transcript,
+				...(t.checkpoint ? { loaded: { path: t.located, ...t.checkpoint, conversation: t.conversation } } : {}),
+			},
+		]);
+		let mainIndex: ConversationIndex | null = null;
+		const subIndexes = new Map<string, ConversationIndex>();
+		const indexOf = (subagent: string | null): ConversationIndex => {
+			if (!subagent) {
+				mainIndex ??= indexConversation(t.conversation);
+				return mainIndex;
+			}
+			let cached = subIndexes.get(subagent);
+			if (!cached) {
+				cached = indexConversation(conversationOf(t, `sub:${subagent}/`).conversation);
+				subIndexes.set(subagent, cached);
+			}
+			return cached;
 		};
 		/** Where a hit sits: its ref, the subagent it's in, the turn whose prompt began it or the abandoned branch, and its size. */
 		const where = (subagent: string | null, label: string | null, ref: string) => {
-			const c = conversation(subagent);
+			const idx = indexOf(subagent);
 			const prefix = subagent ? `sub:${subagent}/` : "";
-			const path = activePath(c);
-			const at = path.findIndex((e) => e.ref === ref);
-			const entry = c.entries.find((e) => e.ref === ref);
-			const prompt = at === -1 ? undefined : path.slice(0, at + 1).findLast(isPrompt);
-			const branch = at === -1 ? "abandoned branch" : prompt ? `turn ${prefix}${prompt.ref}` : "before the first prompt";
-			return `${prefix}${ref} · ${subagent ? `subagent "${label}", ` : ""}${branch}${entry ? ` · ${size(entry).toLocaleString("en-US")} chars` : ""}`;
+			const onActive = idx.activeTurnByRef.has(ref);
+			const promptRef = idx.activeTurnByRef.get(ref);
+			const entry = idx.byRef.get(ref);
+			const branch = !onActive ? "abandoned branch" : promptRef ? `turn ${prefix}${promptRef}` : "before the first prompt";
+			return `${prefix}${ref} · ${subagent ? `subagent "${label}", ` : ""}${branch}${entry ? ` · ${entrySize(idx, entry).toLocaleString("en-US")} chars` : ""}`;
 		};
 		const lines: string[] = [];
 		if (f.file) {
@@ -241,31 +476,30 @@ function render(e: Entry, toolOutput: "trimmed" | "whole"): string {
 }
 
 /** The branch through an entry: the active one if it's on it, else on to the latest leaf below it. */
-function branchThrough(c: Conversation, entry: Entry): Entry[] {
-	const active = activePath(c);
-	if (active.some((e) => e.ref === entry.ref)) return active;
-	const children = new Map<string, Entry[]>();
-	for (const e of c.entries) if (e.parent !== null) children.set(e.parent, [...(children.get(e.parent) ?? []), e]);
+function branchThrough(idx: ConversationIndex, entry: Entry): Entry[] {
+	if (idx.activeTurnByRef.has(entry.ref)) return idx.active;
+	const children = childrenOf(idx.conversation.entries);
 	let leaf = entry;
 	for (let next = children.get(leaf.ref)?.at(-1); next; next = children.get(leaf.ref)?.at(-1)) leaf = next;
-	return pathTo(c, leaf.ref);
+	return pathIn(idx.byRef, leaf.ref);
 }
 
 /** recall_read: entries in order from a ref along its branch, as many as fit, saying where to read on. */
 export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): ReaderResult {
 	const t = target(db, id);
 	const { conversation: c, prefix, ref } = conversationOf(t, args.ref);
-	const start = ref === undefined ? activePath(c)[0] : find(c, ref);
+	const idx = indexConversation(c);
+	const start = ref === undefined ? idx.active[0] : find(idx, ref);
 	if (!start) return { text: "The session has no entries yet." };
 	let path: Entry[];
 	let end: number;
 	if (args.to !== undefined) {
-		const to = find(c, args.to.replace(SUB, "$2"));
-		path = pathTo(c, to.ref);
+		const to = find(idx, args.to.replace(SUB, "$2"));
+		path = pathIn(idx.byRef, to.ref);
 		if (!path.some((e) => e.ref === start.ref)) throw new SwbError(`${to.ref} isn't later on ${start.ref}'s branch`);
 		end = path.length - 1;
 	} else {
-		path = branchThrough(c, start);
+		path = branchThrough(idx, start);
 		end = args.after === undefined ? path.length - 1 : Math.min(path.length - 1, path.findIndex((e) => e.ref === start.ref) + args.after);
 	}
 	const at = path.findIndex((e) => e.ref === start.ref);
