@@ -2,19 +2,13 @@
 
 ## [Unreleased]
 
-### Changed
-
-- `swb` starts faster for every hook, tool call, and Deck key, since it loads only the command it runs: a line's `__record` takes about 11 ms of CPU, down from 30.
-
 ### Fixed
 
-- A new session whose agent never starts gets a "new session" row, and `x` calls it off; before, it held up `n` until swb restarted.
-- `x` shuts down a session that hasn't had its first prompt yet, instead of failing with `no session`.
-- A session that hasn't come up after 15 s says so in its Peek; its harness's screen says why.
-- A session the clock woke that's waiting at a prompt is no longer marked failed to start; its messages arrive once it's up.
-- A key or click right after a Deck key or click that swb carries out waits for it, instead of landing first and being undone: a click on pi just after `◂ show list` keeps the keyboard, and on a busy machine so do ctrl-l after a ctrl-h that brings back a hidden roster, and ctrl-h or typing after `M-a l` or `M-a Tab` from the roster.
-- A Codex Operator no longer reads AGENTS.md files above the Operator folder when an ancestor directory has a `.git` repo.
-- `session_recall`'s reader starts from a compact overview and pages turns, abandoned branches, and subagents on demand with `recall_map`, instead of embedding them all up front or eagerly reading every subagent transcript.
+- Fixed `session_recall` slowing down or overflowing context limits on long sessions with many compactions, abandoned branches, or subagents. The recall reader now starts with a compact overview and pages through session structure on demand instead of loading every branch and subagent transcript up front.
+- Fixed new sessions that stall before starting or have not had a first prompt yet being impossible to cancel with `x` or blocking `n` from launching another session. They now appear in the roster while starting, can be shut down with `x`, and show a status notice in the Peek if startup takes longer than 15 seconds.
+- Fixed dormant sessions woken for queued messages being marked "failed to start" while their harness was still open at a startup prompt; queued messages now wait and deliver once the session finishes starting.
+- Fixed rapid keys or clicks in the Deck racing with pane switches and losing focus (such as clicking into a session right after `◂ show list`, or pressing `ctrl-l` right after `ctrl-h` restores a hidden roster).
+- Fixed Codex Operators loading `AGENTS.md` files from parent directories when an ancestor folder (such as `~` or `~/.config`) contains a `.git` repository.
 
 ## [0.21.0] - 2026-12-04
 
