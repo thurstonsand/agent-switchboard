@@ -87,16 +87,17 @@ test("cut-off Peek actions stay whole at wide and minimum detail widths", async 
 		await waitState(s, "the requested width", (x) => x.layout.width === Number(size.split("x")[0]));
 		if (state(s).layout.rosterOnly) s.keys("i");
 		else s.swb("drive", "move", ...find(entry(s, id).title ?? "hold peek-width"));
-		await onScreen("Organize", "the action groups");
-		const actions = s
-			.screen()
-			.split("\n")
-			.filter((line) => line.includes("│"))
-			.join(" ")
-			.replaceAll("│", " ")
-			.replace(/\s+/g, " ");
-		expect(actions).toContain("w Wake in background");
-		expect(actions).not.toContain("Resume unfinished turn");
+		// The Deck's state takes the new width before it redraws; until then, tmux shows the old frame cropped to it.
+		const actions = () =>
+			s
+				.screen()
+				.split("\n")
+				.filter((line) => line.includes("│"))
+				.join(" ")
+				.replaceAll("│", " ")
+				.replace(/\s+/g, " ");
+		await until(() => actions().includes("w Wake in background"), budgets.settle, `the actions whole at ${size}`);
+		expect(actions()).not.toContain("Resume unfinished turn");
 		// The legend names what ⏎ does there, where it fits.
 		if (size === "175x48") expect(s.screen().trimEnd().split("\n").at(-1)).toContain("⏎ resume");
 		if (state(s).layout.rosterOnly) s.keys("i");
