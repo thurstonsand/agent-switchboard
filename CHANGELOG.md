@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-09
+
 ### Fixed
 
 - Fixed `session_recall` slowing down or overflowing context limits on long sessions with many compactions, abandoned branches, or subagents. The recall reader now starts with a compact overview and pages through session structure on demand instead of loading every branch and subagent transcript up front.
