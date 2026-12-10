@@ -834,7 +834,10 @@ const pi: Record<string, PiDirector> = {
 			files(s);
 			// gpt-6-sol is code-mode-only: every tool Codex doesn't offer directly is a function inside exec.
 			const config = join(s.home, ".codex/config.toml");
-			writeFileSync(config, readFileSync(config, "utf8").replace('model = "gpt-5.5"', 'model = "gpt-6-sol"'));
+			writeFileSync(
+				config,
+				`${readFileSync(config, "utf8").replace('model = "gpt-5.5"', 'model = "gpt-6-sol"')}\n[tui]\ncollapse_turn_details = false\n`,
+			);
 			const parent = await launch(s, "codex", "Plan the v3 release");
 			typeInto(
 				s,

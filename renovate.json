@@ -36,14 +36,13 @@
 		{
 			"description": "Thurston's own packages, which swb moves in lockstep with: each takes its latest release as soon as it ships, like the harnesses.",
 			"matchDatasources": ["npm", "github-releases", "github-tags"],
-			"matchPackageNames": ["pi-sessions", "@thurstonsand/pi-wt", "thurstonsand/wt"],
+			"matchPackageNames": ["pi-sessions", "@thurstonsand/*", "thurstonsand/wt"],
 			"minimumReleaseAge": null
 		},
 		{
-			"description": "Track the current Pi in the root harness fixtures and bundled Deck without raising the Pi extension's compatibility floor.",
-			"matchFileNames": ["package.json", "packages/cli/package.json"],
+			"description": "Refresh Pi in the lockfile without raising manifest ranges while the release still satisfies them.",
 			"matchPackageNames": ["@earendil-works/**"],
-			"rangeStrategy": "bump"
+			"rangeStrategy": "update-lockfile"
 		},
 		{
 			"description": "The harnesses the e2e runs from node_modules, pinned exactly so every host and CI test one version, and each release arrives as its own PR rather than inside lock file maintenance.",
