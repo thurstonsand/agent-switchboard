@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { budgets, type Harness, type LsEntry, type Scenario, until } from "../e2e/harness/index.ts";
+import { budgets, type Harness, type LsEntry, launchedId, type Scenario, until } from "../e2e/harness/index.ts";
 
 // A roster the size of a heavy user's: one real session per harness, launched and settled through swb, then cloned
 // into many dormant agent sessions across many Projects. Each clone is a copy of the real agent's own transcript with its
@@ -24,7 +24,7 @@ export async function launched(s: Scenario, harness: Harness, briefing: string, 
 	});
 	const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
 	if (code !== 0) throw new Error(`swb launch --harness ${harness}: ${err}`);
-	const id = (JSON.parse(out) as { details: { id: string } }).details.id;
+	const id = launchedId(out);
 	await until(() => entry(s, id)?.activity === "idle", 60_000, `the ${harness} session's first turn to settle`);
 	return id;
 }
@@ -69,10 +69,13 @@ export type Fleet = { ids: string[]; projects: string[]; long: string | null };
  * Inactive, a fifth Unseen. `longTurns` makes one more, titled "Long conversation", with that many extra turns.
  */
 export function fleet(s: Scenario, template: string, options: { sessions: number; projects: number; longTurns: number }): Fleet {
-	const [row] = s.query<{ transcript: string; cwd: string }>("SELECT transcript, cwd FROM sessions WHERE session_id = ?", template);
+	const [row] = s.query<{ harness: string; transcript: string; cwd: string }>(
+		"SELECT harness, transcript, cwd FROM sessions WHERE session_id = ?",
+		template,
+	);
 	if (!row) throw new Error(`no session ${template} to clone`);
 	const text = readFileSync(row.transcript, "utf8");
-	const dir = join(s.env.PI_CODING_AGENT_DIR as string, "sessions", "fleet");
+	const dir = join(s.root, "fleet", "transcripts");
 	mkdirSync(dir, { recursive: true });
 	const projects = Array.from({ length: options.projects }, (_, i) => {
 		const path = join(s.root, "fleet", `project-${String(i).padStart(2, "0")}`);
@@ -87,7 +90,7 @@ export function fleet(s: Scenario, template: string, options: { sessions: number
 	let long: string | null = null;
 	try {
 		const insert = db.prepare(
-			"INSERT INTO sessions (session_id, harness, cwd, project_root, transcript, title, phase, created_at, last_prompt_at, last_settled_at) VALUES (?, 'agent', ?, ?, ?, ?, 'idle', ?, ?, ?)",
+			"INSERT INTO sessions (session_id, harness, cwd, project_root, transcript, title, phase, created_at, last_prompt_at, last_settled_at) VALUES (?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?)",
 		);
 		const marks = db.prepare("INSERT INTO marks (session_id, archived_at, visited_at) VALUES (?, ?, ?)");
 		db.transaction(() => {
@@ -100,7 +103,17 @@ export function fleet(s: Scenario, template: string, options: { sessions: number
 				writeFileSync(path, text.replaceAll(template, id).replaceAll(row.cwd, cwd));
 				// Spread over the last two days, and a tenth past inactive_after's three.
 				const settled = i % 10 === 9 ? now - 100 * hour : now - ((i * 7919) % 48) * hour - i * 1000;
-				insert.run(id, cwd, cwd, path, isLong ? "Long conversation" : `Fleet session ${i}`, settled - 60_000, settled - 60_000, settled);
+				insert.run(
+					id,
+					row.harness,
+					cwd,
+					cwd,
+					path,
+					isLong ? "Long conversation" : `Fleet session ${i}`,
+					settled - 60_000,
+					settled - 60_000,
+					settled,
+				);
 				const archived = !isLong && i % 10 === 4 ? settled + 1000 : null;
 				const visited = i % 5 === 2 ? null : settled + 1000;
 				marks.run(id, archived, visited);
@@ -111,7 +124,10 @@ export function fleet(s: Scenario, template: string, options: { sessions: number
 	} finally {
 		db.close();
 	}
-	if (long) lengthen(join(dir, `${long}.jsonl`), options.longTurns);
+	if (long) {
+		if (row.harness !== "codex") throw new Error(`fleet lengthening only writes Codex transcripts, got ${row.harness}`);
+		lengthen(join(dir, `${long}.jsonl`), options.longTurns);
+	}
 	return { ids, projects, long };
 }
 
@@ -128,18 +144,18 @@ export function say(path: string, prompt: string, reply: string): void {
 }
 
 function append(path: string, pairs: [string, string][]): void {
-	const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
-	let parent = (JSON.parse(lines.at(-1) as string) as { id: string }).id;
-	const extra = pairs.flatMap(([prompt, reply]) =>
-		[
-			["user", prompt],
-			["assistant", reply],
-		].map(([role, text]) => {
-			const id = crypto.randomUUID().slice(0, 8);
-			const line = JSON.stringify({ type: "message", id, parentId: parent, message: { role, content: [{ type: "text", text }] } });
-			parent = id;
-			return line;
+	const timestamp = new Date().toISOString();
+	const extra = pairs.flatMap(([prompt, reply]) => [
+		JSON.stringify({
+			timestamp,
+			type: "response_item",
+			payload: { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] },
 		}),
-	);
+		JSON.stringify({
+			timestamp,
+			type: "response_item",
+			payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: reply }] },
+		}),
+	]);
 	appendFileSync(path, `${extra.join("\n")}\n`);
 }

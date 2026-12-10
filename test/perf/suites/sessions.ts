@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { harnessName } from "../../../packages/shared/src/mailbox.ts";
 import { now } from "../../../packages/shared/src/trace.ts";
-import type { Harness, Scenario } from "../../e2e/harness/index.ts";
-import { dormant, entry, killHome, stop } from "../fleet.ts";
+import { type Harness, launchedId, type Scenario } from "../../e2e/harness/index.ts";
+import { dormant, entry, host, killHome, stop } from "../fleet.ts";
 import { cursorTo, exits, focusRoster, onScreen, type Probe, suite, when } from "../probe.ts";
 import { Terminal } from "../terminal.ts";
 
@@ -132,7 +132,9 @@ function probes(harness: Harness): Probe<Ctx>[] {
 			sample: async ({ s }, _ctx, i) => {
 				const marker = `swb-${i}-${crypto.randomUUID().slice(0, 4)}`;
 				const { t0, ms, out } = await exits(s, ["launch", "--harness", harness, "--cwd", s.project], `reply ${marker}`);
-				const { id, host: name } = (JSON.parse(out) as { details: { id: string; host: string } }).details;
+				const id = launchedId(out);
+				const name = host(s, id);
+				if (!name) throw new Error(`launched ${id} has no runtime host`);
 				const replied = await when(() => onScreen(s, s.servers.sessions, `=${name}:`, marker) >= 2, "the launched session's reply");
 				await when(() => entry(s, id)?.activity === "idle", "its turn settled");
 				stop(s, id);
