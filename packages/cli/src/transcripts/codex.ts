@@ -133,7 +133,9 @@ function rolloutsOf(
 		return join(home, "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"));
 	};
 	const dirs = new Set<string>();
-	for (let at = from; at < to + DAY; at += DAY) dirs.add(day(Math.min(at, to + 60_000)));
+	for (let at = from; at <= to; at += DAY) dirs.add(day(at));
+	dirs.add(day(to));
+	dirs.add(day(to + 60_000));
 	dirs.add(join(home, "archived_sessions"));
 	const name = new RegExp(`-${thread}(?:_([0-9a-f-]{36}))?\\.jsonl(?:\\.zst)?$`);
 	return [...dirs].flatMap((dir) =>
@@ -270,9 +272,8 @@ export function codexInUse(path: string): { model: string | null; effort: string
 export function codexProvider(path: string): string | null {
 	const entries = lines(locateRollout(path)) as CodexLine[];
 	type Applied = { type?: string; thread_settings?: { model_provider_id?: string } };
-	const applied = entries.findLast((e) => e.type === "event_msg" && (e.payload as Applied).type === "thread_settings_applied")?.payload as
-		| Applied
-		| undefined;
+	const applied = entries.findLast((e) => e.type === "event_msg" && (e.payload as Applied | undefined)?.type === "thread_settings_applied")
+		?.payload as Applied | undefined;
 	const meta = entries.find((e) => e.type === "session_meta")?.payload as { model_provider?: string | null } | undefined;
 	return applied?.thread_settings?.model_provider_id ?? meta?.model_provider ?? null;
 }

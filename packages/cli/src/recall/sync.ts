@@ -2,6 +2,8 @@ import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type { Db, Harness } from "@swb/shared";
 import { span } from "@swb/shared/trace";
+import { SwbError } from "../errors.ts";
+import { claudeSubagents } from "../transcripts/claude.ts";
 import { activePath, type Conversation, type Entry, type Part } from "../transcripts/conversation.ts";
 import { locateTranscript, readConversation } from "../transcripts/read.ts";
 
@@ -91,12 +93,24 @@ function syncSource(index: Db, session: Indexed, source: Source): Source[] {
 		if (stored) index.run("DELETE FROM sources WHERE path = ?", source.path);
 		return [];
 	}
-	if (stored && stored.size === now.size && stored.mtime === now.mtime) return [];
+	if (stored && stored.size === now.size && stored.mtime === now.mtime) {
+		// Claude Code stores subagent transcripts beside the session without necessarily touching the main file yet.
+		if (source.subagent === null && session.harness === "claude") {
+			return claudeSubagents(source.path).map((s) => ({ path: s.path, subagent: s.id, label: s.label }));
+		}
+		return [];
+	}
 	const loaded = session.loaded;
-	const conversation =
-		source.subagent === null && loaded && loaded.path === source.path && loaded.size === now.size && loaded.mtime === now.mtime
-			? loaded.conversation
-			: readConversation(source.path, session.harness, source.subagent !== null);
+	let conversation: Conversation;
+	try {
+		conversation =
+			source.subagent === null && loaded && loaded.path === source.path && loaded.size === now.size && loaded.mtime === now.mtime
+				? loaded.conversation
+				: readConversation(source.path, session.harness, source.subagent !== null);
+	} catch (error) {
+		if (source.subagent !== null && error instanceof SwbError) return [];
+		throw error;
+	}
 	const { chunks, touches } = extract(conversation, session.cwd);
 	index.tx(() => {
 		const current = index.get("SELECT id, size, mtime FROM sources WHERE path = ?", source.path);

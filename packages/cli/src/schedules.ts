@@ -2,10 +2,10 @@ import { existsSync, realpathSync } from "node:fs";
 import { type Db, type Harness, SNOOZE_PRESETS, type Snooze, type SnoozePreset, sessionLink } from "@swb/shared";
 import { clockTime, harnessName } from "@swb/shared/mailbox";
 import { isArchived, recordTx, titleOf } from "@swb/shared/record";
-import { PENDING_SCHEDULE } from "@swb/shared/states";
+import { OPEN, PENDING_SCHEDULE } from "@swb/shared/states";
 import { reply, type ToolResult } from "@swb/shared/tools";
 import { Cron } from "croner";
-import { displayName, type SessionState, sessionState, states } from "./derive.ts";
+import { displayName, type SessionState, states } from "./derive.ts";
 import { checkBody, SwbError } from "./errors.ts";
 import { requestedGroup } from "./groups.ts";
 import { presetLaunch } from "./harnesses.ts";
@@ -36,8 +36,13 @@ export function presetUntil(preset: SnoozePreset, now: number): number | null {
 	}
 }
 
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
 const ISO_DURATION = /^P(?=\d|T\d)(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+	const d = new Date(Date.UTC(year, month - 1, day));
+	return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
 
 /** An ISO 8601 time, local unless it has an offset as cron is, or a duration from now, as epoch ms in the future. */
 export function when(text: string, now: number, what: string): number {
@@ -48,7 +53,10 @@ export function when(text: string, now: number, what: string): number {
 		at = now + ((((w * 7 + d) * 24 + h) * 60 + m) * 60 + s) * 1000;
 		if (at <= now) throw new SwbError(`${what}: ${text} is no time from now`);
 	} else {
-		if (!ISO_TIME.test(text)) throw new SwbError(`${what}: "${text}" is neither an ISO 8601 time nor a duration like "PT2H"`);
+		const match = ISO_TIME.exec(text);
+		if (!match) throw new SwbError(`${what}: "${text}" is neither an ISO 8601 time nor a duration like "PT2H"`);
+		if (!isValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3])))
+			throw new SwbError(`${what}: "${text}" is no real time`);
 		at = Date.parse(text);
 		if (Number.isNaN(at)) throw new SwbError(`${what}: "${text}" is no real time`);
 		if (at <= now) throw new SwbError(`${what}: ${text} has passed`);
@@ -137,10 +145,26 @@ function sessionName(db: Db, id: string, from: string): string {
 
 function scheduled(db: Db, row: ScheduleRow, from: string, snoozed: boolean): ToolResult<"session_schedule"> {
 	const to = recipient(db, row, from);
-	const next = clockTime(row.next_at as number);
+	if (row.cancelled_at !== null) return { output: { id: row.id, response: `Schedule "${row.schedule_label}" to ${to} was cancelled.` } };
+	if (row.next_at === null) {
+		const ran = row.last_fired_at !== null ? ` at ${clockTime(row.last_fired_at)}` : "";
+		return { output: { id: row.id, response: `Schedule "${row.schedule_label}" to ${to} already ran${ran}.` } };
+	}
+	const next = clockTime(row.next_at);
 	const text = row.cron ? `Scheduled "${row.schedule_label}" (${row.cron}) to ${to}; next ${next}.` : `Scheduled for ${next} to ${to}.`;
 	const response = snoozed ? `${text} ${to === "this session" ? "This session is" : `${to} is`} snoozed until then.` : text;
 	return { output: { id: row.id, response } };
+}
+
+function openSession(db: Db, id: string): { cwd: string } {
+	const row = db.get(
+		`SELECT s.cwd, coalesce(m.title, s.title) AS title, ${OPEN} AS open
+		 FROM sessions s LEFT JOIN marks m USING (session_id) WHERE s.session_id = ?`,
+		id,
+	);
+	if (!row) throw new SwbError(`no session ${id}; session_list lists them`);
+	if (!row.open) throw new SwbError(`"${(row.title as string | null) ?? id}" is archived; unarchive it first`);
+	return { cwd: row.cwd as string };
 }
 
 /** Accepts a schedule; with snooze, its recipient is snoozed until the first fire. */
@@ -162,11 +186,8 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult<"ses
 			}
 		}
 		const now = Date.now();
-		const source = sessionState(db, s.from);
-		if (to !== null) {
-			const target = sessionState(db, to);
-			if (!target.open) throw new SwbError(`"${displayName(target)}" is archived; unarchive it first`);
-		}
+		const source = openSession(db, s.from);
+		if (to !== null && to !== s.from) openSession(db, to);
 		let launch: string | null = null;
 		if (s.launch) {
 			const cwd = s.launch.cwd ?? source.cwd;
@@ -276,7 +297,7 @@ export function snoozeChange(
 	const name = from === id ? "this session" : `"${displayName(target)}"`;
 	if (!target.open) throw new SwbError(`${name} is archived; unarchive it first`);
 	if (value === "off") {
-		return { name, at: null, until: null, response: target.snoozed ? `Unsnoozed ${name}.` : `${name} wasn't snoozed.` };
+		return { name, at: null, until: null, response: target.snooze !== null ? `Unsnoozed ${name}.` : `${name} wasn't snoozed.` };
 	}
 	const until = typeof value === "string" ? presetUntil(value, now) : when(value.until, now, "snooze until");
 	return { name, at: now, until, response: `Snoozed ${name} until ${until === null ? "its next message" : clockTime(until)}.` };

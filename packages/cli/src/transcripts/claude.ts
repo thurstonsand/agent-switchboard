@@ -58,14 +58,14 @@ export function readClaude(path: string, sidechain = false): Conversation {
 		return { ref: refs.get(e.uuid) as string, parent: (parent && refs.get(parent)) || null, at: e.timestamp ?? null, ...entry(e) };
 	});
 	const parents = new Set(entries.map((e) => e.parent));
-	return { entries, leaf: entries.findLast((e) => !parents.has(e.ref))?.ref ?? null, subagents: sidechain ? [] : subagents(path) };
+	return { entries, leaf: entries.findLast((e) => !parents.has(e.ref))?.ref ?? null, subagents: sidechain ? [] : claudeSubagents(path) };
 }
 
 /** session_recall's own readers are swb's, not the session's work. */
 const READER_TYPE = "swb:reader";
 
 /** Claude Code keeps each subagent's transcript beside the session's, with its type and task in a sidecar. */
-function subagents(path: string): Subagent[] {
+export function claudeSubagents(path: string): Subagent[] {
 	const dir = join(dirname(path), basename(path, ".jsonl"), "subagents");
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir)
@@ -74,7 +74,14 @@ function subagents(path: string): Subagent[] {
 			const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
 			if (!id) return [];
 			const sidecar = join(dir, `agent-${id}.meta.json`);
-			const meta = existsSync(sidecar) ? (JSON.parse(readFileSync(sidecar, "utf8")) as { agentType?: string; description?: string }) : {};
+			let meta: { agentType?: string; description?: string } = {};
+			if (existsSync(sidecar)) {
+				try {
+					meta = JSON.parse(readFileSync(sidecar, "utf8")) as { agentType?: string; description?: string };
+				} catch (error) {
+					if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+				}
+			}
 			if (meta.agentType === READER_TYPE) return [];
 			return [{ id, label: meta.description ?? meta.agentType ?? id, path: join(dir, name) }];
 		});
@@ -85,10 +92,20 @@ function subagents(path: string): Subagent[] {
  * records it with each prompt, and now and then on a line of its own.
  */
 export function claudePermissionMode(path: string): string | null {
-	for (const line of readFileSync(path, "utf8").split("\n").reverse()) {
+	const raw = readFileSync(path, "utf8").split("\n").reverse();
+	let seenNonEmpty = false;
+	for (const line of raw) {
+		if (line === "") continue;
+		const isLastLine = !seenNonEmpty;
+		seenNonEmpty = true;
 		if (!line.includes('"permissionMode"')) continue;
-		const mode = (JSON.parse(line) as { permissionMode?: string }).permissionMode;
-		if (mode) return mode;
+		try {
+			const mode = (JSON.parse(line) as { permissionMode?: string }).permissionMode;
+			if (mode) return mode;
+		} catch (error) {
+			if (isLastLine && error instanceof SyntaxError) continue;
+			throw error;
+		}
 	}
 	return null;
 }

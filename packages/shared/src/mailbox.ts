@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Db } from "./db.ts";
 import { HARNESS_NAMES, type Harness, sessionLink } from "./index.ts";
 import { titleOf } from "./record.ts";
-import { PENDING_MESSAGE } from "./states.ts";
+import { ARCHIVED, PENDING_MESSAGE } from "./states.ts";
 
 // Messages between sessions wait in swb.db until the target's line takes them. A sender rings the target's doorbell
 // once its message commits, and every live line listens for its own, polling as well for a sender that didn't ring.
@@ -79,9 +79,27 @@ export function markDelivered(db: Db, id: string): void {
 	db.run("UPDATE messages SET delivered_at = coalesce(delivered_at, ?) WHERE id = ?", Date.now(), id);
 }
 
-/** The harness refused a message just marked delivered: it waits for the next try. */
+/**
+ * The harness refused a message just marked delivered: it waits for the next try, unless its target was archived
+ * meanwhile (a post-archive cancel for an active turn still retries).
+ */
 export function unmarkDelivered(db: Db, id: string): void {
-	db.run("UPDATE messages SET delivered_at = NULL WHERE id = ?", id);
+	db.run(
+		`UPDATE messages
+		 SET delivered_at = NULL,
+		     cancelled_at = CASE
+		       WHEN EXISTS (
+		         SELECT 1 FROM sessions s JOIN marks m USING (session_id)
+		         WHERE s.session_id = messages.target_id AND ${ARCHIVED}
+		           AND (messages.kind = 'message' OR messages.created_at < m.archived_at)
+		       )
+		       THEN coalesce(cancelled_at, ?)
+		       ELSE cancelled_at
+		     END
+		 WHERE id = ?`,
+		Date.now(),
+		id,
+	);
 }
 
 /** Who a message is from, as the recipient's model reads it. */

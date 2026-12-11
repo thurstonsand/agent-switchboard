@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a message whose harness handover failed while its target session was being archived being left pending on the archived session.
+- Fixed a new turn starting from idle in the same millisecond as an archive leaving the session archived.
+- Fixed `session_schedule` allowing archived source sessions to create schedules, returning Unix epoch 0 when retrying a fired `request_id`, accepting impossible calendar dates (like Feb 29 on non-leap years), and holding SQLite's write lock across tmux lookups.
+- Fixed `snooze off` reporting `"wasn't snoozed"` when clearing a snooze hidden under an attention override.
+- Fixed recall indexing missing newly created Claude Code subagents while the main transcript was unchanged, crashing on corrupt subagents or mid-write JSON, rejecting NUL bytes or impossible dates improperly in search queries, and missing Codex rollouts filed just across local midnight.
+
 ## [0.21.1] - 2026-12-09
 
 ### Fixed

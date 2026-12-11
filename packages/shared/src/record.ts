@@ -191,6 +191,9 @@ export function startTurn(db: Db, t: Turn): string | null {
 			now,
 			now,
 		);
+		if (phase === "idle") {
+			db.run("UPDATE marks SET archived_at = NULL WHERE session_id = ? AND archived_at IS NOT NULL", t.sessionId);
+		}
 		if (group !== null)
 			db.run(
 				"INSERT INTO marks (session_id, group_name) VALUES (?, ?) ON CONFLICT (session_id) DO UPDATE SET group_name = excluded.group_name",

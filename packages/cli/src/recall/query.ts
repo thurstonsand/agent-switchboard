@@ -34,6 +34,7 @@ type Token = Term | { kind: "and" | "or" | "not" | "(" | ")" };
 const FILTER = /^(harness|project|group|file|after|before|archived):/;
 
 function lex(input: string, filters: Filters): Token[] {
+	if (input.includes("\0")) throw new SwbError("query: invalid character");
 	const tokens: Token[] = [];
 	let i = 0;
 	const quoted = (start: number): [string, number] => {
@@ -76,9 +77,14 @@ function lex(input: string, filters: Filters): Token[] {
 	return tokens;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/;
 const DURATION = /^P(?=\d|T\d)(?:(\d+)W)?(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?)?$/;
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+	const d = new Date(Date.UTC(year, month - 1, day));
+	return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
 
 /** A date or time, local unless it has an offset, or a duration ago, as epoch ms. */
 function instant(key: string, text: string): number {
@@ -87,7 +93,12 @@ function instant(key: string, text: string): number {
 		const [w, d, h, m] = duration.slice(1).map((part) => Number(part ?? 0)) as [number, number, number, number];
 		return Date.now() - (((w * 7 + d) * 24 + h) * 60 + m) * 60_000;
 	}
-	const at = DATE.test(text) ? new Date(`${text}T00:00`).getTime() : TIME.test(text) ? Date.parse(text) : Number.NaN;
+	const dateMatch = DATE.exec(text);
+	const timeMatch = dateMatch ? null : TIME.exec(text);
+	const match = dateMatch ?? timeMatch;
+	if (!match || !isValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3])))
+		throw new SwbError(`query: ${key}:${text} is neither a date, an ISO 8601 time, nor a duration ago like P7D`);
+	const at = dateMatch ? new Date(`${text}T00:00`).getTime() : Date.parse(text);
 	if (Number.isNaN(at)) throw new SwbError(`query: ${key}:${text} is neither a date, an ISO 8601 time, nor a duration ago like P7D`);
 	return at;
 }
@@ -233,7 +244,10 @@ export function parseTyped(input: string): Query {
 		if (!(error instanceof SwbError)) throw error;
 	}
 	let kept = "";
-	for (const word of input.replace(/["()]/g, " ").split(/\s+/).filter(Boolean)) {
+	for (const word of input
+		.replace(/["()\0]/g, " ")
+		.split(/\s+/)
+		.filter(Boolean)) {
 		try {
 			parse(`${kept} ${word}`, true);
 			kept = `${kept} ${word}`;
