@@ -100,8 +100,8 @@ edit(mise, /, "dist:pi"/g, "", 5);
 edit(mise, ", and the pi bundle packed for npm", "");
 edit(
 	mise,
-	`version="$(bun -p 'JSON.stringify(require("./packages/lines/pi/package.json").version)')"`,
-	`tag="$(git describe --tags --match 'v*')"\nversion="\\\\"\${tag#v}\\\\""`,
+	`version="$(bun -p 'require("./packages/lines/pi/package.json").version')"`,
+	`tag="$(git describe --tags --match 'v*')"\nversion="\${tag#v}"`,
 );
 edit(mise, `cp -R dist/pi "$out/pi"\n`, "");
 edit(mise, `npm pack ./dist/pi --pack-destination "$out"\n`, "");
