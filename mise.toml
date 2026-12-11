@@ -182,3 +182,27 @@ run = "bun test/eval/search.ts"
 [tasks."eval:compare"]
 description = "Compare two search eval runs, the latest two by default"
 run = "bun test/eval/search.ts compare"
+
+[tasks.tear]
+description = "Run Tear model tests (test/tear/*.tear.ts) and property tests (test/tear/*.pbt.ts); SWB_TEAR_RUNS sets runs per model"
+depends = ["bootstrap"]
+run = """
+set -eu
+export SWB_INSTANCE="tear"
+runs="${SWB_TEAR_RUNS:-200}"
+pids=""
+for model in test/tear/*.tear.ts; do
+  [ -e "$model" ] || continue
+  bun x tear test "$model" --runs "$runs" &
+  pids="$pids $!"
+done
+status=0
+for pid in $pids; do
+  wait "$pid" || status=1
+done
+set -- ./test/tear/*.pbt.ts
+if [ -e "$1" ]; then
+  bun test "$@" || status=1
+fi
+exit "$status"
+"""

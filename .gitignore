@@ -6,3 +6,4 @@ test/e2e/artifacts/
 test/perf/results/
 test/eval/results/
 /.pixi/
+.tear-failures/

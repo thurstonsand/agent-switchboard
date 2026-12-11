@@ -36,6 +36,7 @@ Always prefer mise tasks over running tools directly; `mise tasks` lists and des
 ## Testing
 
 - **Never write unit tests.** Every test is an end-to-end test of a real workflow: real interactive harnesses inside private tmux servers, the real lines, db, and `swb`. A scenario runs on Codex unless it names its harnesses.
+- **Exception: Tear model & property tests (`test/tear/`).** Stateful model tests (`*.tear.ts`) and property-based tests (`*.pbt.ts`) using `@anomaly/tear` are allowed for exploring multi-step interleavings, races, and parser/codec invariants against real SQLite, real files, and real sockets. They run explicitly via `mise run tear` rather than by default.
 - Drive the Deck the way a human would, through `swb drive` (keys in, screen captured out) and `swb deck state --json`
 - Every change ships with visual proof I can look at: a VHS recording (`mise run evidence`), or a PNG from a tape's `Screenshot` command.
 
