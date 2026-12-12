@@ -2,7 +2,7 @@
 # Renovate runs on mise.toml's Node. A second Node here would leave Renovate's Node PRs without mise.lock.
 [tools]
 # mise safe mode ignores the root [settings] when Renovate updates this lock.
-"npm:renovate" = { version = "45.19.1", minimum_release_age = "3d", allow_builds = [
+"npm:renovate" = { version = "45.24.6", minimum_release_age = "3d", allow_builds = [
   "re2",
 ], trust_policy_excludes = [
   "@yarnpkg/libzip@3.2.2",
