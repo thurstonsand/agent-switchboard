@@ -45,8 +45,11 @@ function typed(m: Msg): string | undefined {
 }
 
 /** The session Claude Code asks a title for, between its <session> tags. */
-function title(request: string): string {
-	return titleOf(/<session>\n([\s\S]*?)\n<\/session>/.exec(request)?.[1] ?? "Session");
+function title(request: string): string | undefined {
+	const session = /^(?:<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>\n)?<session>\n([\s\S]*?)\n<\/session>/.exec(
+		request,
+	)?.[1];
+	return session === undefined ? undefined : titleOf(session);
 }
 
 function lastLine(text: string, after: string): string {
@@ -179,14 +182,15 @@ const server = Bun.serve({
 			const relayed = inbound ? repliedTo(lastLine(inbound, header)) : null;
 			if (relayed) signal(repliedSignal(relayed));
 			if (!inbound && tools.length > 0 && !toolResult && verb === "reply") signal(repliedSignal(rest.join(" ")));
+			const requestedTitle = tools.length === 0 ? title(lastTyped) : undefined;
 			const text = recall
 				? `recalled: ${/reader found[^\n]*/.exec(recall)?.[0] ?? recall.slice(0, 80)}`
 				: relayed
 					? `got ${relayed}`
 					: inbound
 						? `got ${lastLine(inbound, header)}`
-						: tools.length === 0 && lastTyped.startsWith("<session>")
-							? JSON.stringify({ title: title(lastTyped) })
+						: requestedTitle !== undefined
+							? JSON.stringify({ title: requestedTitle })
 							: tools.length === 0 && lastTyped.includes("<transcript>")
 								? "<severity>10</severity>"
 								: tools.length === 0
