@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed the roster showing Claude Code as working when a `PreToolUse` hook asks for confirmation in auto mode.
 - Fixed a message whose harness handover failed while its target session was being archived being left pending on the archived session.
 - Fixed a new turn starting from idle in the same millisecond as an archive leaving the session archived.
 - Fixed `session_schedule` allowing archived source sessions to create schedules, returning Unix epoch 0 when retrying a fired `request_id`, accepting impossible calendar dates (like Feb 29 on non-leap years), and holding SQLite's write lock across tmux lookups.

@@ -598,12 +598,11 @@ export function register(on) {
 		return next(e);
 	});
 
-	// A call's ask opens the permission dialog, unless a host answers it elsewhere. In auto mode the classifier answers it
-	// instead, and only the transcript says which mode a prompt went in, so swb leaves those asks out; AskUserQuestion
-	// asks the person in every mode, even right after an ask swb left out.
+	// In auto mode the recorder ignores asks the classifier answers, but those still set line.blocked here.
+	// Always forward a question for the person, even if it follows an ignored ask in the same step.
 	on("tool.check", async ($, e, next) => {
 		const verdict = await next(e);
-		const person = e.tool === "AskUserQuestion";
+		const person = e.tool === "AskUserQuestion" || verdict.hook === "PreToolUse";
 		if (
 			line.managed &&
 			line.busy &&

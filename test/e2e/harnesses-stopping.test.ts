@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { claudeAutoMode, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
+import { askBeforeBash, claudeAutoMode, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
 import { config, cursorTo, entry, seed, waitState } from "./harness/deck.ts";
 import { budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -55,6 +55,22 @@ test("Claude Code waiting on a permission prompt reads as blocked, and an upgrad
 	s.swb("drive", "start");
 	await until(() => !entry(s, claude.id).live, budgets.settle, "Claude stopped again");
 	expect(readFileSync(`${s.env.XDG_STATE_HOME}/agent-switchboard/drafts/${claude.id}`, "utf8")).toBe("");
+});
+
+test("Claude Code in auto mode reads blocked on a PreToolUse Bash confirmation", async () => {
+	s = scenario("harnesses", "claude-hook", { harnesses: ["claude"] });
+	claudeAutoMode(s);
+	askBeforeBash(s);
+	const claude = await launched(s, "claude", "reply claude up");
+	await until(() => pane(s, claude.id).includes("auto mode on"), budgets.settle, "Claude in auto mode");
+	const since = type(s, claude.id, "run echo approved > approval.txt");
+	await until(() => pane(s, claude.id).includes("Do you want to proceed?"), budgets.settle, "the Bash permission dialog");
+	expect(pane(s, claude.id)).toContain("Confirm this command");
+	await until(() => entry(s, claude.id).activity === "blocked", budgets.settle, "Claude waiting for approval");
+	Bun.sleepSync(1000);
+	s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, claude.id)), "Enter");
+	await settled(s, claude.id, "Claude's turn done", since);
+	expect(readFileSync(`${s.project}/approval.txt`, "utf8")).toBe("approved\n");
 });
 
 test("Claude Code in auto mode reads working while its classifier answers an ask, and blocked on a question for the person", async () => {

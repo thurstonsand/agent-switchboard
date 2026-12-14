@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SessionStateRow } from "../../../packages/cli/src/deck/protocol.ts";
 import { sessionLink } from "../../../packages/shared/src/index.ts";
-import { claudeAutoMode, recalled, subagentDone, type as typeAgent } from "../harness/agents.ts";
+import { askBeforeBash, claudeAutoMode, recalled, subagentDone, type as typeAgent } from "../harness/agents.ts";
 import { config, cursorTo, glide, headerRows, launched, launchTry, seed, sessionRows } from "../harness/deck.ts";
 import {
 	codexFeature,
@@ -544,6 +544,19 @@ export const directors: Record<string, Director> = {
 			expect(off.waking).toEqual([]);
 			expect(off.toasts.filter((t) => t.level === "error")).toEqual([]);
 			expect(s.ls().find((e) => e.id === guide)).toMatchObject({ live: false, failedToStart: null });
+		},
+	},
+
+	"claude-hook": {
+		harnesses: ["claude"],
+		setup: async (s) => {
+			claudeAutoMode(s);
+			askBeforeBash(s);
+			await launch(s, "claude", "Bash confirmation");
+		},
+		run: async (s) => {
+			await waitDeck(s, "blocked on the hook", (x) => x.rows.some((r) => r.kind === "session" && r.state === "blocked"));
+			await waitLs(s, "idle once approved", (ls) => ls[0]?.activity === "idle");
 		},
 	},
 

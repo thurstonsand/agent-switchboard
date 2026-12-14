@@ -8,6 +8,14 @@ import { budgets, type Harness, type LsEntry, release, type Scenario, until } fr
 
 export const ready = 60_000;
 
+export function askBeforeBash(s: Scenario): void {
+	const path = join(s.home, ".claude/settings.json");
+	const settings = JSON.parse(readFileSync(path, "utf8"));
+	const command = `echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Confirm this command"}}'`;
+	settings.hooks = { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }] };
+	writeFileSync(path, JSON.stringify(settings));
+}
+
 /**
  * Starts Claude Code's next sessions in auto mode, with Bash left to its classifier rather than allowed outright.
  * Through a gateway, as the fake is, auto mode first stops on a note about how it bills, acknowledged here.
