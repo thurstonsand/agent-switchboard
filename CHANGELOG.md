@@ -10,6 +10,7 @@
 - Fixed `session_schedule` allowing archived source sessions to create schedules, returning Unix epoch 0 when retrying a fired `request_id`, accepting impossible calendar dates (like Feb 29 on non-leap years), and holding SQLite's write lock across tmux lookups.
 - Fixed `snooze off` reporting `"wasn't snoozed"` when clearing a snooze hidden under an attention override.
 - Fixed recall indexing missing newly created Claude Code subagents while the main transcript was unchanged, crashing on corrupt subagents or mid-write JSON, rejecting NUL bytes or impossible dates improperly in search queries, and missing Codex rollouts filed just across local midnight.
+- Fixed `swb_show_file` finishing before you dismiss the Editor's startup prompt in Neovim 0.13.
 
 ## [0.21.1] - 2026-12-09
 

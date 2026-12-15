@@ -124,7 +124,9 @@ test.skipIf(!NVIM)("ctrl-hjkl move between nvim's windows, and off its edge into
 	const init = join(s.root, "init.lua");
 	writeFileSync(
 		init,
-		`vim.api.nvim_create_autocmd("User", { pattern = "VeryLazy", callback = function()
+		`-- Keep netrw's buffer-local ctrl-h and ctrl-l maps under test; 0.13 defaults to nvim.dir.
+vim.g.loaded_nvim_dir_plugin = 1
+vim.api.nvim_create_autocmd("User", { pattern = "VeryLazy", callback = function()
   for _, k in ipairs({ "h", "j", "k", "l" }) do vim.keymap.set("n", "<C-" .. k .. ">", "<C-w>" .. k) end
 end })
 vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function()
@@ -132,11 +134,10 @@ vim.api.nvim_create_autocmd("UIEnter", { once = true, callback = function()
 end })
 `,
 	);
-	// A directory opens in netrw, whose own ctrl-h and ctrl-l maps are in the way.
 	config(s, `editor = "${NVIM} --clean -u ${init} ."`);
 	await started(s, "--", "new");
 	await prefixKeys(s, "M-a", "e", "the editor", (x) => x.staged.view === "editor" && x.focus === "editor");
-	await until(() => s.screen().includes("~"), budgets.settle, "nvim drawn");
+	await until(() => s.screen().includes("Netrw Directory Listing"), budgets.settle, "netrw's directory listing drawn");
 	// netrw on the right, an empty buffer with only the global maps on the left.
 	s.keys("-l", ":vsplit", "Enter", "-l", ":enew", "Enter", "C-l");
 	await Bun.sleep(500);

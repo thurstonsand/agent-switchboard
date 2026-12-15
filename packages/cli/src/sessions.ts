@@ -553,25 +553,27 @@ export async function listeningEditor(db: Db, dir: string, editor: string): Prom
 	return socket;
 }
 
-/**
- * How long an open waits on nvim. It answers only once its startup, swb's Lua among it, has run, and a config that
- * says something at startup holds that at "Press ENTER" until I do, which I can, since the Deck shows it already.
- */
 const OPEN_TIMEOUT_MS = 60_000;
 
 /** A file at a line in the Editor listening on `socket`, which `listeningEditor` gave. */
 export async function openInEditor(socket: string, editor: string, file: string, line: number): Promise<void> {
 	const bin = editor.trim().split(/\s+/)[0] as string;
-	const expr = `v:lua.swb_show_file('${file.replaceAll("'", "''")}', ${line})`;
-	const run = Bun.spawn([bin, "--server", socket, "--remote-expr", expr], {
-		stdout: "pipe",
-		stderr: "pipe",
-		timeout: OPEN_TIMEOUT_MS,
-	});
-	const [code, out, err] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()]);
-	if (run.signalCode)
-		throw new SwbError(`nvim didn't finish starting within ${OPEN_TIMEOUT_MS / 1000} s; it may be waiting on the user at a prompt`);
-	if (code !== 0) throw new SwbError(`nvim couldn't open ${file}: ${(err || out).trim() || `exited ${code}`}`);
+	// Since 0.13, nvim answers RPC while "Press ENTER" is up. Check the mode in the same request that opens the file.
+	const expr = `mode() ==# 'r' ? 'waiting' : v:lua.swb_show_file('${file.replaceAll("'", "''")}', ${line})`;
+	const deadline = performance.now() + OPEN_TIMEOUT_MS;
+	for (let remaining = OPEN_TIMEOUT_MS; remaining > 0; remaining = Math.ceil(deadline - performance.now())) {
+		const run = Bun.spawn([bin, "--server", socket, "--remote-expr", expr], {
+			stdout: "pipe",
+			stderr: "pipe",
+			timeout: remaining,
+		});
+		const [code, out, err] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()]);
+		if (run.signalCode) break;
+		if (code !== 0) throw new SwbError(`nvim couldn't open ${file}: ${(err || out).trim() || `exited ${code}`}`);
+		if (out.trim() !== "waiting") return;
+		await Bun.sleep(Math.min(100, Math.max(0, deadline - performance.now())));
+	}
+	throw new SwbError(`nvim didn't finish starting within ${OPEN_TIMEOUT_MS / 1000} s; it may be waiting on the user at a prompt`);
 }
 
 /** The directory's shell for the Stage; it ends with its shell, which hides it. */
