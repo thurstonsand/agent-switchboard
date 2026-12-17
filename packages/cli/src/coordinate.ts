@@ -289,8 +289,7 @@ export async function showFile(db: Db, from: string, path: string, line: number)
 		const saved = db.get("SELECT view FROM marks WHERE session_id = ?", from)?.view ?? "agent";
 		if (saved === "agent") setView(db, from, !deck || deck.layout.width >= SPLIT_FROM ? "split" : "editor");
 	}
-	// While I'm away, "looking at it now" comes true only once I'm back; the agent should stop on it all the same.
-	return reply(`Showing ${where} in the user's Editor. They're looking at it now, so end your turn with one short line.`);
+	return reply(`Showing ${where} in the user's Editor.`);
 }
 
 export type Update = Omit<ToolArgs<"swb_update_session">, "session">;

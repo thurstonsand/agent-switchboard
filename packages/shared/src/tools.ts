@@ -261,8 +261,13 @@ export const TOOLS = {
 	},
 	swb_show_file: {
 		label: "Show file",
-		description: "Open a file in the user's Editor at a line, switching their view to it, when they ask to see it.",
-		guidelines: [],
+		description:
+			"Open a file at a line in the user's Editor, switching their view and keyboard focus to it. Show files on request and proactively when your answer centers on one file or passage.",
+		guidelines: [
+			"When you finish writing or substantially revising a document the user asked for, use swb_show_file to open it at the beginning or relevant section.",
+			"When explaining code, pointing out a root cause, or asking for a decision about a specific passage, use swb_show_file to show that passage alongside your explanation.",
+			"Call swb_show_file proactively at most once per turn, even if you changed several files. Leave the user's view alone for routine implementation updates, trivial edits, or changes with no clear place to start reading.",
+		],
 		parameters: Type.Object({
 			path: Type.String({ description: "Absolute, or relative to your working directory." }),
 			line: Type.Optional(Type.Integer({ minimum: 1, description: "1 by default." })),
