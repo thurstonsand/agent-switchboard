@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DeckState, SettingsItem } from "../../packages/cli/src/deck/protocol.ts";
-import { config, click as deckClick, launchTry, state, waitState } from "./harness/deck.ts";
+import { config, click as deckClick, launched, launchTry, state, waitState } from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
@@ -197,6 +197,41 @@ default = false # set by hand
 
 # the end
 `;
+
+test("an Operator can start on a separate preset until I clear it", async () => {
+	s = scenario("settings", "operator-default");
+	config(s, '[[presets]]\nharness = "codex"\nmodel = "gpt-5.5"\n\n[[presets]]\nharness = "codex"\nmodel = "gpt-6.2-sol"\n');
+	s.swb("drive", "start", "--size", "160x40");
+	await waitState(s, "ready", (x) => x.ready);
+	s.keys(",", "]");
+	await until(() => s.screen().includes("gpt-6.2-sol"), budgets.settle, "shortlist");
+	await click("gpt-6.2-sol");
+	s.keys("o");
+	await waitState(
+		s,
+		"Operator default saved",
+		(x) => x.settings?.items.some((i) => i.operatorDefault && i.label === "gpt-6.2-sol") === true,
+	);
+	expect(read()).toContain("operator_default = true");
+	s.keys("Escape", "Home", "n");
+	await waitState(s, "Operator picker", (x) => x.picker?.preset === "gpt-6.2-sol");
+	s.keys("Tab", "2");
+	await waitState(s, "manual choice wins", (x) => x.picker?.preset === "gpt-5.5" && x.picker.menu === null);
+	s.keys("Escape");
+	const cwd = join(s.env.XDG_CONFIG_HOME as string, "agent-switchboard", "operator");
+	await launched(s, "reply dispatch", { cwd });
+	await launched(s, "reply project", { cwd: s.project });
+	const model = (text: string) => s.requests("codex").find((r) => String(r.context).includes(text))?.model;
+	expect(model("reply dispatch")).toBe("gpt-6.2-sol");
+	expect(model("reply project")).toBe("gpt-5.5");
+	s.keys(",", "]");
+	await until(() => s.screen().includes("gpt-6.2-sol"), budgets.settle, "shortlist reopened");
+	await click("gpt-6.2-sol");
+	s.keys("o");
+	await until(() => !read().includes("operator_default"), budgets.settle, "override removed");
+	s.keys("Escape", "Home", "n");
+	await waitState(s, "Operator follows the default again", (x) => x.picker?.preset === "gpt-5.5");
+});
 
 test("starring, moving, removing, and adding presets keep every comment, each with the entry it sits on", async () => {
 	s = scenario("settings", "shortlist-shape");

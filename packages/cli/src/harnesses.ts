@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HARNESSES, type Harness, shortlistPath, stateDir } from "@swb/shared";
+import { HARNESSES, type Harness, operatorDir, shortlistPath, stateDir } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
 import { type Config, EFFORTS, type Effort, loadConfig, type Preset } from "./config.ts";
 import { SwbError } from "./errors.ts";
@@ -467,6 +467,7 @@ export function shortlist(config: Config, catalog: Catalog | null): Choice[] | n
 					agent: m.agent,
 					use: m.note,
 					default: out.length === 0,
+					operatorDefault: false,
 				},
 				launch: {
 					harness: m.harness,
@@ -490,6 +491,12 @@ function missing(catalog: Catalog | null, preset: Preset): string | null {
 	if (listed.length === 0) return null;
 	if (listed.some((m) => m.model === preset.model && m.provider === preset.provider)) return null;
 	return `${preset.provider ? `${preset.provider}/` : ""}${preset.model} isn't among ${harnessName(preset.harness)}'s models`;
+}
+
+/** Only a launch into the Operator directory uses ◆. If it can't start, keep the usual ★. */
+export function forDestination(choices: Choice[], cwd: string | null): Choice[] {
+	if (cwd !== operatorDir() || !choices.some((c) => c.preset.operatorDefault && !c.reason)) return choices;
+	return choices.map((c) => ({ ...c, preset: { ...c.preset, default: c.preset.operatorDefault } }));
 }
 
 /** The default first, then the rest in order, wrapping: the order n's Tab and a launch's fallback both take. */
@@ -611,12 +618,12 @@ export function resolveLaunch(config: Config, catalog: Catalog, choices: Choice[
 }
 
 /** What a launch asking for a preset starts, against the shortlist as it is now. */
-export async function presetLaunch(ask: Ask, caller: Caller | null): Promise<LaunchTarget> {
+export async function presetLaunch(ask: Ask, caller: Caller | null, cwd: string | null): Promise<LaunchTarget> {
 	const config = loadConfig();
 	const catalog = await currentCatalog();
 	const choices = shortlist(config, catalog) ?? [];
 	writeGuide(choices);
-	return resolveLaunch(config, catalog, choices, ask, caller);
+	return resolveLaunch(config, catalog, forDestination(choices, cwd), ask, caller);
 }
 
 /** A launch target as LaunchSpec takes it: only the flags it sets. */

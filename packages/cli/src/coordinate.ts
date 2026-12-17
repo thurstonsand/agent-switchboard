@@ -147,7 +147,7 @@ export async function launchSession(db: Db, l: Launch): Promise<{ output: { link
 	const group = launchGroup(db, l, dir);
 	const asked = l.harness !== null || l.model !== null || l.effort !== null || l.agent !== null;
 	const caller = !asked && l.from ? callerOf(db, l.from) : null;
-	const target = await presetLaunch({ harness: l.harness, model: l.model, effort: l.effort, agent: l.agent }, caller);
+	const target = await presetLaunch({ harness: l.harness, model: l.model, effort: l.effort, agent: l.agent }, caller, dir);
 	const harness = target.harness;
 	// Every harness but Codex takes an id up front; Codex mints its own, which its host reports once it binds.
 	const sessionId = harness === "codex" ? undefined : crypto.randomUUID();

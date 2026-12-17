@@ -20,7 +20,7 @@ import { type CutOff, displayName, filterText, openDescendants, projectName } fr
 import { completions, expandHome, type TargetTree, targetName } from "../dirs.ts";
 import { SwbError } from "../errors.ts";
 import { unnameable } from "../groups.ts";
-import { type Choice, defaultLaunch, fromDefault, type LaunchTarget, presetLabels, shortlist } from "../harnesses.ts";
+import { type Choice, defaultLaunch, forDestination, fromDefault, type LaunchTarget, presetLabels, shortlist } from "../harnesses.ts";
 import { ensureOperatorDir } from "../operator.ts";
 import { loginShell } from "../sessions.ts";
 import type { DeckLayout, Lens } from "../store.ts";
@@ -3144,7 +3144,15 @@ function pickerEnter(): void {
 
 /** Every preset that can start, from the default. */
 export function pickerPresets(): Choice[] {
-	return fromDefault(shortlist(m.config, m.catalog) ?? []).filter((c) => c.reason === null);
+	const choosing = pickerMode();
+	let cwd: string | null = null;
+	if (choosing?.mode === "add") cwd = addTarget();
+	else if (choosing?.pin === operatorDir()) {
+		const row = pickRows()[choosing.choice];
+		if (row?.kind === "target") cwd = row.target.path;
+	}
+	const choices = forDestination(shortlist(m.config, m.catalog) ?? [], cwd);
+	return fromDefault(choices).filter((c) => c.reason === null);
 }
 
 /** The chosen preset's index into pickerPresets, as long as there are any. */

@@ -140,7 +140,7 @@ type SettingsCommand =
 	| { kind: "add" }
 	| { kind: "remove" }
 	| { kind: "shift"; by: number }
-	| { kind: "star"; at: number | null }
+	| { kind: "star"; at: number | null; field: "default" | "operatorDefault" }
 	| { kind: "refresh" }
 	| { kind: "open"; line: number | null }
 	| { kind: "close" }
@@ -260,6 +260,7 @@ function toToml(p: Preset): Record<string, unknown> {
 		...(p.agent ? { agent: p.agent } : { model: p.model, ...(p.effort ? { effort: p.effort } : {}) }),
 		...(p.use ? { use: p.use } : {}),
 		...(p.default ? { default: true } : {}),
+		...(p.operatorDefault ? { operator_default: true } : {}),
 	};
 }
 
@@ -584,9 +585,9 @@ export class SettingsPane {
 		}
 	}
 
-	starPreset(index: number): void {
-		if (this.presets()[index]?.default) return;
-		this.editPresets((list) => list.map((p, i) => ({ ...p, default: i === index })));
+	starPreset(index: number, field: "default" | "operatorDefault"): void {
+		if (field === "default" && this.presets()[index]?.default) return;
+		this.editPresets((list) => list.map((p, i) => ({ ...p, [field]: i === index && !p[field] })));
 	}
 
 	removeItem(item = this.current()): void {
@@ -902,6 +903,7 @@ export class SettingsPane {
 			agent: m.agent,
 			use: adding.note.getValue().trim(),
 			default: false,
+			operatorDefault: false,
 		};
 		const error = this.editPresets((list) => [...list, preset], { kind: "add" });
 		if (error !== null) {
@@ -1033,6 +1035,14 @@ export class SettingsPane {
 			];
 		const control = item?.kind === "setting" ? item.s.control.kind : null;
 		const listed = item?.kind === "preset" || item?.kind === "entry";
+		let defaultAction: string | null = null;
+		let operatorAction: string | null = null;
+		if (item?.kind === "preset") {
+			const presets = this.presets();
+			if (!presets[item.index]?.default) defaultAction = "move default";
+			const index = presets.findIndex((p) => p.operatorDefault);
+			operatorAction = index < 0 ? "Operator default" : index === item.index ? "clear Operator default" : "move Operator default";
+		}
 		let enter: string | null = "edit";
 		if (item?.kind === "preset") enter = "note";
 		else if (item?.kind === "harness") enter = null;
@@ -1059,7 +1069,8 @@ export class SettingsPane {
 				wrap: false,
 			}),
 			bind(["left", "h"], "←", null, { kind: "adjust", by: -1, at: null, wrap: false }),
-			bind(["*"], "*", item?.kind === "preset" ? "default" : null, { kind: "star", at: null }),
+			bind(["*"], "*", defaultAction, { kind: "star", at: null, field: "default" }),
+			bind(["o"], "o", operatorAction, { kind: "star", at: null, field: "operatorDefault" }),
 			bind(["J"], "J K", listed ? "move" : null, { kind: "shift", by: 1 }),
 			bind(["K"], "K", null, { kind: "shift", by: -1 }),
 			bind(["x"], "x", listed ? "remove" : null, { kind: "remove" }),
@@ -1145,7 +1156,7 @@ export class SettingsPane {
 				break;
 			case "star": {
 				const item = this.itemOf(c.at);
-				if (item?.kind === "preset") this.starPreset(item.index);
+				if (item?.kind === "preset") this.starPreset(item.index, c.field);
 				break;
 			}
 			case "refresh":
@@ -1514,7 +1525,7 @@ export class SettingsPane {
 		const parts: Part[] = [];
 		switch (item.kind) {
 			case "heading":
-				return truncateToWidth(` ${item.text === PRESET_HEADER ? ` ${item.text}` : bold(item.text)}`, width, "…", true);
+				return truncateToWidth(` ${item.text === PRESET_HEADER ? `  ${item.text}` : bold(item.text)}`, width, "…", true);
 			case "blank":
 				return "";
 			case "warning":
@@ -1612,7 +1623,7 @@ export class SettingsPane {
 
 	shortlistParts(i: number): Part[] {
 		const custom = this.host.loaded().config.presets !== null;
-		const title = `${bold("Shortlist")} ${gray("· ★ default")}`;
+		const title = `${bold("Shortlist")} ${gray("· ★ default · ◆ Operator default")}`;
 		const right: Part = custom ? [gray("↺"), { kind: "reset", at: i }] : ["", null];
 		const listed = this.host.catalog() === null && !custom ? [gray("   finding harnesses…"), null] : null;
 		return [[title, null], ...(listed ? [listed as [string, null]] : []), [" ", null], right];
@@ -1627,12 +1638,13 @@ export class SettingsPane {
 		const editing = this.editing?.kind === "text" && this.editing.target.kind === "note" && i === this.cursor;
 		return [
 			[`${bold(String(index + 1).padStart(2))} `, null],
-			[star, { kind: "star", at: i }],
+			[star, { kind: "star", at: i, field: "default" }],
+			[p.operatorDefault ? (choice.reason ? red("◆") : cyan("◆")) : " ", { kind: "star", at: i, field: "operatorDefault" }],
 			[` ${cells.harness}`, null],
 			[bold(cells.model), null],
 			[cells.effort, { kind: "adjust", by: 1, at: i, wrap: true }],
 			[cells.provider, null],
-			[editing ? `  ${this.inputCell(Math.max(1, width - 45 - visibleWidth(cells.provider)))}` : "", null],
+			[editing ? `  ${this.inputCell(Math.max(1, width - 46 - visibleWidth(cells.provider)))}` : "", null],
 		];
 	}
 
@@ -1652,7 +1664,7 @@ export class SettingsPane {
 		const adding = this.adding as Adding;
 		if (adding.step !== "search") {
 			const m = adding.picked as Model;
-			return ` ${gray("adding")} ${bold(presetLabel({ ...m, effort: effortLevels(m)[adding.effort] ?? null, use: "", default: false }))} ${gray(`· ${m.harness}`)}`;
+			return ` ${gray("adding")} ${bold(presetLabel({ ...m, effort: effortLevels(m)[adding.effort] ?? null, use: "", default: false, operatorDefault: false }))} ${gray(`· ${m.harness}`)}`;
 		}
 		const catalog = this.host.catalog();
 		const count = this.addRows().filter((r) => r.kind !== "group").length;
@@ -1818,6 +1830,7 @@ export class SettingsPane {
 							value: `${choice.preset.harness}${choice.preset.provider ? `/${choice.preset.provider}` : ""} ${choice.preset.agent ? `agent ${choice.preset.agent}` : [choice.preset.model, choice.preset.effort].filter(Boolean).join(" ")}`,
 							set: this.host.loaded().config.presets !== null,
 							default: choice.preset.default,
+							operatorDefault: choice.preset.operatorDefault,
 							note: choice.note,
 							problem: choice.reason,
 						};

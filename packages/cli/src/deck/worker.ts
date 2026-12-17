@@ -5,7 +5,7 @@ import { span } from "@swb/shared/trace";
 import type { Config } from "../config.ts";
 import { deriveSessions, type RuntimeRecord, runtimeLive, runtimeRecords, type SessionRow, sessionRows, type World } from "../derive.ts";
 import { addDir, removeDir, targets } from "../dirs.ts";
-import { type Catalog, discover, launchFlags, readCatalog, resolveLaunch, shortlist, writeGuide } from "../harnesses.ts";
+import { type Catalog, discover, forDestination, launchFlags, readCatalog, resolveLaunch, shortlist, writeGuide } from "../harnesses.ts";
 import { type Pending, pendingBySession, type ScheduleView, schedulesBySession, snooze } from "../schedules.ts";
 import {
 	archive,
@@ -144,7 +144,7 @@ async function startNew(message: NewSession): Promise<void> {
 			target = resolveLaunch(
 				config,
 				catalog as Catalog,
-				shortlist(config, catalog) ?? [],
+				forDestination(shortlist(config, catalog) ?? [], message.cwd),
 				{
 					harness: message.harness,
 					model: null,

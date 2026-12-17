@@ -23,6 +23,7 @@ export type Preset = {
 	agent: string | null;
 	use: string;
 	default: boolean;
+	operatorDefault: boolean;
 };
 
 export type Config = {
@@ -266,8 +267,8 @@ export const SETTINGS: Setting[] = [
 		section: "Harnesses",
 		label: "Shortlist",
 		description:
-			"What n offers and agents choose from when they start a session. The ★ is the default: n opens on it, and Tab drops the whole list, a harness at a time, to pick another.",
-		synonyms: ["presets", "models", "effort", "default", "launch"],
+			"What n offers and agents choose from when they start a session. On a preset, press * for the default or o for the Operator default. Press o again to have Operators follow ★.",
+		synonyms: ["presets", "models", "effort", "default", "launch", "operator"],
 		control: { kind: "presets" },
 		fallback: fixed(null),
 		apply: (config, value) => {
@@ -441,7 +442,7 @@ export function setting(key: string): Setting {
 	return found;
 }
 
-const PRESET_KEYS = ["harness", "provider", "model", "effort", "agent", "use", "default"];
+const PRESET_KEYS = ["harness", "provider", "model", "effort", "agent", "use", "default", "operator_default"];
 
 function presets(value: unknown): Preset[] {
 	if (!Array.isArray(value)) throw new Error("must be a list of [[presets]] tables");
@@ -491,7 +492,9 @@ function presets(value: unknown): Preset[] {
 			}
 		};
 		if (entry.use !== undefined && typeof entry.use !== "string") throw at("use", "presets.use must be a string");
-		if (entry.default !== undefined && typeof entry.default !== "boolean") throw at("default", "presets.default must be true or false");
+		for (const key of ["default", "operator_default"]) {
+			if (entry[key] !== undefined && typeof entry[key] !== "boolean") throw at(key, `presets.${key} must be true or false`);
+		}
 		return {
 			harness,
 			provider: optional("provider"),
@@ -500,9 +503,11 @@ function presets(value: unknown): Preset[] {
 			agent: optional("agent"),
 			use: (entry.use as string | undefined) ?? "",
 			default: entry.default === true,
+			operatorDefault: entry.operator_default === true,
 		};
 	});
 	if (out.filter((p) => p.default).length > 1) throw new Error("can have only one default");
+	if (out.filter((p) => p.operatorDefault).length > 1) throw new Error("can have only one Operator default");
 	out.forEach((p, i) => {
 		const twin = out.findIndex((q) => sameLaunch(p, q));
 		if (twin !== i) throw new ConfigProblem(["presets", String(i)], `presets ${twin + 1} and ${i + 1} start the same thing`);

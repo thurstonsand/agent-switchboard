@@ -135,6 +135,7 @@ export type SettingsItem = {
 	set: boolean;
 	selected: boolean;
 	default?: boolean;
+	operatorDefault?: boolean;
 	note?: string;
 	problem?: string | null;
 };

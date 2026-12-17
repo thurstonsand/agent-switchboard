@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- New Operators can use a separate default preset. Press `o` on a preset in Settings → Harnesses to set it or clear it.
+
 ### Fixed
 
 - Fixed the roster showing Claude Code as working when a `PreToolUse` hook asks for confirmation in auto mode.

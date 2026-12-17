@@ -36,6 +36,18 @@ Right
 Wait+Screen /↺/
 Sleep 1.5s
 Screenshot ../artifacts/phase6/videos/settings-shortlist-yours.png
+Type "o"
+Wait+Screen /clear Operator default/
+Sleep 1s
+Screenshot ../artifacts/phase6/videos/settings-operator-default.png
+Type "k"
+Wait+Screen /effort  o move Operator default/
+Sleep 1s
+Screenshot ../artifacts/phase6/videos/settings-current-default.png
+Type "jjj"
+Wait+Screen /move default  o move Operator default/
+Sleep 1s
+Screenshot ../artifacts/phase6/videos/settings-operator-move.png
 Type "a"
 Sleep 600ms
 Type "explore"

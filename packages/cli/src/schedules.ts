@@ -175,7 +175,7 @@ export async function schedule(db: Db, s: ScheduleSpec): Promise<ToolResult<"ses
 	const to = s.launch ? null : (s.to ?? s.from);
 	if (to === s.from && s.reportBack) throw new SwbError("a message to this session can't ask it to report back to itself");
 	// Refused now rather than when it fires; it fires on the shortlist as it is then.
-	if (s.launch) await presetLaunch(s.launch, null);
+	if (s.launch) await presetLaunch(s.launch, null, s.launch.cwd);
 	// Under the write lock, so a retried call finds its first, and an archive can't land between the check and the insert.
 	const result = recordTx(db, () => {
 		if (s.requestId) {
