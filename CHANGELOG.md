@@ -4,17 +4,17 @@
 
 ### Added
 
-- New Operators can use a separate default preset. Press `o` on a preset in Settings → Harnesses to set it or clear it.
+- New Operators can use a different model and effort from project sessions. In Settings → Harnesses, press `o` on a preset to move ◆ there. Press `o` again to follow the regular ★ default.
 
 ### Fixed
 
-- Fixed the roster showing Claude Code as working when a `PreToolUse` hook asks for confirmation in auto mode.
-- Fixed a message whose harness handover failed while its target session was being archived being left pending on the archived session.
-- Fixed a new turn starting from idle in the same millisecond as an archive leaving the session archived.
-- Fixed `session_schedule` allowing archived source sessions to create schedules, returning Unix epoch 0 when retrying a fired `request_id`, accepting impossible calendar dates (like Feb 29 on non-leap years), and holding SQLite's write lock across tmux lookups.
-- Fixed `snooze off` reporting `"wasn't snoozed"` when clearing a snooze hidden under an attention override.
-- Fixed recall indexing missing newly created Claude Code subagents while the main transcript was unchanged, crashing on corrupt subagents or mid-write JSON, rejecting NUL bytes or impossible dates improperly in search queries, and missing Codex rollouts filed just across local midnight.
-- Fixed `swb_show_file` finishing before you dismiss the Editor's startup prompt in Neovim 0.13.
+- Shrinking the terminal no longer cuts off the right side of a Peek.
+- The roster shows Claude Code as blocked when a `PreToolUse` hook asks for confirmation in auto mode.
+- If a harness refuses a message while you archive its recipient, the message no longer stays pending. A new turn that starts in the same millisecond as an archive reopens the session.
+- `session_schedule` rejects impossible dates and requests from archived sessions. Retrying a schedule that already fired no longer reports January 1, 1970. Checking tmux no longer blocks database writes.
+- `snooze off` now clears a snooze even when the session needs your attention.
+- Recall finds new Claude Code subagents even when the parent transcript hasn't changed, skips corrupt or incomplete records, and finds Codex sessions filed across local midnight. Search rejects impossible dates and NUL bytes.
+- `swb_show_file` waits for you to dismiss Neovim 0.13's startup prompt.
 
 ## [0.21.1] - 2026-12-09
 
