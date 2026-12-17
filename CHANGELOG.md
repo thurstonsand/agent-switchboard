@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.3] - 2026-12-17
+
 ### Changed
 
 - Agents now get guidance to open a document they wrote or revised for you, or the passage they're explaining, without waiting for you to ask
