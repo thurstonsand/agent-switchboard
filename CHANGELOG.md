@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-17
+
 ### Changed
 
 - Operators can use a separate default preset (`o` in Settings → Harnesses)
