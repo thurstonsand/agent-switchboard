@@ -14,7 +14,7 @@ node = "26.15.0"
 "aqua:tmux/tmux-builds" = { version = "3.8", os = ["linux", "macos"] }
 "aqua:charmbracelet/vhs" = "2.0.0"
 # VHS encodes recordings with ffmpeg, which pixi installs from pixi.lock.
-pixi = "0.86.0"
+pixi = "v0.87.0"
 "github:thurstonsand/wt" = "1.17.0"
 "aqua:neovim/neovim" = "0.13.0"
 hk = "2.16.0"
