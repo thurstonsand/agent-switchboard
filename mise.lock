@@ -355,44 +355,44 @@ checksum = "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97
 url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 
 [[tools.pixi]]
-version = "0.86.0"
+version = "0.87.0"
 backend = "github:prefix-dev/pixi"
-specifiers = ["0.86.0"]
+specifiers = ["v0.87.0"]
 
 [tools.pixi."platforms.linux-arm64"]
-checksum = "sha256:48e8d872a91128a0340cab0a3daa0318fc725196a243b1405ce1c3be77b49325"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033357"
+checksum = "sha256:d30d089b12d00802d01cb5c87a5a74b2259feee045b4fef75956249910c08f34"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880592735"
 provenance = "github-attestations"
 
 [tools.pixi."platforms.linux-arm64-musl"]
-checksum = "sha256:48e8d872a91128a0340cab0a3daa0318fc725196a243b1405ce1c3be77b49325"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033357"
+checksum = "sha256:d30d089b12d00802d01cb5c87a5a74b2259feee045b4fef75956249910c08f34"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880592735"
 provenance = "github-attestations"
 
 [tools.pixi."platforms.linux-x64"]
-checksum = "sha256:2cc953162d7e5d2023d2063743c7c7a1a1f3230d603e25203943246309803479"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033839"
+checksum = "sha256:8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880593456"
 provenance = "github-attestations"
 
 [tools.pixi."platforms.linux-x64-musl"]
-checksum = "sha256:2cc953162d7e5d2023d2063743c7c7a1a1f3230d603e25203943246309803479"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033839"
+checksum = "sha256:8b101f60fcd7a3792e5788f92477f9e5d77ab7aa57f30ab25e244fbf7bac6aa7"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880593456"
 provenance = "github-attestations"
 
 [tools.pixi."platforms.macos-arm64"]
-checksum = "sha256:ea7b162dc8be92d8d7aa104cf8e4a8f53864535dc4c06f9c00d8ae302012414f"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033108"
+checksum = "sha256:7883851c1e442d13745b3a1c83c18a760869e55519e6e85177c359faf48d29f1"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880592384"
 provenance = "github-attestations"
 
 [tools.pixi."platforms.windows-x64"]
-checksum = "sha256:55da369cbc62518294ac73b182edf7f80ac55d9742e87a90ea6166572d61770c"
-url = "https://github.com/prefix-dev/pixi/releases/download/v0.86.0/pixi-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/829033685"
+checksum = "sha256:1228849939ff63824c5747942f3b18afa6d8daca3803eab22e34f7e9a0587420"
+url = "https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/prefix-dev/pixi/releases/assets/880593219"
 provenance = "github-attestations"
 
 [[tools.shellcheck]]
