@@ -2,19 +2,21 @@
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- New Operators can use a different model and effort from project sessions. In Settings → Harnesses, press `o` on a preset to move ◆ there. Press `o` again to follow the regular ★ default.
+- Operators can use a separate default preset (`o` in Settings → Harnesses)
 
 ### Fixed
 
-- Shrinking the terminal no longer cuts off the right side of a Peek.
-- The roster shows Claude Code as blocked when a `PreToolUse` hook asks for confirmation in auto mode.
-- If a harness refuses a message while you archive its recipient, the message no longer stays pending. A new turn that starts in the same millisecond as an archive reopens the session.
-- `session_schedule` rejects impossible dates and requests from archived sessions. Retrying a schedule that already fired no longer reports January 1, 1970. Checking tmux no longer blocks database writes.
-- `snooze off` now clears a snooze even when the session needs your attention.
-- Recall finds new Claude Code subagents even when the parent transcript hasn't changed, skips corrupt or incomplete records, and finds Codex sessions filed across local midnight. Search rejects impossible dates and NUL bytes.
-- `swb_show_file` waits for you to dismiss Neovim 0.13's startup prompt.
+- Fixed Peeks getting clipped after resizing the terminal
+- Fixed Claude Code showing as working while waiting for hook approval
+- Fixed messages getting stuck and new turns staying hidden when archiving a session
+- Fixed `session_schedule` accepting invalid dates and requests from archived sessions
+- Fixed schedule retries reporting 1970 as the next run
+- Fixed `snooze off` failing on sessions that need attention
+- Fixed recall missing new Claude Code subagents or crashing on incomplete transcripts
+- Fixed recall missing Codex sessions across midnight
+- Fixed `swb_show_file` returning early at Neovim 0.13 startup prompts
 
 ## [0.21.1] - 2026-12-09
 
