@@ -67,9 +67,32 @@ export function lines(path: string): unknown[] {
 	return out;
 }
 
+/** Index the last occurrence of each ref in transcript order, cutting physical parent cycles in place. */
+export function forest(entries: Entry[]): Map<string, Entry> {
+	const byRef = new Map<string, Entry>();
+	for (const e of entries) {
+		byRef.delete(e.ref);
+		byRef.set(e.ref, e);
+	}
+	const visitedFrom = new Map<Entry, Entry>();
+	for (const start of byRef.values()) {
+		let current = start;
+		while (!visitedFrom.has(current) && current.parent !== null) {
+			visitedFrom.set(current, start);
+			const parent = byRef.get(current.parent);
+			if (!parent) break;
+			if (visitedFrom.get(parent) === start) {
+				current.parent = null;
+				break;
+			}
+			current = parent;
+		}
+	}
+	return byRef;
+}
+
 /** The entries from the first to `ref`, following parents. */
-export function pathTo(conversation: Conversation, ref: string | null): Entry[] {
-	const byRef = new Map(conversation.entries.map((e) => [e.ref, e]));
+export function pathTo(byRef: Map<string, Entry>, ref: string | null): Entry[] {
 	const path: Entry[] = [];
 	for (let entry = ref === null ? undefined : byRef.get(ref); entry; entry = entry.parent === null ? undefined : byRef.get(entry.parent))
 		path.push(entry);
@@ -78,7 +101,7 @@ export function pathTo(conversation: Conversation, ref: string | null): Entry[] 
 
 /** The branch the session continues from. */
 export function activePath(conversation: Conversation): Entry[] {
-	return pathTo(conversation, conversation.leaf);
+	return pathTo(new Map(conversation.entries.map((e) => [e.ref, e])), conversation.leaf);
 }
 
 /** Text from content that is a string or a list of typed parts, keeping the parts of one type. */

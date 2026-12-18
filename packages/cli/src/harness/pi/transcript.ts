@@ -2,7 +2,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { SwbError } from "../../errors.ts";
-import { type Conversation, type Ending, type Entry, lines, type Part, type Subagent, textOf } from "../../transcripts/conversation.ts";
+import {
+	type Conversation,
+	type Ending,
+	type Entry,
+	forest,
+	lines,
+	type Part,
+	type Subagent,
+	textOf,
+} from "../../transcripts/conversation.ts";
 
 const piAgentDir = (): string => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 
@@ -150,7 +159,7 @@ export function readPi(path: string): Conversation {
 		.slice(1)
 		.filter((e) => e.id !== undefined)
 		.map((e): Entry => ({ ref: e.id as string, parent: e.parentId ?? null, at: e.timestamp ?? null, ...entry(e) }));
-	return { entries, leaf: entries.at(-1)?.ref ?? null, subagents: all.flatMap(subagent) };
+	return { entries: [...forest(entries).values()], leaf: entries.at(-1)?.ref ?? null, subagents: all.flatMap(subagent) };
 }
 
 /** The model and thinking level pi last switched to. */

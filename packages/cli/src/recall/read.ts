@@ -3,7 +3,7 @@ import { harnessName } from "@swb/shared/mailbox";
 import type { ReaderResult, ToolArgs } from "@swb/shared/tools";
 import { displayName, sessionState } from "../derive.ts";
 import { SwbError } from "../errors.ts";
-import { activePath, type Conversation, type Entry } from "../transcripts/conversation.ts";
+import { activePath, type Conversation, type Entry, pathTo } from "../transcripts/conversation.ts";
 import { locateTranscript, readConversation } from "../transcripts/read.ts";
 import { parseQuery } from "./query.ts";
 import { filePatterns, stamp as localStamp, matches } from "./search.ts";
@@ -89,14 +89,7 @@ function conversationOf(t: Target, ref: string | undefined): { conversation: Con
 function indexConversation(conversation: Conversation): ConversationIndex {
 	const byRef = new Map<string, Entry>();
 	for (const e of conversation.entries) byRef.set(e.ref, e);
-	const active: Entry[] = [];
-	for (
-		let entry = conversation.leaf === null ? undefined : byRef.get(conversation.leaf);
-		entry;
-		entry = entry.parent === null ? undefined : byRef.get(entry.parent)
-	)
-		active.push(entry);
-	active.reverse();
+	const active = pathTo(byRef, conversation.leaf);
 	const activeTurnByRef = new Map<string, string | null>();
 	let currentPrompt: string | null = null;
 	for (const e of active) {
@@ -117,12 +110,6 @@ function childrenOf(entries: Entry[]): Map<string | null, Entry[]> {
 		list.push(e);
 	}
 	return children;
-}
-
-function pathIn(byRef: Map<string, Entry>, leafRef: string): Entry[] {
-	const path: Entry[] = [];
-	for (let entry = byRef.get(leafRef); entry; entry = entry.parent === null ? undefined : byRef.get(entry.parent)) path.push(entry);
-	return path.reverse();
 }
 
 function find(idx: ConversationIndex, ref: string): Entry {
@@ -481,7 +468,7 @@ function branchThrough(idx: ConversationIndex, entry: Entry): Entry[] {
 	const children = childrenOf(idx.conversation.entries);
 	let leaf = entry;
 	for (let next = children.get(leaf.ref)?.at(-1); next; next = children.get(leaf.ref)?.at(-1)) leaf = next;
-	return pathIn(idx.byRef, leaf.ref);
+	return pathTo(idx.byRef, leaf.ref);
 }
 
 /** recall_read: entries in order from a ref along its branch, as many as fit, saying where to read on. */
@@ -495,7 +482,7 @@ export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): R
 	let end: number;
 	if (args.to !== undefined) {
 		const to = find(idx, args.to.replace(SUB, "$2"));
-		path = pathIn(idx.byRef, to.ref);
+		path = pathTo(idx.byRef, to.ref);
 		if (!path.some((e) => e.ref === start.ref)) throw new SwbError(`${to.ref} isn't later on ${start.ref}'s branch`);
 		end = path.length - 1;
 	} else {

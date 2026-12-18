@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type Conversation, type Entry, lines, type Part, type Subagent, textOf } from "./conversation.ts";
+import { type Conversation, type Entry, forest, lines, type Part, type Subagent, textOf } from "./conversation.ts";
 
 type ClaudeBlock = { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown };
 type ClaudeEntry = {
@@ -53,10 +53,23 @@ export function readClaude(path: string, sidechain = false): Conversation {
 	const heads = new Map<string, number>();
 	for (const { uuid } of raw) heads.set(uuid.slice(0, 8), (heads.get(uuid.slice(0, 8)) ?? 0) + 1);
 	const refs = new Map(raw.map(({ uuid }) => [uuid, heads.get(uuid.slice(0, 8)) === 1 ? uuid.slice(0, 8) : uuid]));
-	const entries = raw.map((e): Entry => {
-		const parent = e.subtype === "compact_boundary" ? (e.logicalParentUuid ?? e.parentUuid) : e.parentUuid;
-		return { ref: refs.get(e.uuid) as string, parent: (parent && refs.get(parent)) || null, at: e.timestamp ?? null, ...entry(e) };
+	const logicalParents = new Map<Entry, string>();
+	const physical = raw.map((e): Entry => {
+		const ref = refs.get(e.uuid) as string;
+		const parent = e.parentUuid ? (refs.get(e.parentUuid) ?? null) : null;
+		const record = { ref, parent, at: e.timestamp ?? null, ...entry(e) };
+		const logical = e.subtype === "compact_boundary" && e.logicalParentUuid && refs.get(e.logicalParentUuid);
+		if (logical) logicalParents.set(record, logical);
+		return record;
 	});
+	const byRef = forest(physical);
+	// A compacted sidechain can retain the very messages its boundary points to, below that boundary.
+	for (const [boundary, logical] of logicalParents) {
+		let ancestor = byRef.get(logical);
+		while (ancestor && ancestor !== boundary) ancestor = ancestor.parent === null ? undefined : byRef.get(ancestor.parent);
+		if (!ancestor) boundary.parent = logical;
+	}
+	const entries = [...byRef.values()];
 	const parents = new Set(entries.map((e) => e.parent));
 	return { entries, leaf: entries.findLast((e) => !parents.has(e.ref))?.ref ?? null, subagents: sidechain ? [] : claudeSubagents(path) };
 }

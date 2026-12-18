@@ -165,7 +165,7 @@ export function readCodex(path: string, subagent = false): Conversation {
 	const children = new Map<string, string>();
 	let tip: string | null = null;
 	let ref = 0;
-	const histories = new Map<string, { ordinal: number; tip: string | null }[]>();
+	const histories = new Map<string, { ordinal: number; tip: string | null }[] | null>();
 	const listings = new Map<string, string[]>();
 	const list = (dir: string) => {
 		if (!listings.has(dir)) listings.set(dir, existsSync(dir) ? readdirSync(dir) : []);
@@ -178,7 +178,9 @@ export function readCodex(path: string, subagent = false): Conversation {
 	 */
 	const read = (file: string): { ordinal: number; tip: string | null }[] => {
 		const done = histories.get(file);
+		if (done === null) throw new SwbError(`${file}: cycle in rollout history`);
 		if (done) return done;
+		histories.set(file, null);
 		const all = lines(file) as CodexLine[];
 		const meta = all[0]?.type === "session_meta" ? all[0].payload : undefined;
 		const thread = meta?.id as string;

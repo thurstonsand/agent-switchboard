@@ -329,6 +329,48 @@ for (const version of ["v1", "v2"] as const)
 		}
 	});
 
+test("a compacted Claude sidechain retains history without following a logical parent back into its own descendants", () => {
+	s = scenario("recall-reader", "compacted-sidechain", { harnesses: [] });
+	const id = "11111111-2222-3333-4444-555555555555";
+	const dir = join(s.home, ".claude/projects", s.project.replaceAll(/[^A-Za-z0-9]/g, "-"));
+	const subDir = join(dir, id, "subagents");
+	mkdirSync(subDir, { recursive: true });
+	const base = { sessionId: id, cwd: s.project, timestamp: "2026-06-01T10:00:00.000Z" };
+	const prompt = (uuid: string, parentUuid: string | null, content: string) => ({
+		...base,
+		uuid,
+		parentUuid,
+		type: "user",
+		message: { role: "user", content },
+	});
+	const boundary = { ...base, type: "system", subtype: "compact_boundary", parentUuid: null, logicalParentUuid: "kept" };
+	writeFileSync(join(dir, `${id}.jsonl`), JSON.stringify(prompt("main", null, "Find the beacon")));
+	expect(Bun.spawnSync([`${s.bin}/swb`, "adopt", "--all"], { env: s.env, cwd: s.project }).exitCode).toBe(0);
+	writeFileSync(
+		join(subDir, "agent-kept.jsonl"),
+		[
+			{ ...boundary, uuid: "boundary" },
+			prompt("kept", "boundary", "Retained beacon"),
+			{ ...boundary, uuid: "next" },
+			prompt("leaf", "next", "After compaction"),
+		]
+			.map((e) => JSON.stringify({ ...e, isSidechain: true }))
+			.join("\n"),
+	);
+	writeFileSync(
+		join(subDir, "agent-loop.jsonl"),
+		[prompt("root", "last", "Superseded"), prompt("root", "root", "Looping parent"), prompt("last", "root", "Still reachable")]
+			.map((e) => JSON.stringify({ ...e, isSidechain: true }))
+			.join("\n"),
+	);
+	const hits = recall("search", id, { query: "beacon" });
+	expect(hits).toContain('sub:kept/kept · subagent "kept", turn sub:kept/kept');
+	const prompts = (subagent: string) => [...recall("map", id, { subagent }).matchAll(/entries · "(.*)"$/gm)].map((match) => match[1]);
+	expect(prompts("sub:kept/")).toEqual(["Retained beacon", "After compaction"]);
+	expect(prompts("sub:loop/")).toEqual(["Looping parent", "Still reachable"]);
+	expect(recall("map", id, { section: "subagents" })).toContain('sub:loop/ · "loop" · 2 entries');
+});
+
 test("an oversized session with 60 compactions, a 16,000-entry abandoned branch, and 90 subagents stays bounded and navigable", async () => {
 	s = scenario("recall-reader", "oversized-stress", { harnesses: ["codex"] });
 	const id = "11111111-2222-3333-4444-555555555555";
