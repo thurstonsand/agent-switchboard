@@ -3,7 +3,7 @@
 // other sessions as prompts: into the running turn at its next step, or as a new turn when idle.
 //
 // claude plugin validate only accepts `$` passed to top-level functions, so every call goes through one.
-import { LABELS, READER_PROMPT, READER_TOOLS, REPORT_BACK, summarize, TOOLS } from "./tools.js";
+import { LABELS, READER_PROMPT, READER_TOOLS, REPORT_BACK, summarize, TOOLS, WORKTREE_NAMESPACE_DESCRIPTION } from "./tools.js";
 
 // What Claude calls the tools of this plugin's swb MCP server, every swb tool among them.
 const PREFIX = "mcp__plugin_swb_swb__";
@@ -199,6 +199,7 @@ async function readerTool($, tool, e) {
 const line = {
 	managed: false,
 	started: false,
+	worktrees: false,
 	bin: "",
 	host: "",
 	home: "",
@@ -542,6 +543,7 @@ async function begin($) {
 async function connectTools($) {
 	const connected = await $.mcp.connect("swb");
 	if (!connected.isConnected) $.ui.toast(`swb: coordination tools unavailable: ${connected.message}`);
+	line.worktrees = connected.isConnected && (await $.tool.list()).some((tool) => tool.name === `${PREFIX}swb_worktree_list`);
 }
 
 async function draftPath($, id) {
@@ -579,6 +581,21 @@ export function register(on) {
 
 	on("command.run", { command: "mv" }, ($, e) => runMv($, e));
 	on("command.run", { command: "wt" }, ($, e) => runWt($, e));
+
+	// Claude's skillOverrides skips marketplace plugins. An explicit /wt:wt can still expand the unlisted skill.
+	on("prompt.attachment", { type: "skill_listing" }, async (_$, e, next) => {
+		const result = await next(e);
+		if (!line.worktrees || !result.text) return result;
+		return {
+			text: result.text
+				.split("\n")
+				.filter((row) => !row.startsWith("- wt:wt:"))
+				.join("\n"),
+		};
+	});
+	on("skill.prompt", { skill: "wt:wt" }, (_$, e, next) =>
+		line.worktrees && e.pluginName === "wt" ? { text: WORKTREE_NAMESPACE_DESCRIPTION } : next(e),
+	);
 
 	on("agent.offer", { agent: READER }, () => ({ isOffered: false }));
 	// An Operator's model starts no subagents, which the Deck can't see; the Agent tool stays, for session_recall's reader.

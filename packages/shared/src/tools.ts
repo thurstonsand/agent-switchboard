@@ -30,8 +30,9 @@ export type ToolSpec = {
 /** A reader's tools hand it transcript text, which it reads better unescaped than inside JSON. */
 type ReaderSpec = Omit<ToolSpec, "output">;
 
-/** Namespace / MCP instruction blurb for the deferred worktree tools. */
-export const WORKTREE_NAMESPACE_DESCRIPTION = "Git worktree actions. Use instead of raw git worktree commands.";
+/** How every line directs the agent to the deferred worktree tools. */
+export const WORKTREE_NAMESPACE_DESCRIPTION =
+	"For wt or git worktree operations, prefer the session-aware swb_worktree_* tools over shell commands.";
 
 const session = Type.String({ description: "The session's id, the end of its link." });
 const reportBack = Type.Boolean({ description: "Whether it should reply to you." });

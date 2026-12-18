@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { checkoutRoot, type Db, stateDir } from "@swb/shared";
+import { checkoutRoot, type Db, inGitRepo, stateDir } from "@swb/shared";
 import { frame, listen, type Message, markDelivered, pendingFor, unmarkDelivered } from "@swb/shared/mailbox";
 import {
 	endHosting,
@@ -15,6 +15,7 @@ import {
 	startHosting,
 	startTurn,
 } from "@swb/shared/record";
+import { offered } from "@swb/shared/tools";
 import { mark, now, since } from "@swb/shared/trace";
 import { readTranscript } from "../deck/transcript.ts";
 import { endpointUrl, MCP_ENV, toolsReady } from "../endpoint.ts";
@@ -123,6 +124,9 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	// Codex keys trust by the project root, where it looks for the project's own .codex config: the checkout's root.
 	const trust = values.trust ? ["-c", `projects={${JSON.stringify(checkoutRoot(process.cwd()))}={trust_level="trusted"}}`] : [];
 	const operator = values.operator ? codexOperatorConfig().flatMap((value) => ["-c", value]) : [];
+	const skills = offered("swb_worktree_list", process.env, { inGit: inGitRepo(process.cwd()) })
+		? ["-c", 'skills.config=[{name="wt",enabled=false},{name="wt:wt",enabled=false}]']
+		: [];
 	const db = openStore();
 	const transcript = values.resume
 		? (db.get("SELECT transcript FROM sessions WHERE session_id = ?", values.resume)?.transcript as string)
@@ -151,6 +155,7 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 			...codexServerOverrides(endpointUrl(tools), query),
 			...trust,
 			...operator,
+			...skills,
 			...(provider ? ["-c", `model_provider=${JSON.stringify(provider)}`] : []),
 		],
 		{

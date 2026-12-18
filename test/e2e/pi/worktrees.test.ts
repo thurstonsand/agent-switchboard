@@ -213,6 +213,22 @@ test("pi: Esc while a worktree fork that moves the session runs lets the fork fi
 	s.save("escaped.txt", pane(s, id));
 });
 
+test("pi advertises session-aware tools instead of pi-wt's skill only in git", async () => {
+	s = piScenario("worktrees", "pi-wt-skill", { packages: ["@thurstonsand/pi-wt"] });
+	const other = join(s.home, ".pi/agent/skills/other");
+	mkdirSync(other, { recursive: true });
+	writeFileSync(join(other, "SKILL.md"), "---\nname: other\ndescription: unrelated skill\n---\n");
+	await launched(s, "pi", "tools plain");
+	expect(s.signal("context.plain")).toContain("wt/SKILL.md");
+	expect(s.signal("context.plain")).not.toContain("swb_worktree");
+	gitRepo(s, s.project);
+	await launched(s, "pi", "tools repo");
+	expect(s.signal("context.repo")).toContain("other/SKILL.md");
+	expect(s.signal("context.repo")).not.toContain("wt/SKILL.md");
+	expect(s.signal("context.repo")).toContain("swb_worktree");
+	s.save("context.json", s.signal("context.repo"));
+});
+
 test("deferred swb_worktree_* tools are discovered via tool_search/ToolSearch across pi, Claude Code, and Codex, and enforce safety guards", async () => {
 	s = piScenario("worktrees", "agent-worktree-all", { harnesses: ["claude", "codex"] });
 	gitRepo(s, s.project);

@@ -533,7 +533,12 @@ export default function (pi: ExtensionAPI) {
 
 	const guide = launchGuide();
 	pi.on("before_agent_start", (event) => {
-		event.systemPromptOptions.promptGuidelines.push(SESSION_LINKS);
+		const options = event.systemPromptOptions;
+		options.promptGuidelines.push(SESSION_LINKS);
+		if (proc.offers.has("swb_worktree_list")) {
+			options.skills = options.skills.filter((skill) => skill.name !== "wt");
+			options.promptGuidelines.push(WORKTREE_NAMESPACE_DESCRIPTION);
+		}
 	});
 	const namespace: ToolNamespace = {
 		name: "switchboard",

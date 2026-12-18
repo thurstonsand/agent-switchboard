@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sessionId } from "../../packages/shared/src/index.ts";
 import { answered, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
@@ -35,6 +35,67 @@ async function restartedIn(id: string, beforePid: number | undefined, dest: stri
 		what,
 	);
 }
+
+test("Claude Code and Codex replace the standalone wt skill only where worktree tools are offered", async () => {
+	s = scenario("worktrees", "wt-skill", { harnesses: ["claude", "codex"] });
+	const market = join(s.root, "market");
+	mkdirSync(join(market, ".claude-plugin"), { recursive: true });
+	writeFileSync(
+		join(market, ".claude-plugin/marketplace.json"),
+		JSON.stringify({ name: "wt", owner: { name: "test" }, plugins: [{ name: "wt", source: "./wt" }] }),
+	);
+	mkdirSync(join(market, "wt/.claude-plugin"), { recursive: true });
+	writeFileSync(join(market, "wt/.claude-plugin/plugin.json"), JSON.stringify({ name: "wt", version: "1.0.0" }));
+	for (const dir of [join(market, "wt/skills"), join(s.home, ".agents/skills")]) {
+		for (const name of ["wt", "other"]) {
+			mkdirSync(join(dir, name), { recursive: true });
+			writeFileSync(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: standalone-${name}\n---\nmanual-${name}\n`);
+		}
+	}
+	const skills = join(s.home, ".agents/skills");
+	symlinkSync(join(market, "wt/skills/wt"), join(skills, "linked-wt"));
+	mkdirSync(join(skills, "disabled"));
+	writeFileSync(join(skills, "disabled/SKILL.md"), "---\nname: disabled\ndescription: disabled by user\n---\n");
+	appendFileSync(join(s.home, ".codex/config.toml"), '\n[[skills.config]]\nname="disabled"\nenabled=false\n');
+	for (const args of [
+		["marketplace", "add", market],
+		["install", "wt@wt"],
+	]) {
+		const result = Bun.spawnSync([join(s.bin, "claude"), "plugin", ...args], { env: s.env, cwd: s.project });
+		expect(result.exitCode, result.stderr.toString()).toBe(0);
+	}
+	for (const git of [false, true]) {
+		if (git) gitRepo(s, s.project);
+		await Promise.all(
+			(["claude", "codex"] as const).map(async (harness) => {
+				const prompt = `reply ${harness}-${git}`;
+				const { id } = await launched(s, harness, prompt);
+				const context = String(
+					s.requests(harness).find((r) => String(r.context).includes(prompt) && Array.isArray(r.tools) && r.tools.length)?.context,
+				);
+				expect(context.includes("swb_worktree_*")).toBe(git);
+				if (harness === "codex") {
+					expect(context).toContain("other/SKILL.md");
+					expect(context).not.toContain("disabled/SKILL.md");
+					expect(context.includes("- wt: (file:")).toBe(!git);
+					expect(context.includes("- wt:wt: (file:")).toBe(!git);
+				} else {
+					expect(context).toContain("standalone-other");
+					expect(context.includes("standalone-wt")).toBe(!git);
+					const since = type(s, id, "/wt:wt fork example");
+					await settled(s, id, "explicit wt skill", since);
+					const expanded = String(
+						s.requests(harness).findLast((r) => String(r.context).includes(prompt) && String(r.lastText).includes("fork example"))
+							?.lastText,
+					);
+					expect(expanded).toContain("fork example");
+					expect(expanded.includes("swb_worktree")).toBe(git);
+					expect(expanded.includes("manual-wt")).toBe(!git);
+				}
+			}),
+		);
+	}
+});
 
 test("Claude Code native unprefixed /mv and /wt run with 0 LLM tokens", async () => {
 	s = scenario("worktrees", "claude-native-slash", { harnesses: ["claude"] });

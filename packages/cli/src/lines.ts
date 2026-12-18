@@ -5,6 +5,7 @@ import { projectRoot, stateDir } from "@swb/shared";
 import { REPORT_BACK } from "@swb/shared/mailbox";
 // Macros inline the tool schemas as JSON at build time, rather than bundling their TypeBox objects here.
 import { readerPrompt, readerToolsAsJson, summarizeSource, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
+import { WORKTREE_NAMESPACE_DESCRIPTION } from "@swb/shared/tools";
 import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
 // @ts-expect-error: the mod is embedded as text, never imported as a module.
@@ -55,6 +56,7 @@ export const summarize = ${summarizeSource()};
 export const READER_TOOLS = ${JSON.stringify(readerToolsAsJson(), null, "\t")};
 export const READER_PROMPT = ${JSON.stringify(readerPrompt())};
 export const REPORT_BACK = ${JSON.stringify(REPORT_BACK)};
+export const WORKTREE_NAMESPACE_DESCRIPTION = ${JSON.stringify(WORKTREE_NAMESPACE_DESCRIPTION)};
 `,
 	);
 	return dir;

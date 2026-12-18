@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When `swb` offers worktree tools, agents get directions to use them instead of the standalone `wt` skill, which could tell them to ask you to run `/wt` yourself
+
 ## [0.21.3] - 2026-12-17
 
 ### Changed
