@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.4] - 2026-12-18
+
 ### Fixed
 
 - Fixed `swb` consuming unbounded memory while indexing or searching Claude Code conversations: after compaction, a message could point back to one of its own descendants, causing `swb` to read the same messages indefinitely
