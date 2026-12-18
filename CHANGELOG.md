@@ -4,9 +4,8 @@
 
 ### Fixed
 
-- Fixed `swb` running out of memory while indexing or searching a compacted Claude Code conversation
-- Fixed recall skipping messages Claude Code kept when you summarized part of a conversation with `/rewind`
-- When `swb` offers worktree tools, agents get directions to use them instead of the standalone `wt` skill, which could tell them to ask you to run `/wt` yourself
+- Fixed `swb` consuming unbounded memory while indexing or searching Claude Code conversations: after compaction, a message could point back to one of its own descendants, causing `swb` to read the same messages indefinitely
+- Fixed agents asking you to run `/wt` yourself when they could create or switch worktrees directly. When `swb` provides worktree tools, agents get instructions to use them instead of the standalone `wt` skill
 
 ## [0.21.3] - 2026-12-17
 
