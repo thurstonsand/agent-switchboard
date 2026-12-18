@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CodexClient } from "../../packages/cli/src/codex/client.ts";
-import { host, launched, pane, recalled, settled, subagentDone, type } from "./harness/agents.ts";
+import { host, launched, pane, recalled, replied, settled, subagentDone, type } from "./harness/agents.ts";
 import { cursorTo, entry } from "./harness/deck.ts";
 import { budgets, codexFeature, type Scenario, scenario, until } from "./harness/index.ts";
 
@@ -329,12 +329,39 @@ for (const version of ["v1", "v2"] as const)
 		}
 	});
 
-test("a compacted Claude sidechain retains history without following a logical parent back into its own descendants", () => {
-	s = scenario("recall-reader", "compacted-sidechain", { harnesses: [] });
+test("Claude /rewind preserves turns on either side of a summary across successive compactions", async () => {
+	s = scenario("recall-reader", "rewind", { harnesses: ["claude"] });
+	const { id } = await launched(s, "claude", "reply SWB-first");
+	const send = (marker: string) => replied(s, id, marker, marker, type(s, id, `reply ${marker}`));
+	await send("SWB-second");
+	await send("SWB-third");
+	const keys = (...keys: string[]) => s.tmux(s.servers.sessions, "send-keys", "-t", s.pane(host(s, id)), ...keys);
+	const waitFor = (text: string) => until(() => pane(s, id).includes(text), budgets.ready, text);
+	const rewind = async (direction: "up to" | "from") => {
+		type(s, id, "/rewind");
+		await waitFor("(current)");
+		keys("Up", "Up", "Enter");
+		await waitFor(`Summarize ${direction} here`);
+		keys(direction === "up to" ? "3" : "2");
+		await waitFor(direction === "up to" ? "Conversation summarized" : "messages from this point");
+	};
+	const turns = () => [...recall("map", id, {}).matchAll(/compaction |"reply SWB-(\w+)"/g)].map((m) => m[1] ?? "summary");
+	await rewind("up to");
+	await send("SWB-fourth");
+	expect(turns()).toEqual(["first", "summary", "second", "third", "fourth"]);
+	await rewind("from");
+	keys("C-u");
+	type(s, id, "reply SWB-fifth");
+	await until(() => recall("map", id, {}).includes("SWB-fifth"), budgets.ready, "the prompt after the second rewind");
+	expect(turns()).toEqual(["first", "summary", "second", "summary", "fifth"]);
+	expect(recall("search", id, { query: "fourth" })).toContain("SWB-**fourth**");
+});
+
+function claudeTranscript(name: string) {
+	s = scenario("recall-reader", name, { harnesses: [] });
 	const id = "11111111-2222-3333-4444-555555555555";
 	const dir = join(s.home, ".claude/projects", s.project.replaceAll(/[^A-Za-z0-9]/g, "-"));
-	const subDir = join(dir, id, "subagents");
-	mkdirSync(subDir, { recursive: true });
+	mkdirSync(dir, { recursive: true });
 	const base = { sessionId: id, cwd: s.project, timestamp: "2026-06-01T10:00:00.000Z" };
 	const prompt = (uuid: string, parentUuid: string | null, content: string) => ({
 		...base,
@@ -343,9 +370,60 @@ test("a compacted Claude sidechain retains history without following a logical p
 		type: "user",
 		message: { role: "user", content },
 	});
+	const adopt = (rows: unknown[]) => {
+		writeFileSync(join(dir, `${id}.jsonl`), rows.map((row) => JSON.stringify(row)).join("\n"));
+		expect(Bun.spawnSync([`${s.bin}/swb`, "adopt", "--all"], { env: s.env, cwd: s.project }).exitCode).toBe(0);
+	};
+	return { id, dir, base, prompt, adopt };
+}
+
+test("Claude recall splices a legacy segment, then prefers the explicit list over the next segment", () => {
+	const { id, base, prompt, adopt } = claudeTranscript("preserved-suffix");
+	const boundary = { ...base, type: "system", subtype: "compact_boundary", parentUuid: null };
+	adopt([
+		prompt("a", null, "Before"),
+		prompt("b", "a", "Kept beacon"),
+		prompt("c", "b", "Also kept"),
+		{
+			...boundary,
+			uuid: "cut",
+			logicalParentUuid: "a",
+			compactMetadata: { preservedSegment: { headUuid: "b", tailUuid: "c", anchorUuid: "summary" } },
+		},
+		{ ...prompt("summary", "cut", "Before summarized"), isCompactSummary: true },
+		prompt("omit", "summary", "Not in the explicit list"),
+		prompt("d", "omit", "Between"),
+		{
+			...boundary,
+			uuid: "again",
+			logicalParentUuid: "b",
+			compactMetadata: {
+				preservedSegment: { headUuid: "c", tailUuid: "d", anchorUuid: "second" },
+				preservedMessages: { anchorUuid: "second", uuids: ["c", "d"] },
+			},
+		},
+		{ ...prompt("second", "again", "Beacon summarized"), isCompactSummary: true },
+		prompt("e", "second", "After"),
+	]);
+	const map = recall("map", id, {});
+	expect([...map.matchAll(/^- \[\d+\] (.*?) ·/gm)].map((m) => m[1])).toEqual([
+		"a",
+		"compaction summary",
+		"b",
+		"compaction second",
+		"c",
+		"d",
+		"e",
+	]);
+	expect(recall("search", id, { query: "beacon" })).toContain("b · turn b");
+});
+
+test("a compacted Claude sidechain retains history without following a logical parent back into its own descendants", () => {
+	const { id, dir, base, prompt, adopt } = claudeTranscript("compacted-sidechain");
+	const subDir = join(dir, id, "subagents");
+	mkdirSync(subDir, { recursive: true });
 	const boundary = { ...base, type: "system", subtype: "compact_boundary", parentUuid: null, logicalParentUuid: "kept" };
-	writeFileSync(join(dir, `${id}.jsonl`), JSON.stringify(prompt("main", null, "Find the beacon")));
-	expect(Bun.spawnSync([`${s.bin}/swb`, "adopt", "--all"], { env: s.env, cwd: s.project }).exitCode).toBe(0);
+	adopt([prompt("main", null, "Find the beacon")]);
 	writeFileSync(
 		join(subDir, "agent-kept.jsonl"),
 		[

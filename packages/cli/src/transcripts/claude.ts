@@ -9,6 +9,10 @@ type ClaudeEntry = {
 	uuid?: string;
 	parentUuid?: string | null;
 	logicalParentUuid?: string;
+	compactMetadata?: {
+		preservedMessages?: { anchorUuid: string; uuids: string[] };
+		preservedSegment?: { anchorUuid: string; headUuid: string; tailUuid: string };
+	};
 	timestamp?: string;
 	isSidechain?: boolean;
 	isMeta?: boolean;
@@ -42,6 +46,44 @@ function entry(e: ClaudeEntry): Pick<Entry, "role" | "parts" | "ending"> {
 	return { role: text.length === 0 && results.length > 0 ? "tool" : "user", parts: [...text, ...results], ending: null };
 }
 
+/** Older compactions name a contiguous range. Newer ones list the kept messages in resume order. */
+function preserved(meta: ClaudeEntry["compactMetadata"], byId: Map<string, Entry>) {
+	if (meta?.preservedMessages) return meta.preservedMessages;
+	const segment = meta?.preservedSegment;
+	if (!segment) return;
+	const uuids: string[] = [];
+	for (let e = byId.get(segment.tailUuid); e; e = e.parent === null ? undefined : byId.get(e.parent)) {
+		uuids.push(e.ref);
+		if (e.ref === segment.headUuid) return { anchorUuid: segment.anchorUuid, uuids: uuids.reverse() };
+	}
+}
+
+/** Insert the kept messages after the boundary (prefix) or summary (suffix), before its existing children. */
+function splicePreserved(byId: Map<string, Entry>, { anchorUuid, uuids }: { anchorUuid: string; uuids: string[] }, logical: string | null) {
+	const anchor = byId.get(anchorUuid);
+	const tail = uuids.at(-1);
+	const kept = new Set(uuids);
+	if (!anchor || !tail || kept.size !== uuids.length) return logical;
+	for (let e: Entry | undefined = anchor; e; e = e.parent === null ? undefined : byId.get(e.parent)) {
+		if (kept.has(e.ref)) return logical;
+	}
+	const messages: Entry[] = [];
+	for (const uuid of uuids) {
+		const message = byId.get(uuid);
+		if (!message) return logical;
+		messages.push(message);
+	}
+	// A prefix's logical parent is its own tail. Keep the history preceding it instead.
+	if (logical && kept.has(logical)) logical = messages[0]?.parent ?? null;
+	for (const e of byId.values()) if (e.parent === anchorUuid && !kept.has(e.ref)) e.parent = tail;
+	let previous = anchorUuid;
+	for (const message of messages) {
+		message.parent = previous;
+		previous = message.ref;
+	}
+	return logical;
+}
+
 /**
  * Claude Code: entries link by parentUuid, and a compaction's boundary by logicalParentUuid to the history it
  * summarized. The session continues from the last leaf, not simply the last line: a conversation Claude Code writes as
@@ -52,24 +94,29 @@ export function readClaude(path: string, sidechain = false): Conversation {
 	const raw = (lines(path) as (ClaudeEntry & { uuid: string })[]).filter((e) => e.uuid && Boolean(e.isSidechain) === sidechain);
 	const heads = new Map<string, number>();
 	for (const { uuid } of raw) heads.set(uuid.slice(0, 8), (heads.get(uuid.slice(0, 8)) ?? 0) + 1);
-	const refs = new Map(raw.map(({ uuid }) => [uuid, heads.get(uuid.slice(0, 8)) === 1 ? uuid.slice(0, 8) : uuid]));
-	const logicalParents = new Map<Entry, string>();
+	const boundaries = new Map<Entry, ClaudeEntry>();
 	const physical = raw.map((e): Entry => {
-		const ref = refs.get(e.uuid) as string;
-		const parent = e.parentUuid ? (refs.get(e.parentUuid) ?? null) : null;
-		const record = { ref, parent, at: e.timestamp ?? null, ...entry(e) };
-		const logical = e.subtype === "compact_boundary" && e.logicalParentUuid && refs.get(e.logicalParentUuid);
-		if (logical) logicalParents.set(record, logical);
+		const record = { ref: e.uuid, parent: e.parentUuid ?? null, at: e.timestamp ?? null, ...entry(e) };
+		if (e.subtype === "compact_boundary") boundaries.set(record, e);
 		return record;
 	});
-	const byRef = forest(physical);
-	// A compacted sidechain can retain the very messages its boundary points to, below that boundary.
-	for (const [boundary, logical] of logicalParents) {
-		let ancestor = byRef.get(logical);
-		while (ancestor && ancestor !== boundary) ancestor = ancestor.parent === null ? undefined : byRef.get(ancestor.parent);
+	const byId = forest(physical);
+	for (const [boundary, { logicalParentUuid, compactMetadata }] of boundaries) {
+		if (byId.get(boundary.ref) !== boundary) continue;
+		const keep = preserved(compactMetadata, byId);
+		const logical = keep ? splicePreserved(byId, keep, logicalParentUuid ?? null) : logicalParentUuid;
+		// A compacted sidechain can retain the very messages its boundary points to, below that boundary.
+		if (!logical || !byId.has(logical)) continue;
+		let ancestor = byId.get(logical);
+		while (ancestor && ancestor !== boundary) ancestor = ancestor.parent === null ? undefined : byId.get(ancestor.parent);
 		if (!ancestor) boundary.parent = logical;
 	}
-	const entries = [...byRef.values()];
+	const ref = (uuid: string) => (heads.get(uuid.slice(0, 8)) === 1 ? uuid.slice(0, 8) : uuid);
+	const entries = [...byId.values()];
+	for (const e of entries) {
+		e.ref = ref(e.ref);
+		e.parent = e.parent && byId.has(e.parent) ? ref(e.parent) : null;
+	}
 	const parents = new Set(entries.map((e) => e.parent));
 	return { entries, leaf: entries.findLast((e) => !parents.has(e.ref))?.ref ?? null, subagents: sidechain ? [] : claudeSubagents(path) };
 }
