@@ -8,7 +8,13 @@ Sessions run headless in a dedicated tmux server. `swb` opens a Deck: a roster o
 
 `swb` needs tmux 3.8 or newer. Its pi line requires Pi 1.8.0 or newer.
 
-1. The `swb` binary, for linux-x64 or darwin-arm64, from the [latest release](https://github.com/thurstonsand/agent-switchboard/releases/latest), or with mise:
+1. Install `swb` on Linux x64 or Apple Silicon with Homebrew (includes tmux):
+
+   ```sh
+   brew install thurstonsand/tap/swb
+   ```
+
+   Or download the binary from the [latest release](https://github.com/thurstonsand/agent-switchboard/releases/latest) or use mise:
 
    ```sh
    mise use -g github:thurstonsand/agent-switchboard

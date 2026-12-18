@@ -1,0 +1,64 @@
+name: Update Homebrew tap
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      HOMEBREW_TAP_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swb-homebrew
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thurstonsand/homebrew-tap
+          persist-credentials: false
+
+      - name: Update swb to the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<< "$release")
+          if [[ $GITHUB_REF_TYPE == tag && $tag != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Expected $GITHUB_REF_NAME, but the latest release is $tag."
+            exit 1
+          fi
+          formula=Formula/swb.rb
+          for asset in swb-darwin-arm64 swb-linux-x64; do
+            sha=$(jq -er --arg name "$asset" '
+              .assets[] | select(.name == $name) | .digest
+              | select(test("^sha256:[a-f0-9]{64}$")) | ltrimstr("sha256:")
+            ' <<< "$release")
+            sed -i "/\/$asset\"$/ { s|/download/v[^/]*/|/download/$tag/|; n; s|sha256 .*|sha256 \"$sha\"|; }" "$formula"
+            grep -F -A1 "/download/$tag/$asset\"" "$formula" | grep -F "sha256 \"$sha\""
+          done
+
+          if git diff --quiet -- "$formula"; then
+            echo "swb is already at $tag."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "swb ${tag#v}" -- "$formula"
+
+      - name: Push the formula with the tap deploy key
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k' EXIT
+          ssh-add - <<< "$TAP_KEY"
+          git push git@github.com:thurstonsand/homebrew-tap.git HEAD:main

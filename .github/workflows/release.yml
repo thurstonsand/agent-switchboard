@@ -82,3 +82,12 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "$OUT/swb-linux-x64" "$OUT/swb-darwin-arm64" \
             --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/homebrew.yml
+    secrets:
+      HOMEBREW_TAP_PRIVATE_KEY: ${{ secrets.HOMEBREW_TAP_PRIVATE_KEY }}
