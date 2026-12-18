@@ -12,13 +12,11 @@ import {
 	type Subagent,
 	textOf,
 } from "../../transcripts/conversation.ts";
-
-const piAgentDir = (): string => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
+import { piAgentDir, readPiSettings } from "./settings.ts";
 
 function settingsSessionDir(file: string): string | undefined {
-	if (!existsSync(file)) return undefined;
 	try {
-		return (JSON.parse(readFileSync(file, "utf8")) as { sessionDir?: string }).sessionDir;
+		return (readPiSettings(file) as { sessionDir?: string } | null)?.sessionDir;
 	} catch {
 		return undefined;
 	}

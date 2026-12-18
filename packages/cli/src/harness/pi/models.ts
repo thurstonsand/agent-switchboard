@@ -1,12 +1,11 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { EFFORTS, type Effort } from "../../config.ts";
-import { type Model, readJson, shell } from "../../harnesses.ts";
+import { type Model, shell } from "../../harnesses.ts";
 import { HARNESS } from "../index.ts";
+import { piAgentDir, readPiSettings } from "./settings.ts";
 
 function piSettings(): Record<string, unknown> {
-	const dir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-	return readJson(join(dir, "settings.json")) ?? {};
+	return readPiSettings(join(piAgentDir(), "settings.json")) ?? {};
 }
 
 /** pi's catalog, from `pi --list-models`: every model a provider it's logged into offers. */

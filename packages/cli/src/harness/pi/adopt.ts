@@ -1,16 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type Adoptable, type AdoptEntry, hasTurn, type Skip, scan, timestamps } from "../../commands/adopt.ts";
 import { SwbError } from "../../errors.ts";
+import { piAgentDir, readPiSettings } from "./settings.ts";
 import { readPi } from "./transcript.ts";
-
-const agentDir = (): string => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 
 const expand = (dir: string): string => resolve(dir.replace(/^~(?=$|\/)/, homedir()));
 
 function settingsSessionDir(file: string): string | undefined {
-	return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { sessionDir?: string }).sessionDir : undefined;
+	return (readPiSettings(file) as { sessionDir?: string } | null)?.sessionDir;
 }
 
 /** The directory `pi --session-id` searches for a session started in cwd; mirrors pi's resolution chain. */
@@ -18,14 +17,14 @@ function piSessionDir(cwd: string): string {
 	const custom =
 		process.env.PI_CODING_AGENT_SESSION_DIR ??
 		settingsSessionDir(join(cwd, ".pi/settings.json")) ??
-		settingsSessionDir(join(agentDir(), "settings.json"));
-	return custom ? expand(custom) : join(agentDir(), "sessions", `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`);
+		settingsSessionDir(join(piAgentDir(), "settings.json"));
+	return custom ? expand(custom) : join(piAgentDir(), "sessions", `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`);
 }
 
 /** Where pi keeps sessions: its own directory, and any it's set to use instead. */
 function piRoots(): string[] {
-	const custom = process.env.PI_CODING_AGENT_SESSION_DIR ?? settingsSessionDir(join(agentDir(), "settings.json"));
-	return [join(agentDir(), "sessions"), ...(custom ? [expand(custom)] : [])];
+	const custom = process.env.PI_CODING_AGENT_SESSION_DIR ?? settingsSessionDir(join(piAgentDir(), "settings.json"));
+	return [join(piAgentDir(), "sessions"), ...(custom ? [expand(custom)] : [])];
 }
 
 /** pi's transcripts, by the id after the last underscore in each file's name. */

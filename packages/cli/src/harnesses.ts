@@ -115,15 +115,6 @@ async function detect(harness: Harness): Promise<HarnessStatus> {
 	return { version, problem: null };
 }
 
-export function readJson(path: string): Record<string, unknown> | null {
-	try {
-		return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-		throw new Error(`${path}: ${(error as Error).message}`);
-	}
-}
-
 /**
  * Starts a harness's own server through the login shell, writes it `lines`, and returns the first line it writes back
  * that `pick` takes. The server answers and then waits for more, so once that line is in its input ends, and it exits
