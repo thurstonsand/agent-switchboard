@@ -78,7 +78,7 @@ export function movePiTranscript(path: string, newCwd: string): string {
 	return newPath;
 }
 
-type PiBlock = { type?: string; text?: string; id?: string; name?: string; arguments?: unknown };
+type PiBlock = { type?: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown };
 type PiMessage = {
 	role: string;
 	content: unknown;
@@ -117,6 +117,7 @@ function message(m: PiMessage): Pick<Entry, "role" | "parts" | "ending"> {
 			const blocks = Array.isArray(m.content) ? (m.content as PiBlock[]) : [{ type: "text", text: String(m.content) }];
 			const parts = blocks.flatMap((block): Part[] => {
 				if (block.type === "text") return text(block.text ?? "");
+				if (block.type === "thinking" && block.thinking) return [{ type: "thinking", text: block.thinking }];
 				if (block.type === "toolCall") return [{ type: "call", id: block.id ?? null, name: block.name ?? "tool", args: block.arguments }];
 				return [];
 			});

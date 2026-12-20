@@ -288,12 +288,12 @@ export async function cardEndings(s: Scenario, harness: Harness): Promise<void> 
 
 /** A session's conversation as session_recall's reader reads it: from its first entry, or as `args` say. */
 export function recalled(s: Scenario, id: string, args: Record<string, unknown> = {}): string {
-	const run = Bun.spawnSync([`${s.bin}/swb`, "recall", "read", id], {
+	const run = Bun.spawnSync([`${s.bin}/swb`, "recall", "skim", id], {
 		env: s.env,
 		cwd: s.project,
 		stdin: Buffer.from(JSON.stringify(args)),
 	});
-	if (run.exitCode !== 0) throw new Error(`swb recall read ${id}: ${run.stderr.toString()}`);
+	if (run.exitCode !== 0) throw new Error(`swb recall skim ${id}: ${run.stderr.toString()}`);
 	return (JSON.parse(run.stdout.toString()) as { text: string }).text;
 }
 

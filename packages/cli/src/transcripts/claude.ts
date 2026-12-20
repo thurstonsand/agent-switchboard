@@ -2,7 +2,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type Conversation, type Entry, forest, lines, type Part, type Subagent, textOf } from "./conversation.ts";
 
-type ClaudeBlock = { type?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown };
+type ClaudeBlock = {
+	type?: string;
+	thinking?: string;
+	id?: string;
+	name?: string;
+	input?: unknown;
+	tool_use_id?: string;
+	content?: unknown;
+};
 type ClaudeEntry = {
 	type?: string;
 	subtype?: string;
@@ -31,10 +39,11 @@ function entry(e: ClaudeEntry): Pick<Entry, "role" | "parts" | "ending"> {
 	const blocks = Array.isArray(e.message.content) ? (e.message.content as ClaudeBlock[]) : [];
 	if (e.isApiErrorMessage) return { role: "agent", parts: [], ending: { kind: "error", message: body.replace(/^API Error: /, "") } };
 	if (e.type === "assistant") {
+		const thinking = blocks.flatMap((b): Part[] => (b.type === "thinking" && b.thinking ? [{ type: "thinking", text: b.thinking }] : []));
 		const calls = blocks.flatMap((b): Part[] =>
 			b.type === "tool_use" ? [{ type: "call", id: b.id ?? null, name: b.name ?? "tool", args: b.input }] : [],
 		);
-		return { role: e.isMeta ? "context" : "agent", parts: [...text, ...calls], ending: null };
+		return { role: e.isMeta ? "context" : "agent", parts: [...thinking, ...text, ...calls], ending: null };
 	}
 	if (e.isCompactSummary) return { role: "compaction", parts: text, ending: null };
 	if (body.startsWith(CLAUDE_STOPPED)) return { role: "user", parts: [], ending: { kind: "stopped" } };

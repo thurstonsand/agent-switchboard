@@ -49,6 +49,7 @@ function extract(conversation: Conversation, cwd: string): { chunks: Chunk[]; to
 	const chunks: Chunk[] = [];
 	const touches: Touch[] = [];
 	const kindOf = (entry: Entry, part: Part): string | null => {
+		if (part.type === "thinking") return null;
 		if (part.type === "call") return "call";
 		if (part.type === "result") return "result";
 		if (entry.role === "user" || entry.role === "agent") return entry.role;

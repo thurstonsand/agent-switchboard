@@ -419,77 +419,128 @@ export const ASKED: ToolResult<"swb_ask_user"> = {
 export const READER_TOOLS = {
 	recall_map: {
 		label: "Map session",
+		promptSnippet: "Inspect target session structure",
 		description:
-			"Browse the session's structure in pages: its active-branch turns and compaction/branch summaries, its abandoned branches, or its subagents.",
+			"Browse the session's structure in pages: active turns and summaries, spans between forks and summaries, abandoned branches, or subagents.",
 		guidelines: [
-			"Use recall_map when you need session structure, chronology, abandoned branches, subagent ids, or when recall_search misses. Negative offset counts back from the end (e.g. -10 for the last 10).",
+			"Use recall_map when you need session structure, fork/branch topology, compaction or branch-summary refs, subagent ids, or when recall_search is unavailable.",
+			"Pass a negative offset to recall_map (e.g. -10) to list the most recent items.",
+			"Use recall_read on a compaction or branch-summary ref from recall_map to read its summary.",
 		],
 		parameters: Type.Object({
 			section: Type.Optional(
-				Type.Enum(["turns", "branches", "subagents"], {
-					description: '"turns" (default): active-branch turns and summaries; "branches": abandoned branches; "subagents": subagents.',
+				Type.Enum(["turns", "spans", "branches", "subagents"], {
+					description: "Section to browse (default: turns). Use spans for start and end refs.",
 				}),
 			),
 			offset: Type.Optional(
 				Type.Integer({
-					description: "0-based item index to start from (default 0). Negative values count back from the end (e.g. -10).",
+					description: "0-based item index to start from (default: 0). Negative values count back from the end (e.g. -10).",
 				}),
 			),
 			limit: Type.Optional(
 				Type.Integer({
 					minimum: 1,
 					maximum: 100,
-					description: "Maximum items to return (default 40, max 100).",
+					description: "Maximum items to return (default: 40, max: 100).",
 				}),
 			),
 			subagent: Type.Optional(
 				Type.String({
 					minLength: 1,
-					description: "A subagent id (with or without sub: prefix) to map its own turns or branches.",
+					description: "A subagent id (with or without sub: prefix) to map its own turns, spans or branches.",
 				}),
 			),
 		}),
 		readOnly: true,
 	},
 	recall_search: {
-		label: "Search session",
+		label: "Search target session",
+		promptSnippet: "Search target session",
 		description:
-			"Search the session's conversation, its subagents' included, for entries that say something: each hit's ref, time, who said it, where it sits, its size, and the passage that matched.",
+			"Search the target session, including subagents, for a topic and return entries ranked by relevance. Covers conversation text, summaries, tool calls, and the start of each tool result.",
 		guidelines: [
-			'Plain words must all appear, each as a word or its start; "quoted phrases" match exactly; OR, -word, and parentheses narrow it. after: and before: take a date, an ISO 8601 time, or a duration ago (P7D); file:PATH lists where the session read or changed a file.',
+			"Use recall_search to find where something was discussed when you don't know its exact wording; results are sorted best-first by relevance.",
 		],
 		parameters: Type.Object({
-			query: Type.String({ description: "Words, phrases, and filters." }),
-			limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "How many hits to list; 20 by default." })),
+			query: Type.String({
+				description:
+					"Use plain adjacent terms for normal search within the target session. Supports quoted phrases, AND/OR/NOT, parentheses, and -term negation when matching needs to be stricter. after: and before: take a date, an ISO 8601 time, or a duration ago (P7D); file:PATH lists where the session read or changed a file.",
+			}),
+			limit: Type.Optional(
+				Type.Integer({ minimum: 1, maximum: 50, description: "Maximum number of hits to return (default: 20, max: 50)." }),
+			),
 		}),
 		readOnly: true,
 	},
-	recall_read: {
-		label: "Read session",
-		description:
-			"Read the session's entries in order, from one ref along its branch: prompts, replies, tool calls and their results, summaries, and how a turn ended. trimmed cuts long ones short; whole reads them whole.",
-		guidelines: [],
+	recall_grep: {
+		label: "Grep target session",
+		promptSnippet: "Grep target session entries",
+		description: "Search the full text of target session entries for a pattern. Returns matching lines with entry refs and line numbers.",
+		guidelines: [
+			"Use recall_grep to find exact text anywhere in the session, such as an identifier, error message, or command output deep inside a tool result.",
+			"Pass a recall_grep match's ref and line number to recall_read as ref and offset.",
+		],
 		parameters: Type.Object({
+			pattern: Type.String({ description: "Search pattern (regex or literal string)" }),
 			ref: Type.Optional(
-				Type.String({ description: "The entry to start at, or its first few characters; the session's first by default." }),
+				Type.String({ minLength: 1, description: "Entry or sub:<id>/ to search (default: every entry including subagents)." }),
 			),
-			to: Type.Optional(Type.String({ description: "The entry to stop at, later on the same branch." })),
-			before: Type.Optional(Type.Integer({ minimum: 0, maximum: 100, description: "Entries to include before ref." })),
+			ignore_case: Type.Optional(Type.Boolean({ description: "Case-insensitive search (default: false)." })),
+			literal: Type.Optional(Type.Boolean({ description: "Treat pattern as literal string instead of regex (default: false)." })),
+			context: Type.Optional(
+				Type.Integer({ minimum: 0, description: "Number of lines to show before and after each match (default: 0)." }),
+			),
+			limit: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum number of matches to return (default: 100)." })),
+		}),
+		readOnly: true,
+	},
+	recall_skim: {
+		label: "Skim target session entries",
+		promptSnippet: "Skim target session entries",
+		description:
+			"Skim target session entries along a path, starting at an entry ref. Conversation text is shown in full; thinking, tool calls, tool results, and harness context are shortened to previews with the full entry size.",
+		guidelines: [
+			"Use recall_skim to see a span or the context around an entry; pass either to or before/after, not both.",
+			"Pass a later connected span's end ref as recall_skim's to to skim across spans.",
+		],
+		parameters: Type.Object({
+			ref: Type.Optional(Type.String({ minLength: 1, description: "Starting entry ref or unique prefix (default: first active entry)." })),
+			to: Type.Optional(
+				Type.String({
+					minLength: 1,
+					description: "Last entry to include, along the path from ref (default: end of ref's span, or active branch end without ref).",
+				}),
+			),
+			before: Type.Optional(
+				Type.Integer({ minimum: 0, maximum: 100, description: "Entries before ref to include, within its span (default: 0)." }),
+			),
 			after: Type.Optional(
-				Type.Integer({ minimum: 0, maximum: 500, description: "Entries to read after ref; as many as fit by default." }),
-			),
-			tool_output: Type.Optional(
-				Type.Enum(["trimmed", "whole"], {
-					description: "trimmed (the default) cuts tool calls, their results, and harness context short; whole reads them whole.",
+				Type.Integer({
+					minimum: 0,
+					maximum: 500,
+					description: "Entries after ref to include, within its span (default: 0 when before is set).",
 				}),
 			),
 		}),
 		readOnly: true,
 	},
-} satisfies Record<string, ReaderSpec>;
+	recall_read: {
+		label: "Read target session entry",
+		promptSnippet: "Read a target session entry",
+		description: "Read the contents of a target session entry.",
+		guidelines: ["Use recall_read to see an entry in full, such as one whose recall_skim or recall_search preview was shortened."],
+		parameters: Type.Object({
+			ref: Type.String({ minLength: 1, description: "Entry ref or unique prefix." }),
+			offset: Type.Optional(Type.Integer({ minimum: 1, description: "Line number to start reading from (1-indexed, default: 1)." })),
+			limit: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum number of lines to read." })),
+		}),
+		readOnly: true,
+	},
+} satisfies Record<string, ReaderSpec & { promptSnippet: string }>;
 
 /** The reader's instructions, the same in every harness; its first message, which swb writes, introduces the session. */
-export const READER_PROMPT = `You answer one question about another session's conversation, for the session that asked. Your first message has the question and a brief overview of that session: its size, counts, and active-branch anchors. Find what bears on the question with recall_search, inspect structure (turns, compactions, abandoned branches, subagents) on demand with recall_map when needed, read entries with recall_read, then answer.
+export const READER_PROMPT = `You answer one question about another session's conversation, for the session that asked. Your first message has the question and a brief overview of that session. Use recall_search to locate topics and decisions and recall_grep to locate exact text such as identifiers, errors, or command output, then use recall_skim for the surrounding entries and recall_read to read one in full.
 
 Rules:
 - A compaction or branch summary is a way to find what happened, not evidence of it. Read the entries it stands for before you rely on it.

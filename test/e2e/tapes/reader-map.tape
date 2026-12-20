@@ -12,8 +12,12 @@ Sleep 1.5s
 Type `echo '{"query":"beacon"}' | swb recall search $P | jq -r .text` Sleep 400ms Enter
 Wait+Screen /Hits, best first/
 Sleep 1.5s
-Type `R=$(echo '{"query":"beacon"}' | swb recall search $P | jq -r .text | grep -o 'sub:[^ ]*' | head -1); echo "{\"ref\":\"$R\",\"before\":10}" | swb recall read $P | jq -r .text` Sleep 400ms Enter
-Wait+Screen /beacon at/
+Type `echo '{"pattern":"^The beacon at"}' | swb recall grep $P | jq -r .text | tee hit` Sleep 400ms Enter
+Wait+Screen /: The beacon at/
+Type `R=$(cut -d: -f1-2 hit); N=$(cut -d: -f3 hit)` Enter
+Type `echo "{\"ref\":\"$R\",\"before\":1}" | swb recall skim $P | jq -r .text` Sleep 400ms Enter
+Type `echo "{\"ref\":\"$R\",\"offset\":$N}" | swb recall read $P | jq -r '"Read: " + .text'` Sleep 400ms Enter
+Wait+Screen /Read: The beacon at/
 Sleep 2s
 Screenshot ../artifacts/phase6/videos/reader-map.png
 Sleep 1s

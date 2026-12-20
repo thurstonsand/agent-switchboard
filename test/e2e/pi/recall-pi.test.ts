@@ -82,7 +82,17 @@ test("pi session_recall reads a live and archived pi conversation in an isolated
 	// It searches, reads, then answers.
 	expect(reader).toHaveLength(3);
 	for (const request of reader) {
-		expect(request.tools.sort()).toEqual(["find", "grep", "ls", "read", "recall_map", "recall_read", "recall_search"]);
+		expect(request.tools.sort()).toEqual([
+			"find",
+			"grep",
+			"ls",
+			"read",
+			"recall_grep",
+			"recall_map",
+			"recall_read",
+			"recall_search",
+			"recall_skim",
+		]);
 		expect(request.model).toBe("faux/faux-1");
 		expect(request.thinking).toBe("high");
 		expect(request.pid).toBe(parent.pid);

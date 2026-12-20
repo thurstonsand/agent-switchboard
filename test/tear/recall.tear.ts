@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, type Choice, choice, host, test } from "@anomaly/tear/mbt";
 import { parseQuery } from "../../packages/cli/src/recall/query.ts";
-import { recallBegin, recallMap, recallRead } from "../../packages/cli/src/recall/read.ts";
+import { readerTool, recallBegin } from "../../packages/cli/src/recall/read.ts";
 import { matches } from "../../packages/cli/src/recall/search.ts";
 import { openRecall } from "../../packages/cli/src/recall/store.ts";
 import { type Indexed, syncSessions } from "../../packages/cli/src/recall/sync.ts";
@@ -15,7 +15,7 @@ import { ensureStubTmux } from "./helpers.ts";
 
 // Model test over recall/sync.ts + recall/search.ts + recall/read.ts + transcripts/claude.ts:
 // Appends main & subagent transcripts (including partial mid-write lines & meta files, branches,
-// and touched files), runs syncSessions, claudePermissionMode, FTS matches, and recall_map/read.
+// and touched files), runs syncSessions, claudePermissionMode, FTS matches, and recall_map/skim.
 
 type Act =
 	| { op: "appendMain"; word: string; partial: boolean; fileTouched: string | null; branchFromFirst: boolean }
@@ -226,10 +226,8 @@ const recallHost = host<App, Act, Record<string, unknown>, Snap>({
 				if (app.mainLines.length === 0) return { ok: true };
 				try {
 					recallBegin(app.swbDb, "s1", "what happened?");
-					recallMap(app.swbDb, "s1", { section: "turns" });
-					recallMap(app.swbDb, "s1", { section: "branches" });
-					recallMap(app.swbDb, "s1", { section: "subagents" });
-					if (app.lastUuid) recallRead(app.swbDb, "s1", { ref: app.lastUuid.slice(0, 8), before: 5 });
+					for (const section of ["turns", "spans", "branches", "subagents"]) readerTool(app.swbDb, "s1", "recall_map", { section });
+					if (app.lastUuid) readerTool(app.swbDb, "s1", "recall_skim", { ref: app.lastUuid.slice(0, 8), before: 5 });
 					// Also verify FTS query executes cleanly
 					const q = parseQuery("alpha OR delta");
 					matches(app.index, q, ["s1"], 10);

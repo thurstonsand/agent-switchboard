@@ -60,7 +60,7 @@ test("managed pi yields recall to swb, keeps subagents, and stays yielded after 
 	])
 		expect(managed).toContain(name);
 	expect(managed).not.toContain("session_handoff");
-	// Answered by swb's reader, whose recall_read reads swb's own record of the session.
+	// Answered by swb's reader from swb's own record of the session.
 	const asked = Date.now();
 	s.keys("-l", `ask-id ${parent} :: what did it say?`, "Enter");
 	await until(

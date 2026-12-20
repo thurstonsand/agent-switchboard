@@ -133,14 +133,16 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 			"Glob",
 			"Grep",
 			"Read",
+			"mcp__swb__recall_grep",
 			"mcp__swb__recall_map",
 			"mcp__swb__recall_read",
 			"mcp__swb__recall_search",
+			"mcp__swb__recall_skim",
 		]);
 		expect(r.model).toBe("claude-opus-5-5");
 	}
 	const main = s.requests("claude").find((r) => String(r.prompt).startsWith("ask "));
-	expect(String(main?.tools)).not.toMatch(/__recall_(map|search|read)\b/);
+	expect(String(main?.tools)).not.toMatch(/__recall_(map|search|grep|skim|read)\b/);
 	expect(main?.tools).toContain("DeferredToolPlaceholder");
 	expect(JSON.stringify(main?.toolSpecs)).not.toContain("swb:reader");
 	expect(String(main?.context)).not.toContain("swb:reader");

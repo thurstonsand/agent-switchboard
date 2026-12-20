@@ -707,7 +707,9 @@ export default function (pi: ExtensionAPI) {
 					return defineTool({
 						name,
 						label: spec.label,
-						description: [spec.description, ...spec.guidelines].filter(Boolean).join("\n"),
+						description: spec.description,
+						promptSnippet: spec.promptSnippet,
+						promptGuidelines: spec.guidelines,
 						parameters: spec.parameters,
 						async execute(_id, params, signal) {
 							const result = await swb<ReaderResult>(

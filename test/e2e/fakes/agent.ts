@@ -11,7 +11,7 @@
 //   archive <text>                     swb_update_session itself archived, then answers "tool done <text>"; a fake
 //                                      fails its reply to `archive flaky`'s tool result once, retryably
 // session_recall's reader, whose first message is "Question about session <id>:", the question, then a map, searches the
-// session for SWB with recall_search, reads it with recall_read from before its first hit, and answers
+// session for SWB with recall_search, skims around its first hit, and answers
 // "reader found: <every SWB- marker it read>", or "reader found nothing".
 // Each call gets the prompt and the output of the tool it called last (null for a fresh turn), and answers the next
 // tool call, or the final text, or null when the prompt isn't one of these.
@@ -95,17 +95,24 @@ export function agentStep(prompt: string, toolOutput: string | null): Step {
 	const rq = readerQuestion(prompt);
 	if (rq !== null) {
 		if (toolOutput === null) {
+			if (rq.startsWith("reader-grep ")) return { tool: "recall_grep", args: { pattern: rq.slice(12), literal: true } };
 			const map = /^reader-map(?:\s+(turns|branches|subagents))?\b/.exec(rq);
 			if (map) return { tool: "recall_map", args: map[1] ? { section: map[1] } : {} };
 			return { tool: "recall_search", args: { query: "SWB" } };
 		}
+		const hit = /^(\S+):(\d+): /.exec(toolOutput);
+		if (hit && rq.startsWith("reader-grep ")) return { tool: "recall_read", args: { ref: hit[1], offset: Number(hit[2]), limit: 1 } };
 		if (toolOutput.startsWith("Hits") || toolOutput.startsWith("Nothing matches")) {
-			const ref = /^- (\S+) · /m.exec(toolOutput)?.[1];
-			return { tool: "recall_read", args: ref ? { ref, before: 100 } : {} };
+			const hit = /^- (\S+) · (?:turn (\S+) · )?/m.exec(toolOutput);
+			const ref = hit?.[1];
+			const to = /last entry (\S+)\./.exec(prompt)?.[1];
+			if (hit?.[2] && to) return { tool: "recall_skim", args: { ref: hit[2], to } };
+			return { tool: "recall_skim", args: ref ? { ref, before: 100, after: 100 } : {} };
 		}
 		if (/^(Active turns and summaries|Abandoned branches|Subagents) /.test(toolOutput)) {
 			const ref = /^- \[\d+\] (?:(?:compaction|branch summary) )?(\S+) · /m.exec(toolOutput)?.[1];
-			return { tool: "recall_read", args: ref ? { ref } : {} };
+			const to = /^- last entry: (\S+)/m.exec(toolOutput)?.[1];
+			return { tool: "recall_skim", args: ref ? { ref, to } : {} };
 		}
 		const markers = [...new Set([...toolOutput.matchAll(/SWB-[A-Za-z0-9-]+/g)].map((m) => m[0]))];
 		return { text: markers.length > 0 ? `reader found: ${markers.join(" ")}` : "reader found nothing" };

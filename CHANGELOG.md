@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `session_recall` losing everything past the first 12,000 characters of a long entry. Its reader can search the full transcript for an error or a line of command output and read from that line
+
 ## [0.21.4] - 2026-12-18
 
 ### Fixed

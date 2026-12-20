@@ -21,7 +21,7 @@ afterEach(async () => {
 	}
 });
 
-function recall(op: "begin" | "map" | "search", id: string, args: Record<string, unknown>): string {
+function recall(op: "begin" | "map" | "search" | "grep" | "skim" | "read", id: string, args: Record<string, unknown>): string {
 	const run = Bun.spawnSync([`${s.bin}/swb`, "recall", op, id], { env: s.env, cwd: s.project, stdin: Buffer.from(JSON.stringify(args)) });
 	if (run.exitCode !== 0) throw new Error(`swb recall ${op}: ${run.stderr.toString()}`);
 	return (JSON.parse(run.stdout.toString()) as { text: string }).text;
@@ -78,7 +78,9 @@ test("recall_begin gives a compact overview, recall_map marks compactions, and t
 
 	// The ref recall_map gives the first turn reads it, and on through the compaction.
 	const first = /^- \[\d+\] (\S+) · /.exec(turns[0] as string)?.[1] as string;
-	const read = recalled(s, codex.id, { ref: first });
+	const last = /- last entry: (\S+)/.exec(map)?.[1];
+	expect(recalled(s, codex.id, { ref: first })).not.toContain("SWB-after-compact");
+	const read = recalled(s, codex.id, { ref: first, to: last });
 	expect(read).toStartWith(`[${first} · user`);
 	const pieces = ["SWB-before-compact alpha", "compaction summary", "SWB-after-compact beta"].map((piece) => read.indexOf(piece));
 	expect(pieces.every((at) => at >= 0)).toBe(true);
@@ -241,6 +243,10 @@ test("a Claude Code subagent appears in recall_map, and its refs search and read
 	const ref = new RegExp(`^- (${sub}\\S+) · subagent "Find the beacon", turn ${sub}`, "m").exec(hits)?.[1] as string;
 	expect(ref).toBeDefined();
 	const read = recalled(s, parent.id, { ref, before: 10 });
+	const grep = recall("grep", parent.id, { ref: sub, pattern: "^reply SWB-sub-beacon" });
+	const hit = /^(\S+):(\d+): reply SWB-sub-beacon/.exec(grep);
+	expect(hit?.[1]).toStartWith(sub as string);
+	expect(recall("read", parent.id, { ref: hit?.[1], offset: Number(hit?.[2]) })).toStartWith("reply SWB-sub-beacon");
 	expect(read).toContain(`[${sub}`);
 	expect(read).toContain("reply SWB-sub-beacon");
 	expect(read).not.toContain("parent ready");
@@ -357,8 +363,8 @@ test("Claude /rewind preserves turns on either side of a summary across successi
 	expect(recall("search", id, { query: "fourth" })).toContain("SWB-**fourth**");
 });
 
-function claudeTranscript(name: string) {
-	s = scenario("recall-reader", name, { harnesses: [] });
+function claudeTranscript(name: string, harnesses: "codex"[] = []) {
+	s = scenario("recall-reader", name, { harnesses });
 	const id = "11111111-2222-3333-4444-555555555555";
 	const dir = join(s.home, ".claude/projects", s.project.replaceAll(/[^A-Za-z0-9]/g, "-"));
 	mkdirSync(dir, { recursive: true });
@@ -376,6 +382,116 @@ function claudeTranscript(name: string) {
 	};
 	return { id, dir, base, prompt, adopt };
 }
+
+test("a reader greps and reads past the index and preview of one 20,000-character tool result (#111)", async () => {
+	const { id, base, prompt, adopt } = claudeTranscript("long-result", ["codex"]);
+	const result = `${"SWB-start\n".padEnd(18988, "x")}\n${"y".repeat(1000)}SWB-the-end`;
+	adopt([
+		prompt("a", null, "Run it"),
+		{
+			...base,
+			uuid: "b",
+			parentUuid: "a",
+			type: "assistant",
+			message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", id: "t", input: { command: "ls" } }] },
+		},
+		{ ...prompt("c", "b", ""), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: result }] } },
+		prompt("d", "c", "Next turn"),
+	]);
+	expect(recall("search", id, { query: "SWB-the-end" })).toBe("Nothing matches.");
+	const skim = recall("skim", id, { ref: "b", after: 1 });
+	expect(skim).toContain('→ Bash {"command":"ls"}');
+	expect(skim).not.toContain("recall_read ref=b");
+	const full = recall("read", id, { ref: "c" });
+	expect(skim).toContain(`Shortened preview. Full entry: ${full.length.toLocaleString("en-US")} chars. Use recall_read ref=c`);
+	expect(skim).not.toContain("SWB-the-end");
+	expect(skim).not.toContain("Next turn");
+	expect(full).toEndWith(`← ${result}`);
+	const hit = recall("grep", id, { pattern: "SWB-the-end" });
+	expect(hit).toStartWith("c:4: y");
+	expect(hit).not.toContain("SWB-the-end");
+	const caller = await launched(s, "codex", "reply caller ready");
+	expect(await ask(caller.id, id, "reader-grep SWB-the-end")).toBe("reader found: SWB-the-end");
+});
+
+test("grep and read share offsets through line limits and oversized UTF-8 lines", () => {
+	const { id, prompt, adopt } = claudeTranscript("reader-lines");
+	const huge = `x${"🌒".repeat(30000)}last-segment`;
+	adopt([
+		prompt("a", null, Array.from({ length: 3000 }, (_, i) => `row ${i + 1}`).join("\n")),
+		prompt("b", "a", huge),
+		prompt("c", "b", "before\nA[b]\nA[b]\nafter"),
+	]);
+	expect(recall("read", id, { ref: "a" })).toEndWith("[Showing lines 1-2000 of 3001. Use offset=2001 to continue.]");
+	expect(recall("read", id, { ref: "a", offset: 2001 })).toEndWith("row 3000");
+	expect(recall("read", id, { ref: "a", offset: 3, limit: 2 })).toBe(
+		"row 2\nrow 3\n\n[2997 more lines in entry. Use offset=5 to continue.]",
+	);
+	expect(() => recall("read", id, { ref: "a", offset: 3002 })).toThrow("beyond end");
+	const hit = recall("grep", id, { pattern: "last-segment" });
+	expect(hit).toStartWith("b:5: ");
+	expect(hit).toContain("Use recall_read to see full lines");
+	expect(recall("read", id, { ref: "b", offset: 5 })).toEndWith("last-segment");
+	let joined = "";
+	for (let offset = 2; offset <= 5; offset++) {
+		const page = recall("read", id, { ref: "b", offset });
+		expect(page.isWellFormed()).toBe(true);
+		joined += page.split("\n")[0];
+		if (offset < 5) expect(page).toContain(`(50.0KB limit). Use offset=${offset + 1} to continue.`);
+	}
+	expect(joined).toBe(huge);
+	expect(recall("grep", id, { ref: "c", pattern: "a[b]", ignore_case: true })).toBe("No matches found");
+	expect(recall("grep", id, { ref: "c", pattern: "a[b]", literal: true, ignore_case: true, context: 1 })).toBe(
+		"c-2- before\nc:3: A[b]\nc:4: A[b]\nc-5- after",
+	);
+	expect(recall("grep", id, { pattern: "^row \\d+$", limit: 1 })).toStartWith("a:2: row 1\n\n[1 matches limit reached");
+});
+
+test("skim continues to the requested end and follows only the selected path through a fork", () => {
+	const { id, prompt, adopt } = claudeTranscript("reader-spans");
+	adopt([
+		prompt("a", null, "Shared"),
+		prompt("b", "a", "Abandoned"),
+		prompt("c", "a", "x".repeat(60000)),
+		prompt("d", "c", "Requested end".padStart(20000, "y")),
+		prompt("e", "d", "Beyond"),
+	]);
+	expect(recall("map", id, { section: "spans" })).toContain("c..e · active");
+	expect(recall("skim", id, { ref: "a" })).toEndWith("Shared");
+	expect(recall("skim", id, { ref: "a", to: "b" })).toEndWith("Abandoned");
+	const page = recall("skim", id, { ref: "c", after: 1 });
+	expect(page).toContain("Full entry: 60,030 chars.");
+	expect(page).toContain("Use recall_read ref=c for full content.");
+	expect(page).toEndWith("[Use recall_skim ref=d to=d to continue.]");
+	expect(recall("skim", id, { ref: "d", to: "d" })).toEndWith("Requested end");
+	expect(() => recall("skim", id, { ref: "c", to: "d", before: 0 })).toThrow("either to or before/after");
+});
+
+test("recorded thinking is previewed and greppable without entering ranked search", () => {
+	const { id, base, prompt, adopt } = claudeTranscript("thinking");
+	adopt([
+		prompt("a", null, "Question"),
+		{
+			...base,
+			uuid: "b",
+			parentUuid: "a",
+			type: "assistant",
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: `${"detail ".repeat(100)}hiddenbeacon` },
+					{ type: "text", text: "Visible reply" },
+				],
+			},
+		},
+	]);
+	const skim = recall("skim", id, { ref: "b" });
+	expect(skim).toContain("Visible reply");
+	expect(skim).toContain("Use recall_read ref=b");
+	expect(skim).not.toContain("hiddenbeacon");
+	expect(recall("search", id, { query: "hiddenbeacon" })).toBe("Nothing matches.");
+	expect(recall("grep", id, { pattern: "hiddenbeacon" })).toStartWith("b:2: [thinking]");
+});
 
 test("Claude recall splices a legacy segment, then prefers the explicit list over the next segment", () => {
 	const { id, base, prompt, adopt } = claudeTranscript("preserved-suffix");
@@ -628,8 +744,12 @@ test("an oversized session with 60 compactions, a 16,000-entry abandoned branch,
 	expect(recall("search", id, { query: "SWB-turn-60" })).toContain("SWB-turn-60");
 	expect(recall("search", id, { query: "SWB-abandoned-leaf" })).toContain("abandoned branch");
 	expect(recall("search", id, { query: "SWB-sub-42" })).toContain("sub:s042/");
+	const grep = recall("grep", id, { pattern: "SWB-abandoned-leaf|SWB-sub-42" });
+	expect(grep).toContain("SWB-abandoned-leaf");
+	expect(grep).toContain("sub:s042/");
+	expect(grep).toContain("Skipped unreadable subagents: sub:s089/");
 
-	// Real Codex reader drives recall_map -> recall_read end-to-end against the oversized adopted session.
+	// Real Codex reader drives recall_map -> recall_skim end-to-end against the oversized adopted session.
 	const caller = await launched(s, "codex", "reply caller ready");
 	expect(await ask(caller.id, id, "reader-map branches What was the abandoned experiment?")).toContain("SWB-abandoned-root");
 });

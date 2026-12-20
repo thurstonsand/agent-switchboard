@@ -9,6 +9,7 @@ export type Ending = { kind: "stopped" } | { kind: "error"; message: string };
 
 export type Part =
 	| { type: "text"; text: string }
+	| { type: "thinking"; text: string }
 	| { type: "call"; id: string | null; name: string; args: unknown }
 	| { type: "result"; id: string | null; text: string };
 

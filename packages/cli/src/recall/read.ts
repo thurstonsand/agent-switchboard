@@ -1,6 +1,6 @@
 import type { Db, Harness } from "@swb/shared";
 import { harnessName } from "@swb/shared/mailbox";
-import type { ReaderResult, ToolArgs } from "@swb/shared/tools";
+import { parsed, type ReaderResult, type ToolArgs } from "@swb/shared/tools";
 import { displayName, sessionState } from "../derive.ts";
 import { SwbError } from "../errors.ts";
 import { activePath, type Conversation, type Entry, pathTo } from "../transcripts/conversation.ts";
@@ -14,10 +14,9 @@ import { fileCheckpoint, syncSessions } from "./sync.ts";
 // structural maps on demand, search within the session, and reading entries by ref along their branch.
 
 const EXCERPT = 160;
-const PAGE_MAX = 50_000;
+const PAGE_MAX = 50 * 1024;
 const MAP_PAGE_MAX = 32_000;
 const MAP_LIMIT_DEFAULT = 40;
-const ENTRY_MAX = 12_000;
 const TRIMMED_MAX = 300;
 const HITS = 20;
 
@@ -136,7 +135,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function entrySize(idx: ConversationIndex, e: Entry): number {
 	const cached = idx.entrySizes.get(e.ref);
 	if (cached !== undefined) return cached;
-	const measured = render(e, "whole").length;
+	const measured = render(e, "full").length;
 	idx.entrySizes.set(e.ref, measured);
 	return measured;
 }
@@ -254,7 +253,7 @@ export function recallBegin(db: Db, id: string, question: string): ReaderResult 
 		`Structure: ${structure}.`,
 		`Active anchors: ${anchors.length > 0 ? anchors.join(", ") : "none yet"}.`,
 		"",
-		"Refs name its entries (subagents under sub:<id>/): recall_search finds them by text, file, or time; recall_read reads along a branch from a ref; recall_map browses turns, compactions, abandoned branches, and subagents in pages.",
+		"Refs name entries (subagents under sub:<id>/). recall_map browses turns, compactions, abandoned branches, and subagents in pages.",
 	].join("\n");
 	return { text };
 }
@@ -281,8 +280,25 @@ function paginate(
 	return { offset, lines, nextOffset };
 }
 
-/** recall_map: paginated browsing of active turns/summaries, abandoned branches, or subagents. */
-export function recallMap(db: Db, id: string, args: ToolArgs<"recall_map">): ReaderResult {
+function spans(c: Conversation) {
+	const children = childrenOf(c.entries);
+	const starts = (e: Entry) =>
+		e.parent === null || e.parent === c.leaf || children.get(e.parent)?.length !== 1 || e.role === "compaction" || e.role === "branch";
+	return c.entries.filter(starts).map((first) => {
+		const entries = [first];
+		let last = first;
+		for (;;) {
+			const next = children.get(last.ref)?.[0];
+			if (!next || starts(next)) break;
+			entries.push(next);
+			last = next;
+		}
+		return { first, last, entries };
+	});
+}
+
+/** recall_map: paginated browsing of active turns/summaries, spans, abandoned branches, or subagents. */
+function recallMap(db: Db, id: string, args: ToolArgs<"recall_map">): ReaderResult {
 	const t = target(db, id);
 	const section = args.section ?? "turns";
 	const subId = args.subagent === undefined ? undefined : args.subagent.replace(/^sub:/, "").replace(/\/.*$/, "");
@@ -317,6 +333,18 @@ export function recallMap(db: Db, id: string, args: ToolArgs<"recall_map">): Rea
 	}
 
 	const idx = indexConversation(c);
+
+	if (section === "spans") {
+		const ranges = spans(c);
+		const page = paginate(ranges.length, args.offset, args.limit, (i) => {
+			const { first, last, entries } = ranges[i] as (typeof ranges)[number];
+			const prompt = entries.find(isPrompt);
+			return `- [${i}] ${prefix}${first.ref}..${prefix}${last.ref} · ${idx.activeTurnByRef.has(first.ref) ? "active" : "abandoned"} · ${entries.length} entries${first.parent ? ` · from ${prefix}${first.parent}` : ""}${prompt ? ` · "${oneLine(textOf(prompt), EXCERPT)}"` : ""}`;
+		});
+		if (!page.lines.length) return { text: `No spans at offset ${page.offset} (total: ${ranges.length}).` };
+		if (page.nextOffset !== undefined) page.lines.push(`Next page: recall_map with section "spans", offset ${page.nextOffset}${subHint}.`);
+		return { text: ["Spans (first..last):", ...page.lines].join("\n") };
+	}
 
 	if (section === "branches") {
 		const branches = abandonedBranches(idx);
@@ -368,7 +396,7 @@ export function recallMap(db: Db, id: string, args: ToolArgs<"recall_map">): Rea
 }
 
 /** recall_search: the index, within the one session. */
-export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">): ReaderResult {
+function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">): ReaderResult {
 	const t = target(db, id);
 	const query = parseQuery(args.query);
 	const f = query.filters;
@@ -438,9 +466,19 @@ export function recallSearch(db: Db, id: string, args: ToolArgs<"recall_search">
 	}
 }
 
-function render(e: Entry, toolOutput: "trimmed" | "whole"): string {
-	const cut = (text: string, max: number) =>
-		text.length > max ? `${text.slice(0, max)}… (${text.length.toLocaleString("en-US")} chars; tool_output "whole" reads it all)` : text;
+function head(text: string, length: number): string {
+	const last = text.charCodeAt(length - 1);
+	return text.slice(0, last >= 0xd800 && last <= 0xdbff ? length - 1 : length);
+}
+
+function render(e: Entry, mode: "skim" | "full", prefix = ""): string {
+	let omitted = 0;
+	const preview = (text: string) => {
+		if (mode === "full" || text.length <= TRIMMED_MAX) return text;
+		const shown = `${head(text, TRIMMED_MAX - 1)}…`;
+		omitted += text.length - shown.length;
+		return shown;
+	};
 	const who = {
 		user: "user",
 		agent: "agent",
@@ -449,61 +487,193 @@ function render(e: Entry, toolOutput: "trimmed" | "whole"): string {
 		compaction: "compaction summary",
 		branch: "branch summary",
 	}[e.role];
-	const lines: string[] = [`[${e.ref} · ${who}${e.at ? ` · ${stamp(e.at)}` : ""}]`];
+	const lines: string[] = [`[${prefix}${e.ref} · ${who}${e.at ? ` · ${stamp(e.at)}` : ""}]`];
 	for (const p of e.parts) {
-		if (p.type === "text") lines.push(e.role === "context" && toolOutput === "trimmed" ? cut(p.text, TRIMMED_MAX) : p.text);
+		if (p.type === "text") lines.push(e.role === "context" ? preview(p.text) : p.text);
+		else if (p.type === "thinking") lines.push(`[thinking] ${preview(p.text)}`);
 		else if (p.type === "call") {
 			const args = typeof p.args === "string" ? p.args : JSON.stringify(p.args ?? {});
-			lines.push(`→ ${p.name} ${toolOutput === "trimmed" ? cut(args, TRIMMED_MAX) : args}`);
-		} else lines.push(`← ${toolOutput === "trimmed" ? cut(p.text, TRIMMED_MAX) : p.text}`);
+			lines.push(`→ ${p.name} ${preview(args)}`);
+		} else lines.push(`← ${preview(p.text)}`);
 	}
 	if (e.ending) lines.push(e.ending.kind === "stopped" ? "[the turn was stopped]" : `[the turn failed: ${e.ending.message}]`);
 	const text = lines.join("\n");
-	return text.length > ENTRY_MAX ? `${text.slice(0, ENTRY_MAX)}… (cut at ${ENTRY_MAX.toLocaleString("en-US")} chars)` : text;
+	if (mode === "full") return text;
+	const previewLines = splitLines(text);
+	const page = truncateHead(previewLines, 0, previewLines.length);
+	if (!omitted && page.end === previewLines.length) return text;
+	const hint = `Full entry: ${(text.length + omitted).toLocaleString("en-US")} chars. Use recall_read ref=${prefix}${e.ref} for full content.`;
+	if (page.end < previewLines.length) return `${page.text}\n[Showing lines 1-${page.end} of ${previewLines.length}. ${hint}]`;
+	return `${text}\n[Shortened preview. ${hint}]`;
 }
 
-/** The branch through an entry: the active one if it's on it, else on to the latest leaf below it. */
-function branchThrough(idx: ConversationIndex, entry: Entry): Entry[] {
-	if (idx.activeTurnByRef.has(entry.ref)) return idx.active;
-	const children = childrenOf(idx.conversation.entries);
-	let leaf = entry;
-	for (let next = children.get(leaf.ref)?.at(-1); next; next = children.get(leaf.ref)?.at(-1)) leaf = next;
-	return pathTo(idx.byRef, leaf.ref);
-}
-
-/** recall_read: entries in order from a ref along its branch, as many as fit, saying where to read on. */
-export function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): ReaderResult {
+function recallSkim(db: Db, id: string, args: ToolArgs<"recall_skim">): ReaderResult {
+	if (args.to !== undefined && (args.before !== undefined || args.after !== undefined))
+		throw new SwbError("recall_skim accepts either to or before/after, not both.");
 	const t = target(db, id);
 	const { conversation: c, prefix, ref } = conversationOf(t, args.ref);
 	const idx = indexConversation(c);
 	const start = ref === undefined ? idx.active[0] : find(idx, ref);
 	if (!start) return { text: "The session has no entries yet." };
-	let path: Entry[];
-	let end: number;
+	let range: Entry[];
 	if (args.to !== undefined) {
-		const to = find(idx, args.to.replace(SUB, "$2"));
-		path = pathTo(idx.byRef, to.ref);
-		if (!path.some((e) => e.ref === start.ref)) throw new SwbError(`${to.ref} isn't later on ${start.ref}'s branch`);
-		end = path.length - 1;
+		if (SUB.test(args.to) && (!prefix || !args.to.startsWith(prefix))) throw new SwbError("Both refs must be in the same conversation");
+		const last = find(idx, args.to.replace(SUB, "$2"));
+		const path = pathTo(idx.byRef, last.ref);
+		const at = path.indexOf(start);
+		if (at < 0) throw new SwbError(`${last.ref} isn't later on ${start.ref}'s branch`);
+		range = path.slice(at);
+	} else if (!ref && args.before === undefined && args.after === undefined) {
+		range = idx.active;
 	} else {
-		path = branchThrough(idx, start);
-		end = args.after === undefined ? path.length - 1 : Math.min(path.length - 1, path.findIndex((e) => e.ref === start.ref) + args.after);
+		const span = spans(c).find((s) => s.entries.includes(start));
+		if (!span) throw new SwbError(`No span for ${start.ref}`);
+		const at = span.entries.indexOf(start);
+		const after = args.after ?? (args.before === undefined ? span.entries.length : 0);
+		range = span.entries.slice(Math.max(0, at - (args.before ?? 0)), at + after + 1);
 	}
-	const at = path.findIndex((e) => e.ref === start.ref);
-	const from = Math.max(0, at - (args.before ?? 0));
+	const last = range.at(-1) as Entry;
 	const out: string[] = [];
 	let used = 0;
-	let next: string | null = null;
-	for (const e of path.slice(from, end + 1)) {
+	for (const e of range) {
 		if (e.parts.length === 0 && !e.ending) continue;
-		const text = render(e, args.tool_output ?? "trimmed");
+		const text = render(e, "skim", prefix);
 		if (out.length > 0 && used + text.length > PAGE_MAX) {
-			next = e.ref;
+			out.push(`[Use recall_skim ref=${prefix}${e.ref} to=${prefix}${last.ref} to continue.]`);
 			break;
 		}
-		out.push(prefix ? text.replace(/^\[/, `[${prefix}`) : text);
-		used += text.length;
+		out.push(text);
+		used += text.length + 2;
 	}
-	const text = [...out, ...(next ? [`\n[more follows: recall_read from ${prefix}${next}]`] : [])].join("\n\n");
-	return { text: text || "No entries with anything in them there." };
+	return { text: out.join("\n\n") || "No entries with anything in them there." };
+}
+
+// Grep and read share line numbers. A UTF-16 code unit takes at most three UTF-8 bytes, so even
+// a single oversized JSON line can be paged through without access to the original file.
+function splitLines(text: string): string[] {
+	const lines: string[] = [];
+	const segment = Math.floor(PAGE_MAX / 3);
+	for (let line of text.split("\n")) {
+		if (Buffer.byteLength(line) > PAGE_MAX) {
+			while (line.length > segment) {
+				const part = head(line, segment);
+				lines.push(part);
+				line = line.slice(part.length);
+			}
+		}
+		lines.push(line);
+	}
+	return lines;
+}
+
+function truncateHead(lines: string[], start: number, requested: number) {
+	let end = start;
+	let bytes = 0;
+	while (end < requested && end - start < 2000) {
+		bytes += Buffer.byteLength(lines[end] as string) + (end === start ? 0 : 1);
+		if (bytes > PAGE_MAX) break;
+		end++;
+	}
+	return { text: lines.slice(start, end).join("\n"), end, byteLimit: bytes > PAGE_MAX };
+}
+
+function recallRead(db: Db, id: string, args: ToolArgs<"recall_read">): ReaderResult {
+	const { conversation, prefix, ref } = conversationOf(target(db, id), args.ref);
+	if (!ref) throw new SwbError("recall_read needs an entry ref after the subagent prefix");
+	const lines = splitLines(render(find(indexConversation(conversation), ref), "full", prefix));
+	const offset = args.offset ?? 1;
+	if (offset > lines.length) throw new SwbError(`Offset ${offset} is beyond end of entry ${args.ref} (${lines.length} lines total)`);
+	const start = offset - 1;
+	const requested = Math.min(lines.length, start + (args.limit ?? lines.length));
+	const { text: content, end, byteLimit } = truncateHead(lines, start, requested);
+	let text = content;
+	if (end < requested) {
+		const limit = byteLimit ? " (50.0KB limit)" : "";
+		text += `\n\n[Showing lines ${offset}-${end} of ${lines.length}${limit}. Use offset=${end + 1} to continue.]`;
+	} else if (end < lines.length) text += `\n\n[${lines.length - end} more lines in entry. Use offset=${end + 1} to continue.]`;
+	return { text };
+}
+
+function* grepEntries(t: Target, scope: string | undefined) {
+	const { conversation, prefix, ref } = conversationOf(t, scope);
+	const entries = ref ? [find(indexConversation(conversation), ref)] : conversation.entries;
+	for (const entry of entries) yield { entry, prefix };
+	if (scope === undefined) {
+		for (const sub of conversation.subagents) {
+			const prefix = `sub:${sub.id}/`;
+			try {
+				for (const entry of readConversation(sub.path, t.harness, true).entries) yield { entry, prefix };
+			} catch (error) {
+				if (!(error instanceof SwbError)) throw error;
+				yield { entry: null, prefix };
+			}
+		}
+	}
+}
+
+function recallGrep(db: Db, id: string, args: ToolArgs<"recall_grep">): ReaderResult {
+	const regex = new RegExp(args.literal ? RegExp.escape(args.pattern) : args.pattern, args.ignore_case ? "i" : "");
+	const limit = args.limit ?? 100;
+	const context = args.context ?? 0;
+	const output: string[] = [];
+	const notices: string[] = [];
+	let count = 0;
+	let bytes = 0;
+	let shortened = false;
+	const unreadable: string[] = [];
+	entries: for (const { entry, prefix } of grepEntries(target(db, id), args.ref)) {
+		if (!entry) {
+			unreadable.push(prefix);
+			continue;
+		}
+		const lines = splitLines(render(entry, "full", prefix));
+		const matches = new Set<number>();
+		for (const [i, line] of lines.entries()) {
+			if (!regex.test(line)) continue;
+			if (count === limit) {
+				notices.push(`${limit} matches limit reached. Use limit=${limit * 2} for more, or refine pattern`);
+				break;
+			}
+			matches.add(i);
+			count++;
+		}
+		let next = 0;
+		for (const match of matches) {
+			for (next = Math.max(next, match - context); next <= match + context && next < lines.length; next++) {
+				const line = lines[next] as string;
+				const sep = matches.has(next) ? ":" : "-";
+				const text = `${prefix}${entry.ref}${sep}${next + 1}${sep} ${line.length > 500 ? `${head(line, 500)}... [truncated]` : line}`;
+				bytes += Buffer.byteLength(text) + (output.length ? 1 : 0);
+				if (bytes > PAGE_MAX) {
+					notices.push("50.0KB limit reached");
+					break entries;
+				}
+				shortened ||= line.length > 500;
+				output.push(text);
+			}
+		}
+		if (notices.length) break;
+	}
+	if (!count) output.push("No matches found");
+	if (unreadable.length) notices.push(`Skipped unreadable subagents: ${oneLine(unreadable.join(", "), EXCERPT)}`);
+	if (shortened) notices.push("Some lines truncated. Use recall_read to see full lines");
+	if (notices.length) output.push(`\n[${notices.join(". ")}]`);
+	return { text: output.join("\n") };
+}
+
+export function readerTool(db: Db, id: string, name: unknown, input: unknown): ReaderResult {
+	switch (name) {
+		case "recall_map":
+			return recallMap(db, id, parsed(name, input));
+		case "recall_search":
+			return recallSearch(db, id, parsed(name, input));
+		case "recall_grep":
+			return recallGrep(db, id, parsed(name, input));
+		case "recall_skim":
+			return recallSkim(db, id, parsed(name, input));
+		case "recall_read":
+			return recallRead(db, id, parsed(name, input));
+		default:
+			throw new SwbError(`reader: unknown tool ${name}`);
+	}
 }

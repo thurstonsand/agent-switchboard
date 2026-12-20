@@ -1,9 +1,9 @@
 import { parseArgs } from "node:util";
 import { harness, sessionId } from "@swb/shared";
-import { parsed } from "@swb/shared/tools";
+import { READER_TOOLS } from "@swb/shared/tools";
 import { launchSession, send as sendMessage } from "../coordinate.ts";
 import { UsageError } from "../errors.ts";
-import { recallBegin, recallMap, recallRead, recallSearch } from "../recall/read.ts";
+import { readerTool, recallBegin } from "../recall/read.ts";
 import { syncAll } from "../recall/search.ts";
 import { schedule as scheduleMessage } from "../schedules.ts";
 import { openStore } from "../store.ts";
@@ -17,7 +17,7 @@ function print(result: unknown): void {
 
 /**
  * What every line's reader runs, bound to the session it was asked about, named as a session argument is: `swb recall
- * begin ID` writes its first message from the question, and `map`, `search`, and `read` are its tools, each taking its
+ * begin ID` writes its first message from the question, and the reader tools each take their
  * arguments as JSON on stdin. The clock's `swb recall sync` keeps the index warm.
  */
 export async function recall(args: string[]): Promise<void> {
@@ -27,17 +27,15 @@ export async function recall(args: string[]): Promise<void> {
 		syncAll(openStore());
 		return;
 	}
-	if (!id || rest.length > 0 || (op !== "begin" && op !== "map" && op !== "search" && op !== "read"))
-		throw new UsageError("recall: begin|map|search|read ID | sync");
+	if (!id || rest.length > 0 || (op !== "begin" && !Object.hasOwn(READER_TOOLS, `recall_${op}`)))
+		throw new UsageError("recall: begin|map|search|grep|skim|read ID | sync");
 	const input = JSON.parse((await Bun.stdin.text()) || "{}") as unknown;
 	const db = openStore();
 	if (op === "begin") {
 		const { question } = input as { question?: unknown };
 		if (typeof question !== "string") throw new UsageError('recall begin: {"question": "…"} on stdin');
 		print(recallBegin(db, id, question));
-	} else if (op === "map") print(recallMap(db, id, parsed("recall_map", input)));
-	else if (op === "search") print(recallSearch(db, id, parsed("recall_search", input)));
-	else print(recallRead(db, id, parsed("recall_read", input)));
+	} else print(readerTool(db, id, `recall_${op}`, input));
 }
 
 export async function send(args: string[]): Promise<void> {
