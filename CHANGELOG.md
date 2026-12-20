@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-20
+
 ### Changed
 
 - **Breaking for pi users:** `swb` now bundles its pi extension. Before starting or waking a pi session, remove the old copy once with `pi remove npm:@thurstonsand/pi-agent-switchboard` or, if you installed from Git, `pi remove git:github.com/thurstonsand/agent-switchboard@pi`. From now on, update just `swb`
