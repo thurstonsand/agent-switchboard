@@ -2,9 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Homebrew tracks new releases automatically. Install `swb` and tmux together with `brew install thurstonsand/tap/swb`
+- Update `swb` and the pi line together so the reader and the CLI use the same recall tools
+
 ### Fixed
 
 - Fixed `session_recall` losing everything past the first 12,000 characters of a long entry. Its reader can search the full transcript for an error or a line of command output and read from that line
+- Fixed an intermittent `Unexpected EOF` when `swb` read pi's `settings.json` while pi was saving it
 
 ## [0.21.4] - 2026-12-18
 
