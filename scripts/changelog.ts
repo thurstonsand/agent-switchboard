@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export const CHANGELOG = "CHANGELOG.md";
-export const MANIFEST = "packages/lines/pi/package.json";
+export const MANIFEST = "package.json";
 
 export type Version = [number, number, number];
 
@@ -14,7 +14,7 @@ export function compareVersions(a: Version, b: Version): number {
 	return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
-/** The released version in the manifest npm publishes, which the swb binary is stamped from too. */
+/** The version stamped into release binaries. */
 export function manifestVersion(): string {
 	return JSON.parse(readFileSync(MANIFEST, "utf8")).version;
 }
@@ -45,7 +45,7 @@ if (import.meta.main) {
 	const { versions } = parseChangelog(readFileSync(CHANGELOG, "utf8"));
 	const manifest = manifestVersion();
 	if (versions[0] !== manifest) {
-		console.error(`${CHANGELOG}: its latest release is ${versions[0]}, but ${MANIFEST} publishes ${manifest}`);
+		console.error(`${CHANGELOG}: its latest release is ${versions[0]}, but ${MANIFEST} says ${manifest}`);
 		process.exit(1);
 	}
 }

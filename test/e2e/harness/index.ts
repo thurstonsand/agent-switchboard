@@ -63,7 +63,7 @@ export function harnessBinary(harness: "claude" | "codex"): string {
 }
 
 /** What a harness outside this directory needs in a scenario before swb starts there: its binary, home, and env. */
-export type HarnessSetup = (at: { root: string; home: string; bin: string; env: Record<string, string>; dist: string }) => void;
+export type HarnessSetup = (at: { root: string; home: string; bin: string; env: Record<string, string> }) => void;
 
 const scripted = (h: Harness): h is "claude" | "codex" => h === "claude" || h === "codex";
 
@@ -194,7 +194,7 @@ export function scenario(
 		const setup =
 			options.setups?.[harness] ?? (require(join(import.meta.dir, "..", harness, "harness.ts")) as { setup?: HarnessSetup }).setup;
 		if (!setup) throw new Error(`no setup for ${harness}: test/e2e/${harness}/harness.ts exports none`);
-		setup({ root, home, bin, env, dist });
+		setup({ root, home, bin, env });
 	}
 	const fakes = harnesses.filter(scripted);
 	for (const harness of fakes) unmanaged(harness);

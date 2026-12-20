@@ -1,5 +1,5 @@
-// Deletes pi support from the swb checkout at the given path: pi's harness module, its line, its tests, its release
-// packaging, and every reference the build makes to them. Each edit must apply; one that doesn't stops the script
+// Deletes pi support from the swb checkout at the given path: pi's harness module, its line, its tests,
+// and every reference the build makes to them. Each edit must apply; one that doesn't stops the script
 // before it writes anything, so a checkout is never left half-dropped.
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -53,10 +53,6 @@ function walk(dir: string): string[] {
 remove("packages/cli/src/harness/pi");
 remove("packages/lines/pi");
 remove("test/e2e/pi");
-// Release packaging that reads pi's manifest: the npm bundle, and the changelog check and release that version it.
-remove("scripts/dist-pi-package.ts");
-remove("scripts/changelog.ts");
-remove("scripts/release.ts");
 // It checks this script against an upstream checkout, which this one no longer is.
 remove("scripts/without-pi.ts");
 remove("scripts/drop-pi.ts");
@@ -94,23 +90,8 @@ for (const doc of ["AGENTS.md", "DEV.md", "CONTEXT.md", "test/e2e/README.md"]) {
 }
 
 const mise = "mise.toml";
-edit(mise, /\[tasks\."dist:pi"\]\n[\s\S]*?\n(?=\[)/g, "");
-edit(mise, /^depends = \["dist:pi"\]\n/gm, 'depends = ["bootstrap"]\n');
-edit(mise, /, "dist:pi"/g, "", 5);
-edit(mise, ", and the pi bundle packed for npm", "");
-edit(
-	mise,
-	`version="$(bun -p 'require("./packages/lines/pi/package.json").version')"`,
-	`tag="$(git describe --tags --match 'v*')"\nversion="\${tag#v}"`,
-);
-edit(mise, `cp -R dist/pi "$out/pi"\n`, "");
-edit(mise, `npm pack ./dist/pi --pack-destination "$out"\n`, "");
-edit(mise, `tar -tzf "$out"/thurstonsand-pi-agent-switchboard-*.tgz\n`, "");
-edit(mise, /\[tasks\.release\]\n[\s\S]*?\n(?=\[)/g, "");
-edit(mise, /\[tasks\."changelog:check"\]\n[\s\S]*?\n(?=\[)/g, "");
-edit(mise, `, "changelog:check"`, "");
 edit(mise, /\[tasks\.without-pi\]\n[\s\S]*?\n(?=\[)/g, "");
-const left = read(mise).match(/.*(dist:pi|dist\/pi|lines\/pi|pi-agent-switchboard|changelog|release\.ts|without-pi).*/g);
+const left = read(mise).match(/.*\bpi\b.*/g);
 if (left) die(`${mise} still refers to pi:\n${left.join("\n")}`);
 
 const ci = ".github/workflows/ci.yml";

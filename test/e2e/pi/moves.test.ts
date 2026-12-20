@@ -55,7 +55,7 @@ async function wakesWhereItWent(id: string, cwd: string): Promise<void> {
 }
 
 test("/mv to another directory: swb follows the session there, into that directory's project, and it wakes there with its conversation", async () => {
-	s = piScenario("phase6", "mv", { packages: ["@thurstonsand/pi-wt"], recorder: true });
+	s = piScenario("phase6", "mv", { packages: ["@thurstonsand/pi-wt"] });
 	const elsewhere = join(s.root, "elsewhere");
 	mkdirSync(elsewhere);
 	const { id, from, cwd } = await moved(`/mv ${elsewhere}`);
@@ -129,7 +129,7 @@ test("a session resumed with Continue at pi's prompt for its gone directory wake
 });
 
 test("/wt fork: swb follows the session into the new worktree, in the same project, and it wakes there", async () => {
-	s = piScenario("phase6", "wt-fork", { packages: ["@thurstonsand/pi-wt"], recorder: true });
+	s = piScenario("phase6", "wt-fork", { packages: ["@thurstonsand/pi-wt"] });
 	git(s, s.project, "init", "-q", "-b", "main");
 	git(s, s.project, "commit", "-q", "--allow-empty", "-m", "init");
 	const { id, cwd: worktree } = await moved("/wt fork feature");

@@ -1,7 +1,6 @@
-import { existsSync } from "node:fs";
 import { harnessName } from "../../../packages/shared/src/mailbox.ts";
 import { now } from "../../../packages/shared/src/trace.ts";
-import { type Harness, launchedId, type Scenario } from "../../e2e/harness/index.ts";
+import { type Harness, launchedId } from "../../e2e/harness/index.ts";
 import { dormant, entry, host, killHome, stop } from "../fleet.ts";
 import { cursorTo, exits, focusRoster, onScreen, type Probe, suite, when } from "../probe.ts";
 import { Terminal } from "../terminal.ts";
@@ -18,11 +17,6 @@ function loginShell(): string {
 		.stdout.toString()
 		.trim();
 	return out.split(":").at(-1) || "/bin/sh";
-}
-
-/** The harness without swb's line: `<harness>-bare` where its setup provides one, else the harness itself. */
-function bareCommand(s: Scenario, harness: Harness, prompt: string): string {
-	return `exec ${existsSync(`${s.bin}/${harness}-bare`) ? `${harness}-bare` : harness} '${prompt}'`;
 }
 
 // TUIs keep repainting for a while after they're up: a spinner settling, a status line filling in.
@@ -117,7 +111,7 @@ function probes(harness: Harness): Probe<Ctx>[] {
 					s.project,
 					ctx.shell,
 					"-lic",
-					bareCommand(s, harness, `reply ${marker}`),
+					`exec ${harness} 'reply ${marker}'`,
 				);
 				const replied = await when(() => onScreen(s, server, `=${name}:`, marker) >= 2, `bare ${name}'s reply`);
 				s.tmux(server, "kill-session", "-t", `=${name}`);

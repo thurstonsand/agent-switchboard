@@ -39,7 +39,7 @@ function history(): string {
 }
 
 test("managed pi yields recall to swb, keeps subagents, and stays yielded after /reload; its unmanaged child retains recall", async () => {
-	s = piScenario("recall", "pi-sessions", { packages: ["pi-sessions"], recorder: true });
+	s = piScenario("recall", "pi-sessions", { packages: ["pi-sessions"] });
 	enableRecall();
 	s.swb("drive", "start", "--", "new");
 	await waitState(s, "the managed pi live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);

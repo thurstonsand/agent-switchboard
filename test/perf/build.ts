@@ -25,7 +25,6 @@ export function buildRef(ref: string): Variant & { cleanup: () => void } {
 		run(["mise", "trust", "-q", dir], dir);
 		run(["bun", "install", "--frozen-lockfile"], dir);
 		run(["mise", "run", "build"], dir);
-		run(["mise", "run", "dist:pi"], dir); // swb:pi
 	} catch (error) {
 		cleanup();
 		throw error;

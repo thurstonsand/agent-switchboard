@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 test("session_launch starts a managed pi Session that records its parent, and messaging it while dormant wakes it", async () => {
-	s = piScenario("phase5", "swb-host", { packages: ["pi-sessions"], recorder: true });
+	s = piScenario("phase5", "swb-host", { packages: ["pi-sessions"] });
 	s.swb("drive", "start", "--", "new");
 	await waitState(s, "the parent live", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	await reply(s, "parent");

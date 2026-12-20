@@ -28,7 +28,7 @@ export default function peek(pi) {
 `;
 
 test("n then Enter on Operators starts a trusted pi that reads only swb's current AGENTS.md, with my instructions, and can't start subagents", async () => {
-	s = piScenario("phase6", "operators", { packages: ["pi-sessions"], recorder: true });
+	s = piScenario("phase6", "operators", { packages: ["pi-sessions"] });
 	const agentDir = s.env.PI_CODING_AGENT_DIR as string;
 	// A symlinked config dir, as dotfile managers leave it: pi's cwd is the physical path.
 	const physical = join(s.root, "dotfiles");

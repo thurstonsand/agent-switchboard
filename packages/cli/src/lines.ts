@@ -15,7 +15,7 @@ import { SwbError } from "./errors.ts";
 import { quote } from "./tmux.ts";
 
 /** Replaced whole, so a harness reading it mid-write never sees half a file. */
-function write(path: string, text: string): void {
+export function write(path: string, text: string): void {
 	if (existsSync(path) && readFileSync(path, "utf8") === text) return;
 	writeFileSync(`${path}.${process.pid}.tmp`, text);
 	renameSync(`${path}.${process.pid}.tmp`, path);

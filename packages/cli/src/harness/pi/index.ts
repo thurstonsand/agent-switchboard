@@ -1,12 +1,38 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { stateDir } from "@swb/shared";
 import { ring } from "@swb/shared/mailbox";
 import { recordTx } from "@swb/shared/record";
 import { SwbError } from "../../errors.ts";
+import { write } from "../../lines.ts";
 import { rename } from "../../store.ts";
 import type { HarnessModule } from "../index.ts";
 import { adoptPi, piTranscripts } from "./adopt.ts";
+import { bundlePi } from "./bundle.ts" with { type: "macro" };
 import { piListed, piModels } from "./models.ts";
 import { piOperator } from "./operator.ts";
+import { piSettings } from "./settings.ts";
 import { movePiTranscript, piInUse, readPi, relocatePi } from "./transcript.ts";
+
+function writePiLine(): string {
+	const { packages } = piSettings();
+	if (Array.isArray(packages)) {
+		for (const pkg of packages) {
+			const source = typeof pkg === "string" ? pkg : pkg?.source;
+			if (typeof source !== "string") continue;
+			if (/^npm:@thurstonsand\/pi-agent-switchboard(?:@|$)/.test(source) || source === "git:github.com/thurstonsand/agent-switchboard@pi") {
+				throw new SwbError(`pi extension now bundled. Remove the old copy: pi remove ${source}`);
+			}
+		}
+	}
+	const source = bundlePi();
+	const dir = join(stateDir(), "lines", "pi");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	// A live pi reopens this path on /reload, even after swb upgrades.
+	const path = join(dir, `${Bun.hash(source)}.js`);
+	write(path, source);
+	return path;
+}
 
 export function pi(): HarnessModule {
 	return {
@@ -25,7 +51,7 @@ export function pi(): HarnessModule {
 			const id = spec.resume ? ["--session", spec.resume.transcript] : spec.sessionId ? ["--session-id", spec.sessionId] : [];
 			const approve = spec.trust ? ["--approve"] : [];
 			const provider = spec.provider ? ["--provider", spec.provider] : [];
-			return ["pi", ...id, ...approve, ...provider, ...model, ...effort, ...prompt];
+			return ["pi", "--extension", writePiLine(), ...id, ...approve, ...provider, ...model, ...effort, ...prompt];
 		},
 		env: [
 			"PI_IMAGE_PROTOCOL=none",

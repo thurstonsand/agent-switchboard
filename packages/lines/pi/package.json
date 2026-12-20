@@ -1,21 +1,7 @@
 {
-	"name": "@thurstonsand/pi-agent-switchboard",
-	"version": "0.22.0",
+	"name": "@swb/pi",
+	"private": true,
 	"type": "module",
-	"description": "Records managed pi sessions for Agent Switchboard (swb)",
-	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/thurstonsand/agent-switchboard.git"
-	},
-	"keywords": [
-		"pi-package"
-	],
-	"pi": {
-		"extensions": [
-			"./src/index.ts"
-		]
-	},
 	"dependencies": {
 		"@swb/shared": "workspace:*"
 	},

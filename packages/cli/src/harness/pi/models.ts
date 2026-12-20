@@ -1,12 +1,7 @@
-import { join } from "node:path";
 import { EFFORTS, type Effort } from "../../config.ts";
 import { type Model, shell } from "../../harnesses.ts";
 import { HARNESS } from "../index.ts";
-import { piAgentDir, readPiSettings } from "./settings.ts";
-
-function piSettings(): Record<string, unknown> {
-	return readPiSettings(join(piAgentDir(), "settings.json")) ?? {};
-}
+import { piSettings } from "./settings.ts";
 
 /** pi's catalog, from `pi --list-models`: every model a provider it's logged into offers. */
 export async function piModels(): Promise<Model[]> {

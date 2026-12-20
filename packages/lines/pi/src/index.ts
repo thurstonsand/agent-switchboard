@@ -229,7 +229,7 @@ export default function (pi: ExtensionAPI) {
 
 	const failureText = () => {
 		const mismatch = proc.failure?.match(/db schema is v(\d+), this line writes v(\d+)/);
-		return mismatch ? `update swb + pi · \x1b[2mdb v${mismatch[1]}; line expects v${mismatch[2]}` : proc.failure;
+		return mismatch ? `update swb · \x1b[2mdb v${mismatch[1]}; line expects v${mismatch[2]}` : proc.failure;
 	};
 	const showFailure = () =>
 		ui?.setStatus(
@@ -832,13 +832,18 @@ export default function (pi: ExtensionAPI) {
 		proc.doorbell = undefined;
 		ctxNow = undefined;
 		if (event.reason !== "quit") return;
+		const id = ctx.sessionManager.getSessionId();
 		const draft = ctx.ui.getEditorText();
 		if (draft.trim()) {
-			const path = draftPath(ctx.sessionManager.getSessionId());
+			const path = draftPath(id);
 			mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 			writeFileSync(path, draft, { mode: 0o600 });
 		}
-		writeFor(ctx, (db) => endHosting(db, proc.launch.tmuxSession));
-		recorder.flush();
+		// --extension runs before installed shutdown handlers. Wake must still find this host while they finish.
+		process.once("exit", () => {
+			ui = undefined;
+			write(id, (db) => endHosting(db, proc.launch.tmuxSession));
+			recorder.flush();
+		});
 	});
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Harness, type HarnessSetup, harnessBin, repo, type Scenario, scenario, which } from "../harness/index.ts";
 
@@ -16,11 +16,10 @@ const cli = process.env.SWB_E2E_PI_CLI ?? join(repo, "node_modules/@earendil-wor
 
 /**
  * pi on the scenario's PATH, its turns scripted offline by pi-ai's faux provider through extension.ts. `packages`
- * installs those pi packages, at the versions bun.lock pins. Without `recorder`, pi starts with no recorder until the
- * scenario installs one.
+ * installs those pi packages, at the versions bun.lock pins.
  */
-export function piSetup(options: { packages: PiPackage[]; recorder: boolean }): HarnessSetup {
-	return ({ home, bin, env, dist }) => {
+function piSetup(packages: PiPackage[]): HarnessSetup {
+	return ({ home, bin, env }) => {
 		const agentDir = join(home, ".pi/agent");
 		mkdirSync(agentDir, { recursive: true });
 		harnessBin(bin, "pi", `PI_OFFLINE=1 exec "${node}" "${cli}" "$@"`);
@@ -30,9 +29,8 @@ export function piSetup(options: { packages: PiPackage[]; recorder: boolean }): 
 		writeFileSync(
 			join(agentDir, "settings.json"),
 			JSON.stringify({
-				// The pi line last, as `pi install` leaves it when added after pi-sessions: its handlers then run after theirs.
-				packages: [...options.packages.map(piPackage), ...(options.recorder ? [join(dist, "pi")] : [])],
-				...(options.packages.includes("pi-sessions")
+				packages: packages.map(piPackage),
+				...(packages.includes("pi-sessions")
 					? // Only what subagents and handoffs need: the rest would spend faux turns on titles and indexing.
 						{ sessions: { autoTitle: { enable: false }, ask: { enable: false }, search: { enable: false } } }
 					: {}),
@@ -45,21 +43,11 @@ export function piSetup(options: { packages: PiPackage[]; recorder: boolean }): 
 			}),
 		);
 		env.PI_CODING_AGENT_DIR = agentDir;
-		// pi as a person runs it outside swb, without the pi line, for what swb adds to be measured against.
-		const bare = join(home, ".pi/agent-bare");
-		mkdirSync(bare, { recursive: true });
-		writeFileSync(join(bare, "auth.json"), readFileSync(join(agentDir, "auth.json")));
-		const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as { packages: string[] };
-		writeFileSync(
-			join(bare, "settings.json"),
-			JSON.stringify({ ...settings, packages: settings.packages.filter((p) => p !== join(dist, "pi")) }),
-		);
-		harnessBin(bin, "pi-bare", `PI_CODING_AGENT_DIR="${bare}" PI_OFFLINE=1 exec "${node}" "${cli}" "$@"`);
 	};
 }
 
 /** The setup a scenario gives pi when it names pi among its harnesses and asks nothing more of it. */
-export const setup = piSetup({ packages: [], recorder: true });
+export const setup = piSetup([]);
 
 /**
  * A scenario with pi on PATH, the default harness unless `harnesses` adds another the automatic shortlist puts first.
@@ -67,11 +55,11 @@ export const setup = piSetup({ packages: [], recorder: true });
 export function piScenario(
 	phase: string,
 	name: string,
-	options: { packages?: PiPackage[]; recorder?: boolean; harnesses?: Harness[]; dist?: string } = {},
+	options: { packages?: PiPackage[]; harnesses?: Harness[]; dist?: string } = {},
 ): Scenario {
 	return scenario(phase, name, {
 		harnesses: ["pi", ...(options.harnesses ?? [])],
-		setups: { pi: piSetup({ packages: options.packages ?? [], recorder: options.recorder ?? true }) },
+		setups: { pi: piSetup(options.packages ?? []) },
 		...(options.dist ? { dist: options.dist } : {}),
 	});
 }

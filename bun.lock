@@ -29,8 +29,7 @@
       },
     },
     "packages/lines/pi": {
-      "name": "@thurstonsand/pi-agent-switchboard",
-      "version": "0.22.0",
+      "name": "@swb/pi",
       "dependencies": {
         "@swb/shared": "workspace:*",
       },
@@ -200,9 +199,9 @@
 
     "@swb/cli": ["@swb/cli@workspace:packages/cli"],
 
-    "@swb/shared": ["@swb/shared@workspace:packages/shared"],
+    "@swb/pi": ["@swb/pi@workspace:packages/lines/pi"],
 
-    "@thurstonsand/pi-agent-switchboard": ["@thurstonsand/pi-agent-switchboard@workspace:packages/lines/pi"],
+    "@swb/shared": ["@swb/shared@workspace:packages/shared"],
 
     "@thurstonsand/pi-wt": ["@thurstonsand/pi-wt@1.17.0", "", { "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*" } }, "sha512-OTuJozU8GM92IoHPObmgfM03GRjDeJGsVUFocLB/zAG+o3BtI46Yk5nGKEOmYCq2b735oxIo6qegUxQOd2HZvw=="],
 

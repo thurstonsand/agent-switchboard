@@ -6,26 +6,19 @@ Sessions run headless in a dedicated tmux server. `swb` opens a Deck: a roster o
 
 ## Install
 
-`swb` needs tmux 3.8 or newer. Its pi line requires Pi 1.8.0 or newer.
+`swb` needs tmux 3.8 or newer. It bundles its pi extension and loads it only when it starts pi. Use pi 1.8.0 or newer and, if installed, pi-sessions 0.22.0 or newer.
 
-1. Install `swb` on Linux x64 or Apple Silicon with Homebrew (includes tmux):
+Install `swb` on Linux x64 or Apple Silicon with Homebrew (includes tmux):
 
-   ```sh
-   brew install thurstonsand/tap/swb
-   ```
+```sh
+brew install thurstonsand/tap/swb
+```
 
-   Or download the binary from the [latest release](https://github.com/thurstonsand/agent-switchboard/releases/latest) or use mise:
+Or download the binary from the [latest release](https://github.com/thurstonsand/agent-switchboard/releases/latest) or use mise:
 
-   ```sh
-   mise use -g github:thurstonsand/agent-switchboard
-   ```
-
-2. The pi line, swb's pi extension, from npm, or from this repo's generated `pi` branch where an npm mirror lags. With pi-sessions, it needs pi-sessions 0.22.0 or later:
-
-   ```sh
-   pi install npm:@thurstonsand/pi-agent-switchboard
-   pi install git:github.com/thurstonsand/agent-switchboard@pi
-   ```
+```sh
+mise use -g github:thurstonsand/agent-switchboard
+```
 
 ## Use
 

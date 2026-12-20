@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SCHEMA_VERSION } from "../../../packages/shared/src/index.ts";
 import { settled } from "../harness/agents.ts";
-import { config, waitState } from "../harness/deck.ts";
-import { budgets, release, repo, type Scenario, until, which } from "../harness/index.ts";
+import { config, launchTry, waitState } from "../harness/deck.ts";
+import { budgets, release, type Scenario, until } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
 import { entry, prompt, runtimes, startManaged, waitFor } from "./recorder.ts";
 
@@ -21,8 +21,19 @@ type SessionRow = { session_id: string; phase: string; title: string | null; las
 
 const rows = () => s.query<SessionRow>("SELECT * FROM sessions");
 
-/** Phase 1's first turn: a provisional runtime becomes a Session that works, settles, and takes its title. */
-async function firstTurn(): Promise<void> {
+test("swb refuses a separately installed line, then records the first turn with its own bundle", async () => {
+	s = piScenario("phase7", "bundled-line");
+	const file = join(s.home, ".pi/agent/settings.json");
+	const original = readFileSync(file, "utf8");
+	for (const pkg of ["npm:@thurstonsand/pi-agent-switchboard", { source: "git:github.com/thurstonsand/agent-switchboard@pi" }]) {
+		const settings = JSON.stringify({ ...JSON.parse(original), packages: [pkg] });
+		writeFileSync(file, settings);
+		const result = await launchTry(s, "reply first", { harness: "pi", cwd: s.project });
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(`pi remove ${typeof pkg === "string" ? pkg : pkg.source}`);
+		expect(readFileSync(file, "utf8")).toBe(settings);
+	}
+	writeFileSync(file, original);
 	const runtime = await startManaged(s);
 	expect(s.ls()).toEqual([]);
 	expect(runtime.cwd).toBe(s.project);
@@ -44,34 +55,6 @@ async function firstTurn(): Promise<void> {
 	await prompt(s, "/name Recorder smoke");
 	await until(() => entry(s, runtime.session_id).title === "Recorder smoke", budgets.settle, "the title");
 	s.save("screen.txt", s.screen());
-}
-
-test("the dist:pi bundle, packed and installed with pi install as npm publishes it, records the first turn", async () => {
-	s = piScenario("phase7", "installed-bundle", { packages: [], recorder: false });
-	// pi install shells out to npm, which the scenario's PATH leaves out; node's own bin dir carries both.
-	const nodeBin = dirname(which("node"));
-	const withNode = { ...s.env, PATH: `${nodeBin}:${s.env.PATH}` };
-	const pack = Bun.spawnSync([join(nodeBin, "npm"), "pack", join(repo, "dist/pi"), "--pack-destination", s.root], {
-		env: withNode,
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	if (pack.exitCode !== 0) throw new Error(`npm pack: ${pack.stderr.toString()}`);
-	const tarball = join(s.root, pack.stdout.toString().trim());
-	const install = Bun.spawnSync([join(s.root, "bin/pi"), "install", `npm:${tarball}`], {
-		env: withNode,
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	s.save("pi-install.txt", install.stdout.toString() + install.stderr.toString());
-	if (install.exitCode !== 0) throw new Error(`pi install: ${install.stderr.toString()}`);
-	const settingsPath = join(s.env.PI_CODING_AGENT_DIR as string, "settings.json");
-	const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-	expect(settings.packages).toEqual([`npm:${tarball}`]);
-	// pi 1.0.4 installs an npm:<tarball> spec but never loads it; name the package as installing from the registry would.
-	settings.packages = ["npm:@thurstonsand/pi-agent-switchboard"];
-	writeFileSync(settingsPath, JSON.stringify(settings));
-	await firstTurn();
 });
 
 test("Pi discovers twelve tools in the switchboard namespace and calls session_list by its original name", async () => {
@@ -187,7 +170,7 @@ test("a migration under a running recorder turns its footer red at the next writ
 	conn.close();
 	await prompt(s, "reply two");
 	await until(() => s.screen().includes(`db v99; line expects v${SCHEMA_VERSION}`), budgets.settle, "the red footer");
-	expect(s.screen()).toContain("update swb + pi");
+	expect(s.screen()).toContain("update swb");
 	expect(s.screen()).toMatch(/^ Ctrl\+b ─+.*\n e editor/m);
 	expect(s.screen()).toContain("tab roster");
 	expect(s.screen()).toContain("transcript saved");
@@ -217,7 +200,8 @@ test("a migration under a running recorder turns its footer red at the next writ
 
 test("swb refuses a db newer than itself, and a recorder started against a mismatched db goes red at once", async () => {
 	s = piScenario("phase1", "mismatch-at-start");
-	s.swb("migrate");
+	await startManaged(s);
+	s.swb("quit", "--force");
 	const conn = s.db();
 	conn.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
 	conn.close();
@@ -250,14 +234,14 @@ test("swb refuses a db newer than itself, and a recorder started against a misma
 		"SWB_TMUX_SESSION=stale-pi",
 		"-e",
 		`SWB_BIN=${s.bin}/swb`,
-		`${s.bin}/pi`,
+		`${s.bin}/pi --extension ${s.home}/.local/state/agent-switchboard/lines/pi/*.js`,
 	);
 	const screen = await until(
 		() => {
 			const text = s.tmux(server, "capture-pane", "-p", "-t", "pi");
 			return (
 				text.includes(
-					`swb: not recording · roster: R reload · transcript saved · update swb + pi · db v${SCHEMA_VERSION + 1}; line expects v${SCHEMA_VERSION}`,
+					`swb: not recording · roster: R reload · transcript saved · update swb · db v${SCHEMA_VERSION + 1}; line expects v${SCHEMA_VERSION}`,
 				) && text
 			);
 		},

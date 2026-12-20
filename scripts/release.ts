@@ -34,10 +34,9 @@ writeFileSync(CHANGELOG, changelog.replace(/^## \[Unreleased\]$/m, `## [Unreleas
 const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
 manifest.version = version;
 writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, "\t")}\n`);
-await $`bun install`.quiet();
 await $`bun scripts/changelog.ts`;
 
-await $`git commit --quiet -m ${`chore(release): ${version}`} -- ${CHANGELOG} ${MANIFEST} bun.lock`;
+await $`git commit --quiet -m ${`chore(release): ${version}`} -- ${CHANGELOG} ${MANIFEST}`;
 const notes = await $`scripts/extract-release-notes.sh v${version}`.text();
 await $`git tag -a v${version} --cleanup=verbatim -F - < ${new Response(notes)}`;
 await $`git push --atomic origin main v${version}`;

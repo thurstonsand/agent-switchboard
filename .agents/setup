@@ -56,7 +56,7 @@ install_tools() {
   mise use -g --quiet "aqua:tmux/tmux-builds@$(mise current aqua:tmux/tmux-builds)"
 }
 
-# Mirrors CI: pi itself, plus the two host packages the e2e scenarios load.
+# Install pi for interactive use in the orb.
 install_pi() {
   local root
   root="$(mise x -- npm root -g)"
@@ -77,10 +77,13 @@ install_harnesses() {
   mise reshim
 }
 
-# The harness resolves pi-sessions and pi-wt from ~/.pi/agent/settings.json, so installing them
-# there serves both e2e and a hand-run pi. The recorder comes from this checkout's dist/pi.
+# Optional packages for a hand-run pi. Tests use the versions in bun.lock.
 configure_pi() {
-  for source in npm:pi-sessions npm:@thurstonsand/pi-wt "$repo/dist/pi"; do
+  # Older orb snapshots registered this checkout's build as a local package.
+  if pi list | grep -Fx "    $repo/dist/pi" >/dev/null; then
+    pi remove "$repo/dist/pi"
+  fi
+  for source in npm:pi-sessions npm:@thurstonsand/pi-wt; do
     pi install "$source"
   done
 }
@@ -118,7 +121,6 @@ step "persist PATH" persist_path
 step "mise install" install_tools
 step "bun install" bun install --frozen-lockfile
 step "build" mise run build
-step "dist:pi" mise run dist:pi
 step "link swb" link_swb
 step "pi" install_pi
 step "claude and codex" install_harnesses

@@ -154,7 +154,7 @@ function launchBeside(name: string, args: string): () => string {
 		`SWB_TMUX_SESSION=${name}`,
 		"-e",
 		`SWB_BIN=${s.bin}/swb`,
-		`${s.bin}/pi ${args}`,
+		`${s.bin}/pi --extension ${s.home}/.local/state/agent-switchboard/lines/pi/*.js ${args}`,
 	);
 	return () => s.tmux(s.servers.sessions, "capture-pane", "-p", "-t", name);
 }

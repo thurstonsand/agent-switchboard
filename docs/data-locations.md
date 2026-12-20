@@ -1,5 +1,6 @@
 # Data locations
 
+- Bundled pi extension: `${XDG_STATE_HOME:-~/.local/state}/agent-switchboard/lines/pi/<hash>.js`. Each running pi keeps its own version across `/reload`
 - Database: `${XDG_STATE_HOME:-~/.local/state}/agent-switchboard/swb.db` (directory `0700`, file `0600`)
 - Slow db calls: `${XDG_STATE_HOME:-~/.local/state}/agent-switchboard/db-waits.jsonl`, one JSON line per call to swb.db or recall.db that took 200 ms or more or ran out `busy_timeout`, from any swb process or line: who waited, the op (`begin` is the wait for the write lock, `tx` how long it was then held), and the SQL's start. `jq` it before deciding the db needs anything
 - Settings: `${XDG_CONFIG_HOME:-~/.config}/agent-switchboard/config.toml`; unknown keys are an error. Each setting is declared once, in `SETTINGS` in `packages/cli/src/config.ts`, which the Settings pane and README's block (`mise run readme`) both read

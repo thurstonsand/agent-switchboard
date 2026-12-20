@@ -55,30 +55,18 @@ description = "Compile swb into dist/swb"
 depends = ["bootstrap"]
 run = "bun scripts/compile.ts dist/swb"
 
-[tasks."dist:pi"]
-description = "Bundle the pi line exactly as the release publishes it"
-depends = ["bootstrap"]
-run = [
-  "rm -rf dist/pi && mkdir -p dist/pi",
-  "bun build packages/lines/pi/src/index.ts --target=node --format=esm --outfile dist/pi/index.js --external '@earendil-works/*' --external typebox",
-  "! grep -q 'Bun\\.' dist/pi/index.js || (echo 'dist:pi: bundle references Bun.' >&2; exit 1)",
-  "bun scripts/dist-pi-package.ts",
-]
-
 [tasks."release:build"]
-description = "Build every release artifact into OUT: a swb binary per target, and the pi bundle packed for npm"
-depends = ["dist:pi"]
+description = "Build a swb binary per release target into OUT"
+depends = ["bootstrap"]
 usage = 'arg "<out>"'
 run = """
 set -eu
 out="$usage_out"
-version="$(bun -p 'require("./packages/lines/pi/package.json").version')"
+version="$(bun -p 'require("./package.json").version')"
 mkdir -p "$out"
 for target in linux-x64 darwin-arm64; do
   bun scripts/compile.ts "$out/swb-$target" --target "bun-$target" --version "$version"
 done
-cp -R dist/pi "$out/pi"
-npm pack ./dist/pi --pack-destination "$out"
 """
 
 [tasks."release:check"]
@@ -94,7 +82,6 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "release:check: no release target for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 "$out/swb-$host" --version
-tar -tzf "$out"/thurstonsand-pi-agent-switchboard-*.tgz
 ls -l "$out"
 """
 
@@ -116,7 +103,7 @@ run = "bun scripts/settings-readme.ts --check"
 
 [tasks.check]
 description = "Full verification gate"
-depends = ["lint", "typecheck", "build", "dist:pi", "readme:check", "changelog:check"]
+depends = ["lint", "typecheck", "build", "readme:check", "changelog:check"]
 
 [tasks.without-pi]
 description = "Runs a command, by default mise run check and then the e2e suite, in a copy of this checkout with pi dropped"
@@ -131,7 +118,7 @@ run = [
 
 [tasks.e2e]
 description = "Real harnesses in private tmux servers; SWB_E2E_JOBS sets local workers, SWB_E2E_SHARD selects a serial shard"
-depends = ["build", "dist:pi"]
+depends = ["build"]
 run = """
 if [ -n "${SWB_E2E_SHARD:-}" ]; then
   # SWB_E2E_TIMINGS (CI) holds what the last green run measured, which outweighs the committed timings; this shard
@@ -157,17 +144,17 @@ fi
 
 [tasks."e2e:soak"]
 description = "Run e2e tests again and again with every CPU busy, and count which failed; `mise run e2e:soak -- --help` for options"
-depends = ["build", "dist:pi"]
+depends = ["build"]
 run = "bun test/e2e/soak.ts"
 
 [tasks.evidence]
 description = "Render every VHS tape to MP4, or the ones named: `mise run evidence -- archive groups`"
-depends = ["build", "dist:pi"]
+depends = ["build"]
 run = "bun test/e2e/tapes/render.ts"
 
 [tasks.perf]
 description = "Measure what a person waits for in swb, on real harnesses; `mise run perf -- --help` for options"
-depends = ["build", "dist:pi"]
+depends = ["build"]
 run = "bun test/perf/run.ts"
 
 [tasks."perf:compare"]

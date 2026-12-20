@@ -10,6 +10,10 @@ export function piAgentDir(): string {
 	return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
 }
 
+export function piSettings(): Record<string, unknown> {
+	return readPiSettings(join(piAgentDir(), "settings.json")) ?? {};
+}
+
 function isMissing(error: unknown): boolean {
 	const code = (error as NodeJS.ErrnoException).code;
 	return code === "ENOENT" || code === "ENOTDIR";
