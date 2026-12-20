@@ -351,15 +351,23 @@ test("Claude /rewind preserves turns on either side of a summary across successi
 		keys(direction === "up to" ? "3" : "2");
 		await waitFor(direction === "up to" ? "Conversation summarized" : "messages from this point");
 	};
-	const turns = () => [...recall("map", id, {}).matchAll(/compaction |"reply SWB-(\w+)"/g)].map((m) => m[1] ?? "summary");
+	// Claude can report idle before it flushes the prompt to its transcript.
+	const turnsThrough = (marker: string) =>
+		until(
+			() => {
+				const visible = [...recall("map", id, {}).matchAll(/compaction |"reply SWB-(\w+)"/g)].map((m) => m[1] ?? "summary");
+				return visible.includes(marker) && visible;
+			},
+			budgets.ready,
+			`SWB-${marker} in the recall map`,
+		);
 	await rewind("up to");
 	await send("SWB-fourth");
-	expect(turns()).toEqual(["first", "summary", "second", "third", "fourth"]);
+	expect(await turnsThrough("fourth")).toEqual(["first", "summary", "second", "third", "fourth"]);
 	await rewind("from");
 	keys("C-u");
 	type(s, id, "reply SWB-fifth");
-	await until(() => recall("map", id, {}).includes("SWB-fifth"), budgets.ready, "the prompt after the second rewind");
-	expect(turns()).toEqual(["first", "summary", "second", "summary", "fifth"]);
+	expect(await turnsThrough("fifth")).toEqual(["first", "summary", "second", "summary", "fifth"]);
 	expect(recall("search", id, { query: "fourth" })).toContain("SWB-**fourth**");
 });
 
