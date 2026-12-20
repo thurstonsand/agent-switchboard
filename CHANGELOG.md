@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-20
+
 ### Changed
 
 - Homebrew tracks new releases automatically. Install `swb` and tmux together with `brew install thurstonsand/tap/swb`
