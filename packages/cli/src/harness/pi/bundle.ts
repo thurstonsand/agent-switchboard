@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 
 export function bundlePi(): string {
 	const source = execFileSync(
-		"bun",
+		process.execPath,
 		[
 			"build",
-			"packages/lines/pi/src/index.ts",
+			`${import.meta.dir}/../../../../lines/pi/src/index.ts`,
 			"--target=node",
 			"--format=esm",
 			"--external",
