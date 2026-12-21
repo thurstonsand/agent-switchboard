@@ -37,7 +37,7 @@ function typed(m: Msg): string | undefined {
 			(b) =>
 				b.type === "text" &&
 				b.text !== "Tool loaded." &&
-				!(b.text ?? "").startsWith("<system-reminder>") &&
+				!/^<system-reminder(?: id="[^"]+")?>/.test(b.text ?? "") &&
 				!(b.text ?? "").startsWith("<local-command"),
 		)
 		.map((b) => b.text ?? "");
