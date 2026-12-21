@@ -49,19 +49,7 @@ type Whole =
 
 /** What a row can be asked to do: by its key on the cursor's row, by its Peek's buttons, or by a prefix key from anywhere. */
 export type RowAct =
-	| "focus"
-	| "wake"
-	| "stop"
-	| "reload"
-	| "archive"
-	| "snooze"
-	| "unseen"
-	| "parent"
-	| "copyOpen"
-	| "copyMention"
-	| "new"
-	| "group"
-	| "move";
+	"focus" | "wake" | "stop" | "reload" | "archive" | "snooze" | "unseen" | "parent" | "copyOpen" | "copyMention" | "new" | "group" | "move";
 
 /**
  * What a key, a click, a prefix key, or a button asks the roster to do. Keys find theirs in the mode's keymap, and every
@@ -450,8 +438,7 @@ export type Frame = {
 };
 
 export type PickRow =
-	| { kind: "target"; target: Target; tree: TargetTree | null; context: boolean; score: number; at: number[] }
-	| { kind: "add" };
+	{ kind: "target"; target: Target; tree: TargetTree | null; context: boolean; score: number; at: number[] } | { kind: "add" };
 
 /** The directory picker, `n` and `N`, which takes over the whole roster while it's open. */
 export type Choosing = {

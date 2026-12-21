@@ -4,9 +4,9 @@
 	"type": "module",
 	"dependencies": {
 		"@earendil-works/pi-tui": "^1.7.0",
-		"@modelcontextprotocol/sdk": "1.32.2",
+		"@modelcontextprotocol/sdk": "1.32.3",
 		"@swb/shared": "workspace:*",
-		"croner": "11.1.0",
+		"croner": "11.2.0",
 		"smol-toml": "1.9.1",
 		"toml-eslint-parser": "1.0.3"
 	}

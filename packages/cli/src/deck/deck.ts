@@ -133,9 +133,7 @@ export function deckEnv(): string[] {
  * Project, or a new one in its directory when it has none. The last two take the keyboard.
  */
 export type DeckIntent =
-	| { kind: "open"; id: string }
-	| { kind: "new"; cwd: string; harness: Harness | null }
-	| { kind: "continue"; root: string; cwd: string };
+	{ kind: "open"; id: string } | { kind: "new"; cwd: string; harness: Harness | null } | { kind: "continue"; root: string; cwd: string };
 
 /** Attaches this terminal to the Deck, starting it or its roster as needed, and hands the roster `intent`. */
 export async function openDeck(intent: DeckIntent | null): Promise<void> {

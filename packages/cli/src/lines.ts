@@ -8,7 +8,6 @@ import { readerPrompt, readerToolsAsJson, summarizeSource, toolLabels, toolsAsJs
 import { WORKTREE_NAMESPACE_DESCRIPTION } from "@swb/shared/tools";
 import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
-// @ts-expect-error: the mod is embedded as text, never imported as a module.
 import register from "../../lines/claude/plugin/hooks/register.js" with { type: "text" };
 import { MCP_ENV } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";

@@ -70,17 +70,7 @@ export type Card = {
 };
 
 export type State =
-	| "loading"
-	| "blocked"
-	| "working"
-	| "unseen"
-	| "idle"
-	| "dormant"
-	| "cut-off"
-	| "failed"
-	| "errored"
-	| "asking"
-	| "archived";
+	"loading" | "blocked" | "working" | "unseen" | "idle" | "dormant" | "cut-off" | "failed" | "errored" | "asking" | "archived";
 
 export type StatSummary = { n: number; lastMs: number; avgMs: number; medianMs: number; maxMs: number };
 
