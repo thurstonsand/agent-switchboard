@@ -92,7 +92,7 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 	// Claude Code titles a session with a request of its own, which can land after its first turn settles; the ask names it by title.
 	const target = await until(() => s.ls().find((e) => e.id === targetId && e.title !== null), ready, "the target's title");
 	const pi = await launched(s, "pi", "reply SWB-pi-target");
-	const caller = await launched(s, "claude", "reply caller ready");
+	const caller = await launched(s, "claude", "reply caller ready", undefined, ["--model", "sonnet"]);
 	// Claude flushes its transcript asynchronously.
 	await until(() => recalled(s, target.id).includes("SWB-target-secret"), 15000, "target transcript on disk");
 	const start = Date.now();
@@ -139,7 +139,7 @@ test("Claude's native reader answers about live, archived, and pi conversations 
 			"mcp__swb__recall_search",
 			"mcp__swb__recall_skim",
 		]);
-		expect(r.model).toBe("claude-opus-5-5");
+		expect(r.model).toBe("claude-sonnet-5-6");
 	}
 	const main = s.requests("claude").find((r) => String(r.prompt).startsWith("ask "));
 	expect(String(main?.tools)).not.toMatch(/__recall_(map|search|grep|skim|read)\b/);

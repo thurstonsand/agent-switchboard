@@ -50,7 +50,9 @@ exec '${real}' "$@"
 	const opening = Bun.spawn([`${s.bin}/swb`, "drive", "start", "--", "open", a], { cwd: s.project, env: s.env });
 	// Long enough for the open to reach the Deck, which attaches its terminal at once unless it waits for a snapshot.
 	const deadline = Date.now() + 1000;
-	while (Date.now() < deadline && s.tmux(s.servers.sessions, "list-clients", "-t", "deck") === "") await Bun.sleep(20);
+	while (Date.now() < deadline && !s.tmux(s.servers.sessions, "list-clients", "-F", "#{session_name}").split("\n").includes("deck")) {
+		await Bun.sleep(20);
+	}
 	unlinkSync(hold);
 	expect(await opening.exited).toBe(0);
 	const st = await waitState(s, "a selected", (x) => x.cursor === a && x.staged.id === a);

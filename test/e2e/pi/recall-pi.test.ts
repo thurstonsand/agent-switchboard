@@ -21,13 +21,14 @@ afterEach(async () => {
 });
 
 type Request = { at: number; pid: number; prompt: string; role: string; tools: string[]; model: string; thinking?: string; text: string };
-const requests = (): Request[] =>
-	s
-		.signal("recall.jsonl")
-		.trim()
+const requests = (): Request[] => {
+	const text = s.signal("recall.jsonl");
+	return text
+		.slice(0, text.lastIndexOf("\n") + 1)
 		.split("\n")
 		.filter(Boolean)
 		.map((line) => JSON.parse(line));
+};
 const snapshot = () => ({
 	ids: s
 		.ls()

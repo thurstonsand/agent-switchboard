@@ -747,7 +747,9 @@ const pi: Record<string, PiDirector> = {
 		harnesses: ["claude", "codex"],
 		setup: async (s) => {
 			files(s);
-			await seed(s, { turns: ["plan the v3 migration"], title: "Plan the v3 migration" });
+			const id = await launch(s, "pi", "Plan the v3 migration");
+			s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(hostOf(s, id)));
+			await waitLs(s, "the seed session is dormant", (ls) => ls.some((e) => e.id === id && !e.live));
 		},
 		run: async (s) => {
 			// The tape stops on the launch card and its menu for screenshots before it starts Codex.

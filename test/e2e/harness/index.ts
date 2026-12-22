@@ -108,10 +108,10 @@ export type Scenario = {
 	pane: (host: string) => string;
 	/** The real swb binary under this scenario's environment, run in the project dir; throws on a non-zero exit. */
 	swb: (...args: string[]) => string;
-	swbTry: (...args: string[]) => { code: number; out: string; err: string };
+	swbTry: (...args: string[]) => { code: number | null; out: string; err: string };
 	/** A session's call of one of swb's tools, as every harness makes it: `swb __call`; throws on a non-zero exit. */
 	call: (tool: string, from: string, args?: Record<string, unknown>) => string;
-	callTry: (tool: string, from: string, args?: Record<string, unknown>) => { code: number; out: string; err: string };
+	callTry: (tool: string, from: string, args?: Record<string, unknown>) => { code: number | null; out: string; err: string };
 	ls: () => LsEntry[];
 	/** A fresh read connection to the scenario's db; the caller closes it. */
 	db: () => Database;
@@ -218,7 +218,7 @@ export function scenario(
 		});
 		return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 	};
-	const checked = (args: string[], result: { code: number; out: string; err: string }) => {
+	const checked = (args: string[], result: ReturnType<typeof swbIn>) => {
 		if (result.code !== 0) throw new Error(`swb ${args.join(" ")} exited ${result.code}: ${result.err}`);
 		return result.out;
 	};

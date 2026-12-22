@@ -1961,8 +1961,6 @@ tmux(SESSIONS, "set", "-p", "-t", rosterPane, "@swb_label", "swb");
 rmSync(sock, { force: true });
 
 // biome-ignore-end lint/plugin: startup
-// bun-types 1.4.4 leaves idleTimeout off unix servers, but Bun applies it to them, after 10 s by default.
-// @ts-expect-error
 Bun.serve({
 	unix: sock,
 	// The placeholder's card stream stays open, idle between cards, for as long as the Deck lives.

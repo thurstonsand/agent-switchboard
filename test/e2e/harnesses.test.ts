@@ -88,7 +88,7 @@ test("the Deck's n opens on the default preset, puts its real TUI on the Stage, 
 	const compact = await waitState(
 		s,
 		"the narrow launch card retains its model details",
-		(x) => x.layout.rosterOnly && (x.launch?.card?.some((line) => line.includes("Opus 5.5")) ?? false),
+		(x) => x.layout.rosterOnly && (x.launch?.card?.some((line) => line.includes("Opus 5.6")) ?? false),
 	);
 	expect(compact.launch?.card?.[1]).toContain("claude · opus");
 	expect(compact.launch?.card?.join("\n")).toContain("$4/$20 per Mtok");
