@@ -15,7 +15,7 @@ node = "26.15.1"
 "aqua:charmbracelet/vhs" = "2.0.1"
 # VHS encodes recordings with ffmpeg, which pixi installs from pixi.lock.
 pixi = "0.87.0"
-"github:thurstonsand/wt" = "1.17.0"
+"github:thurstonsand/wt" = "v1.19.0"
 "aqua:neovim/neovim" = "0.13.0"
 hk = "2.18.0"
 # hk's check and fix hooks run arbitre, which runs shellcheck over every `run:` script. Renovate

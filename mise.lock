@@ -252,45 +252,45 @@ url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431530"
 provenance = "github-attestations"
 
 [[tools."github:thurstonsand/wt"]]
-version = "1.17.0"
+version = "1.19.0"
 backend = "github:thurstonsand/wt"
-specifiers = ["1.17.0"]
+specifiers = ["v1.19.0"]
 
 [tools."github:thurstonsand/wt"."platforms.linux-arm64"]
-checksum = "sha256:27c9966728f288552a58c629d73c4988f267a89b445a782fa38056d6e662fb31"
+checksum = "sha256:4e5a9e7b200894664b62a95e89b5a82dfed1073f3a548d4746e1bc3583050452"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613261"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959813"
 
 [tools."github:thurstonsand/wt"."platforms.linux-arm64-musl"]
-checksum = "sha256:27c9966728f288552a58c629d73c4988f267a89b445a782fa38056d6e662fb31"
+checksum = "sha256:4e5a9e7b200894664b62a95e89b5a82dfed1073f3a548d4746e1bc3583050452"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613261"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959813"
 
 [tools."github:thurstonsand/wt"."platforms.linux-x64"]
-checksum = "sha256:616171fcee38cea137fbd6463edd34dbd755cd896e8589f94f8f773a27cbf063"
+checksum = "sha256:f933a22c4b115e76176a660d7fcf9106d1232bbe323b49c3a9f9de0acefeb30d"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613309"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959809"
 
 [tools."github:thurstonsand/wt"."platforms.linux-x64-musl"]
-checksum = "sha256:616171fcee38cea137fbd6463edd34dbd755cd896e8589f94f8f773a27cbf063"
+checksum = "sha256:f933a22c4b115e76176a660d7fcf9106d1232bbe323b49c3a9f9de0acefeb30d"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613309"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959809"
 
 [tools."github:thurstonsand/wt"."platforms.macos-arm64"]
-checksum = "sha256:00c3619c7fb8d54c400f3ba5f520b9471488250dd92fbf3daf18dcbd1696ec88"
+checksum = "sha256:4641ee6c03a83873b35da40e87a1b895a4a5687d3d4f2982aa6243c16017b132"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613264"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959810"
 
 [tools."github:thurstonsand/wt"."platforms.windows-x64"]
-checksum = "sha256:ecfd85846f3723e991caa90b04713faa8dfee0b6ecf0691090a254f12f7d144e"
+checksum = "sha256:f0e7c2d5b7f6e2afe80bba639729ae6575c3249c72601fbfaf2f604beb4cce44"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v1.17.0/wt_1.17.0_windows_amd64.zip"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/778613260"
+url = "https://github.com/thurstonsand/wt/releases/download/v1.19.0/wt_1.19.0_windows_amd64.zip"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/922959929"
 
 [[tools.hk]]
 version = "2.18.0"
