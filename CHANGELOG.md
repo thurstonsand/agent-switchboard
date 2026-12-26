@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-26
+
 ### Changed
 
 - Changed messages from other sessions to reach Codex as delegated prompts instead of text you typed. Requires Codex 0.180.0 or later
