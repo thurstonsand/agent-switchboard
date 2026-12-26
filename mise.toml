@@ -10,12 +10,12 @@ minimum_release_age = "3d"
 [tools]
 bun = "1.5.0"
 node = "26.15.1"
-"aqua:biomejs/biome" = "2.6.11"
+"aqua:biomejs/biome" = "2.6.12"
 "aqua:tmux/tmux-builds" = { version = "3.8a", os = ["linux", "macos"] }
 "aqua:charmbracelet/vhs" = "2.0.1"
 # VHS encodes recordings with ffmpeg, which pixi installs from pixi.lock.
 pixi = "0.87.0"
-"github:thurstonsand/wt" = "1.17.0"
+"github:thurstonsand/wt" = { version = "1.19.0", minimum_release_age = "0d" }
 "aqua:neovim/neovim" = "0.13.0"
 hk = "2.18.0"
 # hk's check and fix hooks run arbitre, which runs shellcheck over every `run:` script. Renovate
