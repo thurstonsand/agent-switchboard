@@ -4,8 +4,7 @@
 
 ### Changed
 
-- Codex 0.180.0 or later is now required. Messages from other sessions appear as delegated prompts; typed prompts still arrive as user input. swb asks Codex to retain delegations through context compaction. With default settings, Codex clips the middle when the message and its header exceed 48,000 UTF-8 bytes. The full message stays searchable in swb.
-- Updated the bundled Pi terminal UI to 1.12.0, MCP SDK to 1.32.3, and Croner to 11.2.0.
+- Changed messages from other sessions to reach Codex as delegated prompts instead of text you typed. Requires Codex 0.180.0 or later
 
 ## [0.23.0] - 2026-12-20
 
