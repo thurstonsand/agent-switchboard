@@ -20,12 +20,14 @@ import { mark, now, since } from "@swb/shared/trace";
 import { readTranscript } from "../deck/transcript.ts";
 import { endpointUrl, MCP_ENV, toolsReady } from "../endpoint.ts";
 import { SwbError, UsageError } from "../errors.ts";
+import { HARNESS } from "../harness/index.ts";
 import { declareCodexServer } from "../harnesses.ts";
 import { codexServerOverrides } from "../lines.ts";
 import { codexOperatorConfig } from "../operator.ts";
+import { newer } from "../sessions.ts";
 import { openStore } from "../store.ts";
 import { listHosts } from "../tmux.ts";
-import { archivedInCodex, codexProvider } from "../transcripts/codex.ts";
+import { archivedInCodex, codexProvider, SWB_DELIVERY } from "../transcripts/codex.ts";
 import { CodexClient, type Notification } from "./client.ts";
 
 // A Codex session's host: the process in its tmux pane. It owns a private app-server, runs the real Codex TUI
@@ -173,6 +175,12 @@ export async function codexHost(args: string[], updated = false): Promise<void> 
 	}
 	since("codex.app-server", starting);
 	const client = await CodexClient.connect(socket, "swb");
+	const { minVersion } = HARNESS.codex;
+	if (client.serverVersion === null || newer(minVersion, client.serverVersion)) {
+		client.close();
+		server.stdin.end();
+		throw new SwbError(`Codex ${client.serverVersion ?? "version unknown"}; swb needs ${minVersion} or later`);
+	}
 	// A session without swb's tools can't reach the others, and Codex wouldn't say so; this one dies saying why instead.
 	const { data } = await client.request<{ data: { name: string; tools: Record<string, unknown> | null; toolsError: string | null }[] }>(
 		"mcpServerStatus/list",
@@ -558,7 +566,13 @@ class CodexLine {
 	/** A message for Codex: turn/start starts an idle thread's turn and steers a running one; a cancel interrupts it. */
 	async handOver(thread: Thread, m: Message): Promise<void> {
 		if (m.kind !== "cancel") {
-			await this.client.request("turn/start", { threadId: thread.id, input: [{ type: "text", text: frame(this.db, m) }] });
+			const text = frame(this.db, m);
+			await this.client.request(
+				"turn/start",
+				m.sourceId === m.targetId
+					? { threadId: thread.id, input: [{ type: "text", text }] }
+					: { threadId: thread.id, input: [], toolOutput: { name: SWB_DELIVERY, output: text, kind: "delegation", retain: true } },
+			);
 			return;
 		}
 		// Only the TUI is subscribed to its turns, so the running one is looked up.

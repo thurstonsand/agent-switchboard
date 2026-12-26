@@ -8,7 +8,7 @@ import type { HarnessModule } from "./index.ts";
 export function codex(): HarnessModule {
 	return {
 		binary: "codex",
-		minVersion: "0.149.0",
+		minVersion: "0.180.0",
 		efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
 		effortFlag: "--effort",
 		provider: false,

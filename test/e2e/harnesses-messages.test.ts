@@ -91,6 +91,7 @@ test("a message to a dormant Claude Code or Codex session wakes it on its own co
 		const answering = s.requests(harness).filter((r) => JSON.stringify(r).includes(`SWB-wake-${harness}`));
 		expect(answering.length).toBeGreaterThan(0);
 		expect(JSON.stringify(answering[0])).toContain(`SWB-first-${harness}`);
+		if (harness === "codex") expect(pane(s, target.id)).toContain("• Prompt");
 		expect(s.ls().filter((e) => e.harness === harness)).toHaveLength(1);
 		s.save(`woken-${harness}.txt`, pane(s, target.id));
 	}
@@ -138,9 +139,15 @@ test("a Codex session woken after config.toml changes provider resumes on the pr
 	s.save("woken-codex.txt", pane(s, codex.id));
 });
 
-test("a message Codex refuses mid-compaction is delivered once the compaction ends, with nothing else written", async () => {
+test("Codex retains a delegation through compaction and takes a waiting message once compaction ends", async () => {
 	s = scenario("harnesses", "codex-compact", { harnesses: ["codex"] });
 	const [sender, codex] = await Promise.all([launched(s, "codex", "reply sender up"), launched(s, "codex", "hold-compact k1")]);
+	const body = "SWB-before-compact: keep the stable endpoints.\n\nThe billing endpoint still uses v2.\nPlease ack.";
+	const started = Date.now();
+	expect((await send(s, sender.id, codex.id, body)).output.delivered).toBe(true);
+	await answered(s, codex.id, "got Please ack.", "Codex answered the first delegation", started);
+	const before = s.requests("codex").findLast((r) => String(r.toolOutput).includes("SWB-before-compact"));
+	expect(String(before?.toolOutput).endsWith(`\n\n${body}`)).toBe(true);
 	type(s, codex.id, "/compact");
 	await until(() => s.signal("k1.entered") !== "", ready, "Codex compacting");
 	// A compact turn can't be steered, so this turn/start fails; the next poll has no new db write to wake it.
@@ -151,5 +158,8 @@ test("a message Codex refuses mid-compaction is delivered once the compaction en
 	release(s, "k1");
 	expect((await sent).output.delivered).toBe(true);
 	await answered(s, codex.id, "got SWB-after-compact please ack", "Codex answering after the compaction", since);
+	const after = s.requests("codex").find((r) => String(r.toolOutput).includes("SWB-after-compact"));
+	const context = JSON.parse(String(after?.context));
+	expect(context).toContainEqual(expect.objectContaining({ type: "function_call_output", output: before?.toolOutput }));
 	s.save("compact.txt", pane(s, codex.id));
 });

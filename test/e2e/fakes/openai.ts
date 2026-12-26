@@ -117,8 +117,9 @@ const server = Bun.serve({
 			log,
 			`${JSON.stringify({ n, at: Date.now(), model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" || last?.type === "custom_tool_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
 		);
-		const prompt = (texts.at(-1) ?? "").trim();
-		const answering = last?.type === "message";
+		const delivery = last?.type === "function_call_output" && last.name === "swb_delivery";
+		const prompt = (delivery ? outputText(last) : (texts.at(-1) ?? "")).trim();
+		const answering = last?.type === "message" || delivery;
 		let output: object;
 		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
 		const briefing = [prompt, prompt.split("\n").filter(Boolean).at(-1) ?? ""].find((text) => /^reply child \S+$/.test(text));

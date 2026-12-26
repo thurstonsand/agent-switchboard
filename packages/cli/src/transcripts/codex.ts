@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { SwbError } from "../errors.ts";
 import { type Conversation, type Entry, lines, type Part, type Subagent, textOf } from "./conversation.ts";
 
+export const SWB_DELIVERY = "swb_delivery";
+
 type CodexLine = {
 	type?: string;
 	timestamp?: string;
@@ -92,6 +94,9 @@ function entry({ type, payload: p }: CodexLine): Pick<Entry, "role" | "parts" | 
 	const call = (args: unknown): Part[] => [{ type: "call", id: p.call_id ?? null, name: p.name ?? "tool", args }];
 	if (p.type === "function_call") return { role: "agent", parts: call(sealed(parsed(p.arguments))), ending: null };
 	if (p.type === "custom_tool_call") return { role: "agent", parts: call(p.input), ending: null };
+	// Codex keeps the delegation kind on the display event, not the response item. The standalone name identifies our message.
+	if (p.type === "function_call_output" && p.call_id == null && p.name === SWB_DELIVERY)
+		return { role: "user", parts: [{ type: "text", text: output(p.output) }], ending: null };
 	if (p.type === "function_call_output" || p.type === "custom_tool_call_output")
 		return { role: "tool", parts: [{ type: "result", id: p.call_id ?? null, text: output(p.output) }], ending: null };
 	// A message from another agent: a v2 subagent's task, or its answer to its parent. OpenAI encrypts a task's payload,

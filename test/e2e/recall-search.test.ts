@@ -3,8 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sessionId } from "../../packages/shared/src/index.ts";
-import { answered, hits, launched, pane, settled, subagentDone, type } from "./harness/agents.ts";
-import { AGENT, budgets, type Scenario, scenario, until } from "./harness/index.ts";
+import { answered, hits, launched, pane, send, settled, subagentDone, type } from "./harness/agents.ts";
+import { AGENT, budgets, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -57,6 +57,31 @@ function swbSearch(from: string, query: string): Promise<{ code: number; out: st
 }
 
 const recallDb = () => join(s.env.XDG_STATE_HOME as string, "agent-switchboard", "recall.db");
+
+test("search indexes a Codex delegation's tail as a message when it steers a running turn", async () => {
+	s = scenario("search", "codex-delegation", { harnesses: ["codex"] });
+	const [sender, target] = await Promise.all([launched(s, "codex", "reply sender ready"), launched(s, "codex", "reply target ready")]);
+	const since = type(s, target.id, "hold delegation-search");
+	await until(() => s.signal("delegation-search.entered") !== "", budgets.ready, "Codex running the typed prompt");
+	// The fake answers with the last line, so only the message can put the beacon in the index.
+	const body = `${"Check the uncited references. ".repeat(22)}\nSWB-delegation-tail-beacon\nPlease acknowledge.`;
+	expect((await send(s, sender.id, target.id, body)).output.delivered).toBe(true);
+	release(s, "delegation-search");
+	await settled(s, target.id, "Codex turn with a delegation", since);
+	const screen = pane(s, target.id);
+	expect(screen).toContain("› hold delegation-search");
+	expect(screen).toContain("• Prompt");
+
+	const result = await swbSearch(sender.id, '"SWB-delegation-tail-beacon"');
+	expect(result).toMatchObject({ code: 0, err: "" });
+	const { output } = JSON.parse(result.out);
+	expect(output.sessions).toEqual([
+		expect.objectContaining({
+			link: expect.stringContaining(`/s/${target.id})`),
+			matches: [expect.objectContaining({ in: "user", text: expect.stringContaining("SWB-delegation-tail-beacon") })],
+		}),
+	]);
+});
 
 test("a Claude Code subagent's transcript is its parent's evidence, and session_recall's readers are never indexed", async () => {
 	s = scenario("search", "claude-subagents", { harnesses: ["claude"] });
