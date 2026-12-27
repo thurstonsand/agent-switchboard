@@ -121,8 +121,13 @@ export type Scenario = {
 	keys: (...keys: string[]) => void;
 	signal: (name: string) => string;
 	servers: { sessions: string; drive: string };
-	/** Every request the fake model servers saw, one JSON object each, for the harnesses this scenario runs. */
+	/**
+	 * Every request a harness's fake model server saw, one JSON object each, but the ones Codex titles a thread with:
+	 * those quote the prompt, and can land before the turn that answers it.
+	 */
 	requests: (harness: "claude" | "codex") => Record<string, unknown>[];
+	/** The requests Codex titled its threads with. */
+	titleRequests: () => Record<string, unknown>[];
 	/** Trusts a directory for Claude Code and Codex, as a person would have once. */
 	trust: (dir: string) => void;
 	save: (file: string, content: string) => void;
@@ -244,6 +249,18 @@ export function scenario(
 		}
 	};
 
+	const logged = (harness: "claude" | "codex"): Record<string, unknown>[] => {
+		const log = join(root, `${harness}-requests.jsonl`);
+		if (!existsSync(log)) return [];
+		// The fake server may be partway through appending a line: only whole lines are requests yet.
+		const text = readFileSync(log, "utf8");
+		return text
+			.slice(0, text.lastIndexOf("\n") + 1)
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line) as Record<string, unknown>);
+	};
+
 	return {
 		name,
 		root,
@@ -278,17 +295,8 @@ export function scenario(
 			return existsSync(file) ? readFileSync(file, "utf8") : "";
 		},
 		servers: named,
-		requests: (harness) => {
-			const log = join(root, `${harness}-requests.jsonl`);
-			if (!existsSync(log)) return [];
-			// The fake server may be partway through appending a line: only whole lines are requests yet.
-			const text = readFileSync(log, "utf8");
-			return text
-				.slice(0, text.lastIndexOf("\n") + 1)
-				.split("\n")
-				.filter(Boolean)
-				.map((line) => JSON.parse(line) as Record<string, unknown>);
-		},
+		requests: (harness) => logged(harness).filter((request) => !request.titling),
+		titleRequests: () => logged("codex").filter((request) => request.titling),
 		trust,
 		save: (file, content) => writeFileSync(join(artifacts, file), content),
 		cleanup: async () => {
