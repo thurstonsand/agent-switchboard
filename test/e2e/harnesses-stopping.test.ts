@@ -82,6 +82,8 @@ test("Claude Code in auto mode reads working while its classifier answers an ask
 	const since = type(s, claude.id, "hold auto");
 	await until(() => existsSync(`${s.home}/e2e-signals/auto.entered`), budgets.settle, "the held command running");
 	expect(s.requests("claude").some((r) => String(r.prompt).includes("<transcript>"))).toBe(true);
+	// The command can start before the record of its turn lands.
+	await until(() => entry(s, claude.id).activity === "working", budgets.settle, "Claude working");
 	const seen = new Set<string>();
 	for (const end = Date.now() + 1500; Date.now() < end; Bun.sleepSync(50)) seen.add(entry(s, claude.id).activity);
 	expect([...seen]).toEqual(["working"]);
