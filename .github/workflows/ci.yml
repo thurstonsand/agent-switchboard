@@ -78,6 +78,26 @@ jobs:
           name: e2e-artifacts-${{ matrix.shard }}
           path: test/e2e/artifacts
 
+  # On a runner of its own: beside other tests, its millisecond limits would time them instead.
+  latency:
+    name: Latency
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          minimum_release_age: 3d
+          auto_update: true
+      - run: bun install --frozen-lockfile
+      - run: mise run e2e:latency
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts-latency
+          path: test/e2e/artifacts
+
   # Only a green run's timings: each shard's covers just the files it ran, so a missing one would leave a gap.
   save-timings:
     name: Save timings
@@ -129,13 +149,35 @@ jobs:
           name: e2e-artifacts-without-pi-${{ matrix.shard }}
           path: ${{ runner.temp }}/without-pi/test/e2e/artifacts
 
+  without-pi-latency:
+    name: Latency without pi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          minimum_release_age: 3d
+          auto_update: true
+      - run: mise run without-pi -- mise run e2e:latency
+        env:
+          SWB_WITHOUT_PI_DIR: ${{ runner.temp }}/without-pi
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-artifacts-without-pi-latency
+          path: ${{ runner.temp }}/without-pi/test/e2e/artifacts
+
   check:
     if: always()
-    needs: [tests, without-pi]
+    needs: [tests, latency, without-pi, without-pi-latency]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$TESTS" = success && test "$WITHOUT_PI" = success
+      - run: test "$TESTS" = success && test "$LATENCY" = success && test "$WITHOUT_PI" = success && test "$WITHOUT_PI_LATENCY" = success
         env:
           TESTS: ${{ needs.tests.result }}
+          LATENCY: ${{ needs.latency.result }}
           WITHOUT_PI: ${{ needs.without-pi.result }}
+          WITHOUT_PI_LATENCY: ${{ needs.without-pi-latency.result }}
