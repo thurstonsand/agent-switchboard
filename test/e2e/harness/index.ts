@@ -313,7 +313,8 @@ export function scenario(
 				const panes = Bun.spawnSync([tools.tmux, "-L", server, "list-panes", "-a", "-F", "#{pane_pid}"], { env });
 				pids.push(...panes.stdout.toString().trim().split("\n").filter(Boolean).map(Number));
 				Bun.spawnSync([tools.tmux, "-L", server, "kill-server"], { env });
-				await until(() => pids.every((pid) => !alive(pid)), 5000, `${server}: pids ${pids.join(",")} to die`);
+				// A Codex host gives an app-server that won't drain over 5 s before it kills it.
+				await until(() => pids.every((pid) => !alive(pid)), 15_000, `${server}: pids ${pids.join(",")} to die`);
 			}
 			// A harness killed mid-tool leaves its held command running, and a test that failed before releasing it would
 			// leave it waiting forever on a directory that's about to go.
