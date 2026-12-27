@@ -96,9 +96,9 @@ if (left) die(`${mise} still refers to pi:\n${left.join("\n")}`);
 
 const ci = ".github/workflows/ci.yml";
 edit(ci, /\n {2}without-pi:\n[\s\S]*?\n(?=\n {2}check:\n)/g, "");
-edit(ci, "needs: [tests, without-pi]", "needs: tests");
-edit(ci, ' && test "$WITHOUT_PI" = success', "");
-edit(ci, /\n {10}WITHOUT_PI: .*/g, "");
+edit(ci, "needs: [tests, latency, without-pi, without-pi-latency]", "needs: [tests, latency]");
+edit(ci, ' && test "$WITHOUT_PI" = success && test "$WITHOUT_PI_LATENCY" = success', "");
+edit(ci, /\n {10}WITHOUT_PI(?:_LATENCY)?: .*/g, "", 2);
 
 for (const path of removals) rmSync(join(root, path), { recursive: true, force: true });
 for (const [file, text] of writes) writeFileSync(join(root, file), text);
