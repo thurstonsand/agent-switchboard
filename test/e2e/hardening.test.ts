@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { host, launched, ready } from "./harness/agents.ts";
 import { entry, reply, waitState } from "./harness/deck.ts";
 import { AGENT, alive, budgets, release, repo, type Scenario, scenario, until } from "./harness/index.ts";
+import { scheduled } from "./harness/schedules.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -12,6 +13,25 @@ afterEach(async () => {
 	} catch {}
 	await s.cleanup();
 });
+
+/**
+ * Has the clock look at every session with something waiting, now rather than when its 15 s reconcile comes round: a
+ * schedule falling due, whoever it's for, has it look at them all.
+ */
+async function nudgeClock(from: string): Promise<void> {
+	const { output } = await scheduled(s, "reply nudged", "--from", from, "--at", "PT1S", "--schedule-label", "nudge");
+	await until(() => s.query("select 1 from messages where schedule_id = ?", output.id).length > 0, budgets.settle, "the nudge fired");
+}
+
+/** Returns once the clock has looked at them all: the first look comes just after its nudge lands, so before the second. */
+async function clockLooked(from: string): Promise<void> {
+	const failures = () =>
+		s.tmux(s.servers.sessions, "capture-pane", "-p", "-J", "-S", "-", "-t", "=swb-ctl:").split("tick failed").length - 1;
+	const before = failures();
+	await nudgeClock(from);
+	await nudgeClock(from);
+	expect(failures()).toBe(before);
+}
 
 test("a session that won't start for its message gets three tries from the clock, then shows failed to start, its message waiting until it starts", async () => {
 	s = scenario("phase5", "wake-gives-up");
@@ -36,13 +56,17 @@ test("a session that won't start for its message gets three tries from the clock
 			"select wake_attempts as n, wake_failure as failure from marks where session_id = ?",
 			target.id,
 		)[0];
-	// Each backoff moved past rather than waited out; a reconcile picks each one up.
+	// Each backoff moved past rather than waited out. The first try is the reconcile's own; nudges bring on the rest.
 	const pastBackoff = () => s.query("update marks set woken_at = 0 where session_id = ?", target.id);
 	for (const n of [1, 2, 3]) {
-		if (n > 1) pastBackoff();
+		if (n > 1) {
+			pastBackoff();
+			await nudgeClock(sender.id);
+		}
 		await until(() => marks()?.n === n, 30_000, `the clock's try ${n}`);
 	}
 	pastBackoff();
+	await nudgeClock(sender.id);
 	await until(() => entry(s, target.id).failedToStart !== null, 30_000, "the target failed to start");
 	expect(entry(s, target.id).failedToStart).toBe("it stopped before it took its messages");
 	const { sessions } = (JSON.parse(s.call("session_list", sender.id)) as { output: { sessions: { link: string; state: string }[] } })
@@ -53,7 +77,7 @@ test("a session that won't start for its message gets three tries from the clock
 		{ delivered_at: null, cancelled_at: null },
 	]);
 	pastBackoff();
-	await Bun.sleep(16_000);
+	await clockLooked(sender.id);
 	expect(marks()?.n).toBe(3);
 
 	// Fixed and woken, it takes the message, and starts its tries over.
@@ -82,8 +106,9 @@ test("a start that stays up without registering, as at a prompt for me, uses non
 		stderr: "ignore",
 	});
 	await until(() => s.signal("start.entered") !== "", ready, "the target's harness held mid-start");
-	// Long enough for the clock's reconcile to look at it, with nothing to back off from.
-	await Bun.sleep(17_000);
+	// Held longer than the clock's reconcile takes to come round, with nothing to back off from.
+	s.query("update launches set created_at = created_at - 17000 where resume_id = ?", target.id);
+	await clockLooked(sender.id);
 	expect(s.query<{ n: number | null }>("select wake_attempts as n from marks where session_id = ?", target.id)[0]?.n ?? 0).toBe(0);
 	expect(entry(s, target.id).failedToStart).toBeNull();
 
