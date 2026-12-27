@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { harnessName } from "../../packages/shared/src/mailbox.ts";
-import { closeDeck, config, cursorTo, entry, seed, state, waitState } from "./harness/deck.ts";
+import { clickTogether, closeDeck, config, cursorTo, entry, seed, state, waitState } from "./harness/deck.ts";
 import { AGENT, budgets, type Scenario, scenario, until } from "./harness/index.ts";
 import { type Pane, panes, prefixKeys, savedView, started } from "./harness/views.ts";
 
@@ -201,8 +201,7 @@ test("split's divider sits at agent_width; a drag shows a notch at its column an
 
 	// A double-click on the divider resets it, and so does M-a =.
 	await Bun.sleep(500);
-	s.swb("drive", "click", String(home + 3), "20");
-	s.swb("drive", "click", String(home + 3), "20");
+	clickTogether(s, [home + 3, 20], [home + 3, 20]);
 	await until(
 		() => dragged() === null && split().agent === 60,
 		budgets.settle,
