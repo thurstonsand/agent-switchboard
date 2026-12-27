@@ -43,6 +43,15 @@ export function click(s: Scenario, text: string, at?: [number, number]): void {
 }
 
 /**
+ * Presses cells one after another in a single write, closer together than two `swb drive click`s land on a busy machine:
+ * for a double-click, or a click that races the one before it. Cells are as `swb drive click` takes them.
+ */
+export function clickTogether(s: Scenario, ...cells: [number, number][]): void {
+	const reports = cells.map(([x, y]) => `\x1b[<0;${x + 1};${y + 1}M\x1b[<0;${x + 1};${y + 1}m`).join("");
+	s.tmux(s.servers.drive, "send-keys", "-t", "=drive:", "-H", ...[...Buffer.from(reports)].map((b) => b.toString(16)));
+}
+
+/**
  * Moves the driven terminal's pointer from one cell to another as a hand does, fast off the mark and slowing into the
  * target, one report per cell it enters, as a terminal sends them; `swb drive move` takes too long for each to keep pace.
  * Cells are as `swb drive move` takes them.

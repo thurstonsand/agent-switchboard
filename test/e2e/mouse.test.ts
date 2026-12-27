@@ -2,7 +2,19 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pane, type as prompt } from "./harness/agents.ts";
-import { cursorTo, click as deckClick, entry, glide, launched, rowIndex, seed, state, waitState, whileHeld } from "./harness/deck.ts";
+import {
+	clickTogether,
+	cursorTo,
+	click as deckClick,
+	entry,
+	glide,
+	launched,
+	rowIndex,
+	seed,
+	state,
+	waitState,
+	whileHeld,
+} from "./harness/deck.ts";
 import { budgets, type Scenario, scenario, until } from "./harness/index.ts";
 import { snoozeOf } from "./harness/schedules.ts";
 
@@ -147,10 +159,7 @@ test("the mouse reaches everything the keys do: a row's Peek, the hidden or narr
 	await waitState(s, "the roster hidden again", (x) => x.layout.rosterHidden && x.focus === "stage");
 	await onScreen("show list", "the way back on the status line");
 	await Bun.sleep(350);
-	const presses: [number, number][] = [cell(find("show list")), [120, 20]];
-	for (const [x, y] of presses)
-		for (const report of [`\x1b[<0;${x + 1};${y + 1}M`, `\x1b[<0;${x + 1};${y + 1}m`])
-			s.tmux(s.servers.drive, "send-keys", "-t", "=drive:", "-H", ...[...Buffer.from(report)].map((b) => b.toString(16)));
+	clickTogether(s, cell(find("show list")), [120, 20]);
 	const shownOnAgent = () => s.tmux(s.servers.sessions, "display", "-p", "-t", "=deck:", "#{@swb_hidden}|#{pane_index}") === "|1";
 	await until(shownOnAgent, budgets.settle, "the roster back, the keyboard on the agent where the second click put it");
 	await waitState(s, "the Deck caught up", (x) => !x.layout.rosterHidden && x.focus === "stage");
