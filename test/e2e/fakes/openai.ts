@@ -113,13 +113,14 @@ const server = Bun.serve({
 		]);
 		const names = tools.map((tool) => tool.name);
 		const id = `resp_${++n}`;
-		appendFileSync(
-			log,
-			`${JSON.stringify({ n, at: Date.now(), model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" || last?.type === "custom_tool_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
-		);
 		const delivery = last?.type === "function_call_output" && last.name === "swb_delivery";
 		const prompt = (delivery ? outputText(last) : (texts.at(-1) ?? "")).trim();
 		const answering = last?.type === "message" || delivery;
+		const titled = /^Generate a concise, single-line task title[\s\S]*?User prompt:\n([\s\S]+)/.exec(prompt)?.[1];
+		appendFileSync(
+			log,
+			`${JSON.stringify({ n, at: Date.now(), titling: titled !== undefined, model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" || last?.type === "custom_tool_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
+		);
 		let output: object;
 		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
 		const briefing = [prompt, prompt.split("\n").filter(Boolean).at(-1) ?? ""].find((text) => /^reply child \S+$/.test(text));
@@ -195,7 +196,6 @@ const server = Bun.serve({
 			const found = tools.find((candidate) => candidate.name === "wait_agent") ?? { name: "wait_agent" };
 			output = { type: "function_call", call_id: `call_${n}`, ...found, arguments: JSON.stringify({ timeout_ms: 30_000 }) };
 		} else {
-			const titled = /^Generate a concise, single-line task title[\s\S]*?User prompt:\n([\s\S]+)/.exec(prompt)?.[1];
 			const inbound = prompt.startsWith("Message from [") ? (prompt.split("\n").filter(Boolean).at(-1) ?? "") : null;
 			const relayed = inbound === null ? null : repliedTo(inbound);
 			if (relayed) writeFileSync(`${signals}/${repliedSignal(relayed)}`, String(Date.now()));

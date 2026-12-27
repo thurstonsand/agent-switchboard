@@ -324,8 +324,8 @@ test("swb declares its MCP server in Codex's config.toml once, switched off, and
 	// A model without code mode has swb's read-only tools in its tool list too.
 	expect(requests.find((r) => r.texts.at(-1) === "reply up")?.tools).toEqual(expect.arrayContaining(["session_launch", "session_list"]));
 	// Codex's title request, on the thread that switches every MCP server off, still goes out and names the session.
-	expect(requests.some((r) => r.texts.at(-1)?.startsWith("Generate a concise"))).toBe(true);
 	await until(() => entry(s, session.id).title === "Up", ready, "Codex's own title");
+	expect(s.titleRequests().length).toBeGreaterThan(0);
 	const plain = Bun.spawnSync([join(s.bin, "codex"), "exec", "--skip-git-repo-check", "reply plain"], { env: s.env, cwd: s.project });
 	expect(plain.exitCode).toBe(0);
 	const outside = (s.requests("codex") as { texts: string[]; tools: string[] }[]).find((r) => r.texts.at(-1) === "reply plain");
@@ -463,7 +463,7 @@ test("session_launch and a scheduled launch, from Claude Code or Codex, start th
 	]);
 	// Named before its first prompt, a titled Codex never generates a title of its own, which would write over swb's.
 	const generated = s
-		.requests("codex")
+		.titleRequests()
 		.flatMap((r) => (r.texts as string[]).flatMap((t) => /^Generate a concise, single-line task title[\s\S]*\n(.+)$/.exec(t)?.[1] ?? []));
 	expect(generated).toEqual(["reply codex up"]);
 });
