@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a title set through `swb` being lost when Codex or Claude Code generated its own title before taking it
+
 ## [0.24.0] - 2026-12-26
 
 ### Changed

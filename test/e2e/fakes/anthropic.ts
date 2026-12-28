@@ -10,7 +10,7 @@
 // A message from another session (its text contains 'Message from [↗', which swb's MCP server's instructions only name in part)
 // is answered "got <its last line>", or "got <n>" when that line is `reply <n>` or `wake-reply <n>`, and session_recall's
 // answer arriving as a message "recalled: <the reader's answer>".
-// Requests without tools (titles) get a short reply, and auto mode's classifier allows every action. Every request is appended to $FAKE_LOG as one
+// Requests without tools (titles) get a short reply, once claude-title.release exists if claude-title.hold does, and auto mode's classifier allows every action. Every request is appended to $FAKE_LOG as one
 // JSON line: the latest prompt, whether it carried a tool result, the tools offered, every swb message marker seen, and
 // the conversation as sent, instructions included.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -183,6 +183,8 @@ const server = Bun.serve({
 			if (relayed) signal(repliedSignal(relayed));
 			if (!inbound && tools.length > 0 && !toolResult && verb === "reply") signal(repliedSignal(rest.join(" ")));
 			const requestedTitle = tools.length === 0 ? title(lastTyped) : undefined;
+			if (requestedTitle !== undefined && existsSync(`${signals}/claude-title.hold`))
+				while (!existsSync(`${signals}/claude-title.release`)) await Bun.sleep(50);
 			const text = recall
 				? `recalled: ${/reader found[^\n]*/.exec(recall)?.[0] ?? recall.slice(0, 80)}`
 				: relayed

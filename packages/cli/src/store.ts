@@ -198,7 +198,9 @@ export function setAgentCols(db: Db, id: string, cols: number | null): void {
 
 /** A title for the session's harness to take, or (null) none pending. */
 export function rename(db: Db, id: string, title: string | null): void {
-	db.run("INSERT INTO marks (session_id, title) VALUES (?, ?) ON CONFLICT (session_id) DO UPDATE SET title = excluded.title", id, title);
+	// On one line: pi joins a name's lines, and swb would take the name it reports back for another.
+	const line = title?.replace(/\s+/g, " ") ?? null;
+	db.run("INSERT INTO marks (session_id, title) VALUES (?, ?) ON CONFLICT (session_id) DO UPDATE SET title = excluded.title", id, line);
 }
 
 /** A reload, not started, for the session's line to quit for when its turn ends, and the clock to start it again from; null for none. */

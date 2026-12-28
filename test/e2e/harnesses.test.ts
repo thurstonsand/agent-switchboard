@@ -203,6 +203,48 @@ test("a title set through swb_update_session becomes Codex's own name at once, a
 	expect(s.query("select title from marks where session_id = ?", claude.id)).toEqual([{ title: null }]);
 });
 
+test("a title set through swb outlasts the one Codex or Claude Code generates before taking it", async () => {
+	s = scenario("harnesses", "titles-generated", { harnesses: ["claude", "codex"] });
+	const retitle = (id: string, title: string) => s.call("swb_update_session", id, { title });
+	const own = (id: string) => s.query<{ title: string | null }>("select title from sessions where session_id = ?", id)[0]?.title;
+
+	for (const harness of ["claude", "codex"]) writeFileSync(join(s.home, `e2e-signals/${harness}-title.hold`), "");
+
+	// Claude Code writes the title it generated during its first turn, but takes swb's only with its next prompt.
+	const launch = Bun.spawnSync([join(s.bin, "swb"), "launch", "--harness", "claude", "--cwd", s.project], {
+		env: s.env,
+		stdin: new Blob(["hold first"]),
+	});
+	const claude = launchedId(launch.stdout.toString());
+	await until(() => s.signal("first.entered") !== "" && own(claude) === null, ready, "Claude mid-turn, untitled");
+	const since = Date.now();
+	retitle(claude, "Claude\nmine");
+	release(s, "claude-title");
+	const [{ transcript }] = s.query<{ transcript: string }>("select transcript from sessions where session_id = ?", claude) as [
+		{ transcript: string },
+	];
+	await until(() => readFileSync(transcript, "utf8").includes('"aiTitle":"First"'), budgets.settle, "Claude's generated title");
+	release(s, "first");
+	await settled(s, claude, "Claude's first turn", since);
+	expect(own(claude)).toBe("First");
+	expect(entry(s, claude).title).toBe("Claude mine");
+	type(s, claude, "reply again");
+	await until(() => own(claude) === "Claude mine", ready, "Claude Code's own title");
+
+	// Codex refuses a message mid-compaction, and swb hands the title over only after it: Codex names the thread first.
+	const codex = await launched(s, "codex", "hold-compact squeeze");
+	await until(() => s.signal("codex-title.entered") !== "", budgets.settle, "Codex generating its title");
+	type(s, codex.id, "/compact");
+	await until(() => s.signal("squeeze.entered") !== "", ready, "Codex compacting");
+	await send(s, claude, codex.id, "reply queued");
+	retitle(codex.id, "Codex mine");
+	release(s, "codex-title");
+	await until(() => own(codex.id) === "Hold-compact squeeze", budgets.settle, "Codex's generated title");
+	expect(entry(s, codex.id).title).toBe("Codex mine");
+	release(s, "squeeze");
+	await until(() => own(codex.id) === "Codex mine", ready, "Codex's thread renamed");
+});
+
 test("the picker keeps the preset I chose when the shortlist is reordered beneath it", async () => {
 	s = scenario("harnesses", "picker-reorder", { harnesses: ["claude", "codex"] });
 	const codex = '[[presets]]\nharness = "codex"\nmodel = "gpt-5.5"\n';
