@@ -71,8 +71,6 @@ export class StagePanes {
 	shellPane: (Slot & { at: ShellAt; parent: "main" | "side" }) | null = null;
 	/** Below NARROW_BELOW columns the roster stands alone. */
 	narrow = false;
-	/** `narrow` as the screen shows it, once a layout has put the zoom in place; what `deck state` reports. */
-	shownNarrow = false;
 	/** A wide Deck's roster, broken out of the Stage's window so the Stage fills the terminal. */
 	rosterHidden = false;
 	width = 0;
@@ -214,7 +212,6 @@ export class StagePanes {
 					await tmuxAsync(SESSIONS, "resize-pane", "-t", rosterPane, "-x", String(this.rosterWidth()));
 					this.sizeSplit();
 				}
-				await this.syncStdoutWidth(true);
 			}).catch((error: Error) => this.host.toast(`settings: ${error.message}`, "error")),
 		);
 	}
@@ -243,34 +240,6 @@ export class StagePanes {
 		)
 			return;
 		this.dragged = pane;
-	}
-
-	/**
-	 * Bun's stdout keeps its old dimensions across a pane resize or zoom until a SIGWINCH reads TIOCGWINSZ again, and
-	 * tmux's hook can land before its own SIGWINCH does. Nudge stdout until it agrees with the roster pane's width in
-	 * tmux so the next frame renders at the pane's real width rather than clipping at the old one.
-	 */
-	private async syncStdoutWidth(alwaysCheck = false): Promise<void> {
-		if (this.rosterHidden) return;
-		if (!alwaysCheck) {
-			const expected = this.narrow || this.host.settingsOpen() ? this.width : this.rosterWidth();
-			if (process.stdout.columns === expected) return;
-		}
-		const paneWidth = Number(await tmuxAsync(SESSIONS, "display", "-p", "-t", this.host.rosterPane, "#{pane_width}"));
-		if (!paneWidth || process.stdout.columns === paneWidth) return;
-		const deadline = Date.now() + 500;
-		while (process.stdout.columns !== paneWidth && Date.now() < deadline) {
-			process.kill(process.pid, "SIGWINCH");
-			await new Promise<void>((resolve) => {
-				const done = () => {
-					clearTimeout(timer);
-					process.stdout.off("resize", done);
-					resolve();
-				};
-				const timer = setTimeout(done, 50);
-				process.stdout.once("resize", done);
-			});
-		}
 	}
 
 	private async sizingRoster(work: () => Promise<void>): Promise<void> {
@@ -325,8 +294,6 @@ export class StagePanes {
 				if (this.host.settingsOpen()) await tmuxAsync(SESSIONS, "resize-pane", "-Z", "-t", rosterPane);
 				else await tmuxAsync(SESSIONS, "resize-pane", "-t", rosterPane, "-x", String(this.rosterWidth()));
 			}
-			await this.syncStdoutWidth();
-			this.shownNarrow = this.narrow;
 			this.host.rosterPlaced();
 			// tmux scaled the divider with the window, and the roster's width just moved its other side.
 			this.sizeSplit();
@@ -429,7 +396,6 @@ export class StagePanes {
 					// What failed isn't still wanted; a toggle queued behind this one keeps its own.
 					if (failed) this.hideWanted = this.rosterHidden;
 					await tmuxAsync(SESSIONS, "set", ...(this.rosterHidden ? ["-t", deck, "@swb_hidden", "1"] : ["-u", "-t", deck, "@swb_hidden"]));
-					await this.syncStdoutWidth();
 					this.host.rosterPlaced();
 				}
 			}),

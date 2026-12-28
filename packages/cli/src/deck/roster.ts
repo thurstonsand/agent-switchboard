@@ -1850,7 +1850,7 @@ function viewState(): DeckState {
 		},
 		layout: {
 			width: panes.width,
-			rosterOnly: panes.shownNarrow,
+			rosterOnly: panes.narrow,
 			split: panes.side !== null,
 			shell: applied.shell?.at === "replace" ? "replace" : (panes.shellPane?.at ?? null),
 			rosterHidden: panes.rosterHidden,
