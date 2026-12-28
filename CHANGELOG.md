@@ -6,6 +6,7 @@
 
 - Fixed a title set through `swb` being lost when Codex or Claude Code generated its own title before taking it
 - Fixed `swb_show_file` failing when nvim was still loading its config
+- Fixed Codex sometimes stopping after it moved or reloaded its own session, instead of carrying on
 
 ### Removed
 

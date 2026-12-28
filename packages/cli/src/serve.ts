@@ -22,7 +22,7 @@ const SERVERS: Record<string, [McpHarness, ToolGroup]> = {
 /** Runs one call as `swb __call`, unless its harness stopped waiting already, and stops a read once it does. */
 const callOut = async (cwd: string, ...[name, args, caller, callId, signal]: Parameters<CallTool>): Promise<ToolResult> => {
 	signal.throwIfAborted();
-	const who = "from" in caller ? ["--from", caller.from] : ["--host", caller.host];
+	const who = "from" in caller ? ["--from", caller.from, "--mid-turn"] : ["--host", caller.host];
 	const child = Bun.spawn([SWB, "__call", name, ...who, ...(callId ? ["--call-id", callId] : [])], {
 		cwd,
 		stdin: new Blob([JSON.stringify(args)]),

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sessionId } from "../../packages/shared/src/index.ts";
 import { answered, host, launched, pane, ready, settled, type } from "./harness/agents.ts";
 import { config, cursorTo, entry, waitState } from "./harness/deck.ts";
-import { AGENT, budgets, git, gitRepo, type Scenario, scenario, until } from "./harness/index.ts";
+import { AGENT, budgets, git, gitRepo, release, type Scenario, scenario, until } from "./harness/index.ts";
 
 let s: Scenario;
 afterEach(async () => {
@@ -95,6 +95,34 @@ test("Claude Code and Codex replace the standalone wt skill only where worktree 
 			}),
 		);
 	}
+});
+
+test("a Codex move asked for before swb has recorded its turn still carries on in the new directory", async () => {
+	s = scenario("worktrees", "codex-move-unrecorded");
+	const dest = join(s.root, "dest");
+	mkdirSync(dest);
+	const codex = await launched(s, "codex", "reply up");
+	const before = pid(codex.id) as number;
+
+	// The call gets to swb first, as Codex makes it, and the turn it's from is recorded a moment later.
+	const move = Bun.spawn([join(s.bin, "swb"), "__call", "swb_move_session", "--from", codex.id, "--mid-turn"], {
+		env: s.env,
+		cwd: s.project,
+		stdin: new Blob([JSON.stringify({ cwd: dest })]),
+	});
+	await Bun.sleep(500);
+	type(s, codex.id, "hold moving");
+	await until(() => s.signal("moving.entered") !== "", ready, "the turn running");
+	expect(await move.exited).toBe(0);
+	expect(pid(codex.id)).toBe(before);
+	release(s, "moving");
+
+	await until(
+		() => s.requests("codex").some((r) => JSON.stringify(r.texts).includes(`Session moved to ${realpathSync(dest)}.`)),
+		15_000,
+		"the turn carried on after the move",
+	);
+	await restartedIn(codex.id, before, dest, "Codex moved");
 });
 
 test("Claude Code native unprefixed /mv and /wt run with 0 LLM tokens", async () => {

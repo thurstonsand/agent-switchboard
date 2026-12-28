@@ -139,15 +139,33 @@ function callerId(callId: string | null): string {
 	return callId;
 }
 
+const RECORD_WAIT_MS = 5000;
+
 /**
- * `swb __call TOOL --from ID|--host NAME [--call-id ID]`, the arguments as JSON on stdin: one call from a session, or
+ * Waits for the caller's running turn to be recorded. A Codex host hears of a turn on its own connection, so a call can
+ * get here first; idle would then read as Esc having ended the turn, and a move or reload would drop the rest of it. An
+ * Esc that did end it is never recorded as a turn, so the wait runs out and the call goes on.
+ */
+async function turnRecorded(from: string): Promise<void> {
+	const db = openStore();
+	const deadline = Date.now() + RECORD_WAIT_MS;
+	while (Date.now() < deadline && db.get("SELECT phase FROM sessions WHERE session_id = ?", from)?.phase === "idle") await Bun.sleep(20);
+}
+
+/**
+ * `swb __call TOOL --from ID|--host NAME [--mid-turn] [--call-id ID]`, the arguments as JSON on stdin: one call from a session, or
  * from whichever session a tmux session runs, which the clock's server runs in a process of its own, and stops with
  * SIGTERM when the harness stops waiting for it.
  */
 export async function callCommand(args: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({
 		args,
-		options: { from: { type: "string" }, host: { type: "string" }, "call-id": { type: "string" } },
+		options: {
+			from: { type: "string" },
+			host: { type: "string" },
+			"mid-turn": { type: "boolean", default: false },
+			"call-id": { type: "string" },
+		},
 		allowPositionals: true,
 	});
 	const [name] = positionals;
@@ -157,6 +175,7 @@ export async function callCommand(args: string[]): Promise<void> {
 		values.from ??
 		(openStore().get("SELECT session_id FROM runtimes WHERE tmux_session = ?", values.host as string)?.session_id as string | undefined);
 	if (!from) throw new SwbError(`no session runs in ${values.host}`);
+	if (values["mid-turn"]) await turnRecorded(from);
 	const stopped = new AbortController();
 	// Only a recall can stop partway; any other call dies with the signal, before or after it acted.
 	if (name === "session_recall") process.once("SIGTERM", () => stopped.abort());
