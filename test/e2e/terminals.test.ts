@@ -159,6 +159,7 @@ test("every swb attaches its terminal to the one Deck: swb open in one moves it 
 	two.keys("M-a", "h");
 	await waitState(s, "the roster focused", (x) => x.focus === "roster");
 	three.keys("k");
+	await waitState(s, "k from terminal three", (x) => x.cursor !== b);
 	two.keys("q");
 	await until(() => !two.attached(), budgets.settle, "terminal two off the Deck");
 	expect(three.attached()).toBe(true);
