@@ -87,7 +87,7 @@ test("session_launch and a scheduled launch, from pi, start their child in the l
 	const since = type(
 		s,
 		parent.id,
-		`call session_launch {"harness":"pi","briefing":"reply scheduled","title":"scheduled","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
+		`call session_launch {"harness":"pi","briefing":"reply scheduled","title":" scheduled ","group":"night shift","report_back":false,"at":"PT1S","schedule_label":"now"}`,
 	);
 	await settled(s, parent.id, "done scheduling", since);
 	const fired = await until(
@@ -96,6 +96,12 @@ test("session_launch and a scheduled launch, from pi, start their child in the l
 		"the scheduled launch",
 	);
 	expect(fired.group).toBe("night shift");
+	// pi trims a name as it takes it, and swb still sees that it did.
+	await until(
+		() => s.query("select 1 from marks where session_id = ? and title is null", fired.id).length > 0,
+		budgets.settle,
+		"pi's own name",
+	);
 });
 
 test("sessions an agent starts in a worktree no harness has trusted start, and a message still reaches each after a wake, in place or moved out of the deleted worktree", async () => {
