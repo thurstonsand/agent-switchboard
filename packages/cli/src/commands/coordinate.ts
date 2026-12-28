@@ -45,7 +45,6 @@ export async function send(args: string[]): Promise<void> {
 			from: { type: "string" },
 			to: { type: "string" },
 			"report-back": { type: "boolean", default: false },
-			"request-id": { type: "string" },
 			cancel: { type: "boolean", default: false },
 		},
 	});
@@ -57,7 +56,7 @@ export async function send(args: string[]): Promise<void> {
 			to: values.to,
 			body,
 			reportBack: values["report-back"],
-			requestId: values["request-id"] ?? null,
+			requestId: null,
 			kind: values.cancel ? "cancel" : "message",
 		}),
 	);
@@ -80,7 +79,6 @@ export async function launch(args: string[]): Promise<void> {
 			at: { type: "string" },
 			cron: { type: "string" },
 			"schedule-label": { type: "string" },
-			"request-id": { type: "string" },
 		},
 	});
 	const db = openStore();
@@ -119,7 +117,7 @@ export async function launch(args: string[]): Promise<void> {
 		scheduleLabel: values["schedule-label"] ?? "",
 		reportBack: values["report-back"],
 		snooze: false,
-		requestId: values["request-id"] ?? null,
+		requestId: null,
 	});
 	print(result);
 }
@@ -135,7 +133,6 @@ export async function schedule(args: string[]): Promise<void> {
 			"schedule-label": { type: "string" },
 			"report-back": { type: "boolean", default: false },
 			snooze: { type: "boolean", default: false },
-			"request-id": { type: "string" },
 		},
 	});
 	if (!values.from || values["schedule-label"] === undefined) throw new UsageError("schedule: --from and --schedule-label are required");
@@ -149,7 +146,7 @@ export async function schedule(args: string[]): Promise<void> {
 		scheduleLabel: values["schedule-label"],
 		reportBack: values["report-back"],
 		snooze: values.snooze,
-		requestId: values["request-id"] ?? null,
+		requestId: null,
 	});
 	print(result);
 }

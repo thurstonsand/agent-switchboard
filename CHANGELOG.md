@@ -7,6 +7,10 @@
 - Fixed a title set through `swb` being lost when Codex or Claude Code generated its own title before taking it
 - Fixed `swb_show_file` failing when nvim was still loading its config
 
+### Removed
+
+- Removed `--request-id` from `swb launch`, `swb send`, and `swb schedule`, and removed `swb migrate`, which every command already does
+
 ## [0.24.0] - 2026-12-26
 
 ### Changed

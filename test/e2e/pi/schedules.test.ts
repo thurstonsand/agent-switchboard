@@ -186,30 +186,13 @@ test("a schedule launches a new session, refuses what can't work, unschedules, a
 		"swb: launch: --at, --cron, and --schedule-label need --from and --title",
 	);
 
-	const first = await scheduled(
-		s,
-		"reply once",
-		"--from",
-		pi.id,
-		"--at",
-		"PT1H",
-		"--schedule-label",
-		"in an hour",
-		"--request-id",
-		"call-1",
-	);
-	const again = await scheduled(
-		s,
-		"reply once",
-		"--from",
-		pi.id,
-		"--at",
-		"PT1H",
-		"--schedule-label",
-		"in an hour",
-		"--request-id",
-		"call-1",
-	);
+	const retried = async () => {
+		const args = JSON.stringify({ message: "reply once", at: "PT1H", schedule_label: "in an hour" });
+		const result = await swbIn(s, args, "__call", "session_schedule", "--from", pi.id, "--call-id", "call-1");
+		return JSON.parse(result.out) as { output: { id: string } };
+	};
+	const first = await retried();
+	const again = await retried();
 	expect(again.output.id).toBe(first.output.id);
 	expect(s.query("select count(*) as n from schedules where request_id = 'call-1'")).toEqual([{ n: 1 }]);
 	since = Date.now();

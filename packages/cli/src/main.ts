@@ -29,18 +29,18 @@ const USAGE = `swb: Agent Switchboard
   swb reload ID [--idle]       restart a session's agent on fresh config and have it carry on; --idle waits for its turn to end
                                and leaves it waiting for a prompt
   swb launch [--harness H] [--model M] [--effort E] [--agent A] [--cwd DIR] [--from ID] [--title T]
-             [--group NAME | --no-group] [--report-back] [(--at WHEN | --cron EXPR) --schedule-label TEXT [--request-id KEY]]
+             [--group NAME | --no-group] [--report-back] [(--at WHEN | --cron EXPR) --schedule-label TEXT]
                                start a new session in the background on the shortlist's preset matching those; naming none, the
                                preset nearest what --from runs now, else the default; its briefing on stdin. It starts in --from's
                                Group when both are in one Project, unless --group or --no-group says otherwise. With --at or
                                --cron, as swb schedule takes them, it launches then instead, or anew each time the cron fires
-  swb send --from ID --to ID [--report-back] [--request-id KEY] [--cancel]
+  swb send --from ID --to ID [--report-back] [--cancel]
                                message a session; the body on stdin
   swb recall begin|map|search|read ID
                                session_recall's reader, bound to a session: its first message from {"question"}, then its tools,
                                each taking its arguments as JSON on stdin
   swb recall sync              bring the search index up to date with every session's transcripts
-  swb schedule --from ID [--to ID] (--at WHEN | --cron EXPR) --schedule-label TEXT [--report-back] [--snooze] [--request-id KEY]
+  swb schedule --from ID [--to ID] (--at WHEN | --cron EXPR) --schedule-label TEXT [--report-back] [--snooze]
                                message a session later; the body on stdin. WHEN is ISO 8601: a time, local unless it has an
                                offset, or a duration (PT2H); EXPR is 5-field cron in local time
   swb wt --from ID             /wt slash command; raw arguments on stdin
@@ -49,7 +49,6 @@ const USAGE = `swb: Agent Switchboard
             | click X Y | click --on TEXT | wheel up|down X Y | move X Y | drag X1 Y1 X2 Y2 [--hold] | release X Y (0-based cells) | resize COLSxROWS | clipboard | stop
   swb drive state | wait PATH=VALUE [--timeout MS]   (these, capture, keys, click, and wheel wait for the Deck to catch up and come to rest; SWB_DRIVE_NOW=1 skips that)
   swb deck state [--json]
-  swb migrate                  create or upgrade the db
   swb --version`;
 
 const CHECKS_CONFIG = new Set([
@@ -133,8 +132,6 @@ async function main(args: string[]): Promise<void> {
 			return (await import("./commands/reload.ts")).reload(rest);
 		case "deck":
 			return (await import("./commands/deck.ts")).deckCommand(rest);
-		case "migrate":
-			return (await import("./commands/migrate.ts")).migrate();
 		case "drive":
 			return (await import("./commands/drive.ts")).drive(rest);
 		case "gc":

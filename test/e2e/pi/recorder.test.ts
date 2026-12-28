@@ -272,7 +272,7 @@ test("kill-server leaves an idle session dormant and a mid-turn one cut off", as
 
 test("bare pi, without the token, writes nothing", async () => {
 	s = piScenario("phase1", "bare-pi");
-	s.swb("migrate");
+	s.ls();
 	const server = `bare-${s.instance}`;
 	s.tmux(server, "-f", "/dev/null", "new-session", "-d", "-s", "pi", "-x", "120", "-y", "40", "-c", s.project, `${s.bin}/pi`);
 	const capture = () => s.tmux(server, "capture-pane", "-p", "-t", "pi");
