@@ -1,20 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
-import type { Readable } from "node:stream";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import { branch as gitBranch, inGitRepo, linkedWorktree, projectRoot } from "@swb/shared";
 import { SwbError } from "./errors.ts";
 
-// Wrapper around the external `wt` CLI (git-wt on Windows). `wt` reports target `cd` paths on fd 3; we back fd 3 with
-// a temp file rather than a Bun extra pipe to avoid Bun's async unix-socket unhandledRejection bug.
+// Wrapper around the external `wt` CLI (git-wt on Windows).
 
 export type WtResult = {
 	stdout: string;
 	stderr: string;
-	cd?: string;
 	code: number;
-	spawnErrorCode?: string;
 };
 
 export function wtBinary(): string {
@@ -30,80 +26,51 @@ export function isWtInstalled(cwd = process.cwd()): boolean {
 	return probe.status === 0;
 }
 
-function openCdCapture(): { fd: number; collect: () => string } {
-	const dir = mkdtempSync(join(tmpdir(), "swb-wt-cd-"));
-	const path = join(dir, "cd");
-	const fd = openSync(path, "w");
-	return {
-		fd,
-		collect() {
-			try {
-				closeSync(fd);
-			} catch {}
-			let cd = "";
-			try {
-				cd = readFileSync(path, "utf8");
-			} catch {}
-			try {
-				rmSync(dir, { recursive: true, force: true });
-			} catch {}
-			return cd.trim();
-		},
-	};
+/**
+ * The directories `wt` hands over, one per stdout line: where to work next, after the source worktree when it leaves
+ * that for the caller to remove. Anything that isn't a path, such as --help, is not one.
+ */
+export function wtPaths(result: WtResult): string[] {
+	return result.stdout.split("\n").filter(isAbsolute);
 }
 
 export function execWt(args: string[], cwd: string): Promise<WtResult> {
 	return new Promise((done) => {
-		const capture = openCdCapture();
 		const bin = wtBinary();
-		const child = spawn(bin, args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe", capture.fd] });
+		const child = spawn(bin, args, { cwd, shell: false, stdio: ["ignore", "pipe", "pipe"] });
 		let stdout = "";
 		let stderr = "";
 		let spawnError: NodeJS.ErrnoException | undefined;
-		const out = child.stdio[1] as Readable;
-		const err = child.stdio[2] as Readable;
-		out.setEncoding("utf8");
-		err.setEncoding("utf8");
-		out.on("data", (chunk: string) => {
+		child.stdout.setEncoding("utf8");
+		child.stderr.setEncoding("utf8");
+		child.stdout.on("data", (chunk: string) => {
 			stdout += chunk;
 		});
-		err.on("data", (chunk: string) => {
+		child.stderr.on("data", (chunk: string) => {
 			stderr += chunk;
 		});
 		child.on("error", (error) => {
 			spawnError = error as NodeJS.ErrnoException;
 		});
 		child.on("close", (code) => {
-			const cd = capture.collect();
 			if (spawnError) {
-				done({
-					stdout,
-					stderr: stderr || (spawnError.code === "ENOENT" ? `${bin} binary not found on PATH` : spawnError.message),
-					code: 127,
-					...(spawnError.code ? { spawnErrorCode: spawnError.code } : {}),
-				});
+				done({ stdout, stderr: stderr || spawnFailure(bin, spawnError), code: 127 });
 				return;
 			}
-			done({ stdout, stderr, ...(cd ? { cd } : {}), code: code ?? 1 });
+			done({ stdout, stderr, code: code ?? 1 });
 		});
 	});
 }
 
 export function execWtSync(args: string[], cwd: string): WtResult {
-	const capture = openCdCapture();
 	const bin = wtBinary();
-	const result = spawnSync(bin, args, { cwd, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe", capture.fd] });
-	const cd = capture.collect();
-	if (result.error) {
-		const err = result.error as NodeJS.ErrnoException;
-		return {
-			stdout: result.stdout ?? "",
-			stderr: (result.stderr ?? "") || (err.code === "ENOENT" ? `${bin} binary not found on PATH` : err.message),
-			code: 127,
-			...(err.code ? { spawnErrorCode: err.code } : {}),
-		};
-	}
-	return { stdout: result.stdout ?? "", stderr: result.stderr ?? "", ...(cd ? { cd } : {}), code: result.status ?? 1 };
+	const result = spawnSync(bin, args, { cwd, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	if (result.error) return { stdout: result.stdout ?? "", stderr: result.stderr || spawnFailure(bin, result.error), code: 127 };
+	return { stdout: result.stdout, stderr: result.stderr, code: result.status ?? 1 };
+}
+
+function spawnFailure(bin: string, error: NodeJS.ErrnoException): string {
+	return error.code === "ENOENT" ? `${bin} binary not found on PATH` : error.message;
 }
 
 export async function runWt(args: string[], cwd: string): Promise<WtResult> {

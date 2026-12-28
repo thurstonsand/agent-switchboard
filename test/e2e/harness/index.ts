@@ -160,7 +160,7 @@ export function scenario(
 
 	symlinkSync(tools.tmux, join(bin, "tmux"));
 	symlinkSync(join(dist, "swb"), join(bin, "swb"));
-	symlinkSync(tools.wt, join(bin, "wt"));
+	for (const name of ["wt", "git-wt"]) symlinkSync(tools.wt, join(bin, name));
 	const harnesses = options.harnesses ?? [AGENT];
 	for (const harness of harnesses.filter(scripted)) harnessBin(bin, harness, `exec -a "$0" "${tools[harness]}" "$@"`);
 

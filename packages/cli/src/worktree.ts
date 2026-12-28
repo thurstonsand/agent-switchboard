@@ -20,6 +20,7 @@ import {
 	runWt,
 	shortenHome,
 	tokenizeArgs,
+	wtPaths,
 } from "./wt.ts";
 
 // Session mobility and git worktree operations, shared across every harness's agent tools,
@@ -180,8 +181,9 @@ export async function worktreeFork(db: Db, from: string, args: ToolArgs<"swb_wor
 		...(args.with ?? []).flatMap((pattern) => ["--with", pattern]),
 	];
 	const result = await runWt(wtArgs, base);
-	if (!result.cd) throw new SwbError("wt fork did not report a destination");
-	const dest = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError("wt fork did not report a destination");
+	const dest = realpathSync(target);
 	if (args.move_session) {
 		await scheduleAgentMove(db, session, dest);
 		return {
@@ -210,8 +212,9 @@ export async function worktreeCheckout(
 		...(args.with ?? []).flatMap((pattern) => ["--with", pattern]),
 	];
 	const result = await runWt(wtArgs, base);
-	if (!result.cd) throw new SwbError("wt checkout did not report a destination");
-	const dest = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError("wt checkout did not report a destination");
+	const dest = realpathSync(target);
 	if (args.move_session) {
 		await scheduleAgentMove(db, session, dest);
 		return {
@@ -239,13 +242,13 @@ export async function worktreeMerge(db: Db, from: string, args: ToolArgs<"swb_wo
 		...(args.force ? ["--force"] : []),
 	];
 	const result = await runWt(wtArgs, base);
-	const sourcePath = result.stdout.trim();
+	const [sourcePath, target] = wtPaths(result);
 	if (!sourcePath) throw new SwbError("wt merge did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, from);
 	const inSource = pathContains(sourcePath, session.cwd);
 	if (inSource) {
-		if (!result.cd) throw new SwbError("wt merge did not report a landing worktree");
-		const landing = realpathSync(result.cd);
+		if (!target) throw new SwbError("wt merge did not report a landing worktree");
+		const landing = realpathSync(target);
 		await scheduleAgentMove(db, session, landing, {
 			prompt: `Session moved to ${landing}.`,
 			postOp: { args: ["rm", "--force"], cwd: sourcePath },
@@ -268,13 +271,13 @@ export async function worktreeRemove(
 	const base = worktreeBase(session, args.repo);
 	const rmArgs = ["rm", args.name, ...(args.preserve_branch ? ["--preserve-branch"] : []), ...(args.force ? ["--force"] : [])];
 	const validation = await runWt(injectFlag(rmArgs, "--validate-only"), base);
-	const sourcePath = validation.stdout.trim();
+	const [sourcePath, target] = wtPaths(validation);
 	if (!sourcePath) throw new SwbError("wt rm did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, from);
 	const inSource = pathContains(sourcePath, session.cwd);
 	if (inSource) {
-		if (!validation.cd) throw new SwbError("wt rm did not report a landing worktree");
-		const landing = realpathSync(validation.cd);
+		if (!target) throw new SwbError("wt rm did not report a landing worktree");
+		const landing = realpathSync(target);
 		await scheduleAgentMove(db, session, landing, {
 			prompt: `Session moved to ${landing}.`,
 			postOp: { args: rmArgs, cwd: sourcePath },
@@ -300,8 +303,9 @@ export async function worktreeRebranch(
 	const inTarget = prePath !== null && pathContains(prePath, session.cwd);
 	const wtArgs = ["rebranch", args.branch, "--move", ...(inTarget ? [] : ["-w", args.name]), ...(args.onto ? ["--onto", args.onto] : [])];
 	const result = await execWt(wtArgs, inTarget ? session.cwd : base);
-	if (!result.cd) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
-	const newPath = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
+	const newPath = realpathSync(target);
 	const conflict = result.code !== 0 ? result.stderr.trim() || `wt rebranch exited ${result.code}` : null;
 	const rebranched = `Rebranched "${args.name}" as "${args.branch}".${conflict ? ` Warning: ${conflict}` : ""}`;
 	if (inTarget) {
@@ -383,8 +387,9 @@ export async function humanWt(
 		case "checkout":
 		case "co": {
 			const result = await runWt([sub, ...args], session.cwd);
-			if (!result.cd) throw new SwbError(`wt ${sub} did not report a destination`);
-			const canonical = realpathSync(result.cd);
+			const [target] = wtPaths(result);
+			if (!target) throw new SwbError(`wt ${sub} did not report a destination`);
+			const canonical = realpathSync(target);
 			return moveTo(canonical, { notice: `Switched session to ${canonical}.` });
 		}
 		case "merge": {
@@ -392,12 +397,12 @@ export async function humanWt(
 			const prePath = targetName ? await resolveWorktreePath(targetName, session.cwd) : (linkedWorktree(session.cwd)?.path ?? null);
 			if (prePath) assertWorktreeSafeToModify(db, prePath, id);
 			const result = await runWt(["merge", ...injectFlag(args, "--defer-removal")], session.cwd);
-			const sourcePath = result.stdout.trim();
+			const [sourcePath, target] = wtPaths(result);
 			if (!sourcePath) throw new SwbError("wt merge did not report the source worktree");
 			assertWorktreeSafeToModify(db, sourcePath, id);
 			if (pathContains(sourcePath, session.cwd)) {
-				if (!result.cd) throw new SwbError("wt merge did not report a landing worktree");
-				const landing = realpathSync(result.cd);
+				if (!target) throw new SwbError("wt merge did not report a landing worktree");
+				const landing = realpathSync(target);
 				return moveTo(landing, {
 					notice: `Switched session to ${landing} (merged and removed ${shortenHome(sourcePath)}).`,
 					postOp: { args: ["rm", "--force"], cwd: sourcePath },
@@ -409,12 +414,12 @@ export async function humanWt(
 		}
 		case "rm": {
 			const validation = await runWt(["rm", ...injectFlag(args, "--validate-only")], session.cwd);
-			const sourcePath = validation.stdout.trim();
+			const [sourcePath, target] = wtPaths(validation);
 			if (!sourcePath) throw new SwbError("wt rm did not report the source worktree");
 			assertWorktreeSafeToModify(db, sourcePath, id);
 			if (pathContains(sourcePath, session.cwd)) {
-				if (!validation.cd) throw new SwbError("wt rm did not report a landing worktree");
-				const landing = realpathSync(validation.cd);
+				if (!target) throw new SwbError("wt rm did not report a landing worktree");
+				const landing = realpathSync(target);
 				return moveTo(landing, {
 					notice: `Switched session to ${landing} (removed ${shortenHome(sourcePath)}).`,
 					postOp: { args: ["rm", ...args], cwd: sourcePath },
@@ -428,8 +433,9 @@ export async function humanWt(
 			const prePath = forWt ? await resolveWorktreePath(forWt, session.cwd) : (linkedWorktree(session.cwd)?.path ?? null);
 			if (prePath) assertWorktreeSafeToModify(db, prePath, id);
 			const result = await execWt(["rebranch", ...injectFlag(args, "--move")], session.cwd);
-			if (!result.cd) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
-			const dest = realpathSync(result.cd);
+			const [target] = wtPaths(result);
+			if (!target) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
+			const dest = realpathSync(target);
 			const warning = result.code !== 0 ? result.stderr.trim() || `wt rebranch exited ${result.code}` : undefined;
 			const inTarget = prePath === null || pathContains(prePath, session.cwd);
 			if (!inTarget) {
@@ -455,8 +461,9 @@ export async function deckWorktreeFork(
 	if (options.moveSession && session.live && session.activity !== "idle") throw new SwbError("turn running: wait for it to complete");
 	const wtArgs = ["fork", options.name, options.clean ? "--clean" : "--no-clean"];
 	const result = await runWt(wtArgs, session.cwd);
-	if (!result.cd) throw new SwbError("wt fork did not report a destination");
-	const dest = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError("wt fork did not report a destination");
+	const dest = realpathSync(target);
 	if (options.moveSession) {
 		await applyMoveNow(db, id, dest, { notice: `Switched session to ${dest}.` });
 		return `Forked & moved to ${options.name}`;
@@ -469,8 +476,9 @@ export async function deckWorktreeCheckout(db: Db, id: string, options: { branch
 	assertWorktreeCapable(session);
 	if (options.moveSession && session.live && session.activity !== "idle") throw new SwbError("turn running: wait for it to complete");
 	const result = await runWt(["checkout", options.branch], session.cwd);
-	if (!result.cd) throw new SwbError("wt checkout did not report a destination");
-	const dest = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError("wt checkout did not report a destination");
+	const dest = realpathSync(target);
 	if (options.moveSession) {
 		await applyMoveNow(db, id, dest, { notice: `Switched session to ${dest}.` });
 		return `Checked out & moved to ${options.branch}`;
@@ -489,11 +497,11 @@ export async function deckWorktreeMerge(
 	const prePath = linkedWorktree(session.cwd)?.path;
 	if (prePath) assertWorktreeSafeToModify(db, prePath, id);
 	const result = await runWt(["merge", `--${options.mode}`, "--defer-removal", ...(options.force ? ["--force"] : [])], session.cwd);
-	const sourcePath = result.stdout.trim();
+	const [sourcePath, target] = wtPaths(result);
 	if (!sourcePath) throw new SwbError("wt merge did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, id);
-	if (!result.cd) throw new SwbError("wt merge did not report a landing worktree");
-	const landing = realpathSync(result.cd);
+	if (!target) throw new SwbError("wt merge did not report a landing worktree");
+	const landing = realpathSync(target);
 	await applyMoveNow(db, id, landing, {
 		notice: `Switched session to ${landing} (merged and removed ${shortenHome(sourcePath)}).`,
 		postOp: { args: ["rm", "--force"], cwd: sourcePath },
@@ -507,11 +515,11 @@ export async function deckWorktreeRemove(db: Db, id: string, options: { preserve
 	if (session.live && session.activity !== "idle") throw new SwbError("turn running: wait for it to complete");
 	const rmArgs = ["rm", ...(options.preserveBranch ? ["--preserve-branch"] : []), ...(options.force ? ["--force"] : [])];
 	const validation = await runWt(injectFlag(rmArgs, "--validate-only"), session.cwd);
-	const sourcePath = validation.stdout.trim();
+	const [sourcePath, target] = wtPaths(validation);
 	if (!sourcePath) throw new SwbError("wt rm did not report the source worktree");
 	assertWorktreeSafeToModify(db, sourcePath, id);
-	if (!validation.cd) throw new SwbError("wt rm did not report a landing worktree");
-	const landing = realpathSync(validation.cd);
+	if (!target) throw new SwbError("wt rm did not report a landing worktree");
+	const landing = realpathSync(target);
 	await applyMoveNow(db, id, landing, {
 		notice: `Switched session to ${landing} (removed ${shortenHome(sourcePath)}).`,
 		postOp: { args: rmArgs, cwd: sourcePath },
@@ -525,8 +533,9 @@ export async function deckWorktreeRebranch(db: Db, id: string, options: { branch
 	if (session.live && session.activity !== "idle") throw new SwbError("turn running: wait for it to complete");
 	assertWorktreeSafeToModify(db, session.cwd, id);
 	const result = await execWt(["rebranch", options.branch, "--move", ...(options.onto ? ["--onto", options.onto] : [])], session.cwd);
-	if (!result.cd) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
-	const dest = realpathSync(result.cd);
+	const [target] = wtPaths(result);
+	if (!target) throw new SwbError(result.stderr.trim() || `wt rebranch exited ${result.code}`);
+	const dest = realpathSync(target);
 	const warning = result.code !== 0 ? result.stderr.trim() || `wt rebranch exited ${result.code}` : undefined;
 	await applyMoveNow(db, id, dest, {
 		notice: warning ? `Switched session to ${dest}. Warning: ${warning}` : `Switched session to ${dest}.`,

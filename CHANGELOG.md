@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Worktree tools, `/wt`, and the Deck's Move menu need `wt` 2.0.0 or later, which reports directories on stdout. Update `wt`, `swb`, and, if you use it, `@thurstonsand/pi-wt` together
+
 ### Fixed
 
 - Fixed a title set through `swb` being lost when Codex or Claude Code generated its own title before taking it
