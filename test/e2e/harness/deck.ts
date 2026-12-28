@@ -150,7 +150,8 @@ export async function seed(s: Scenario, ...conversations: { turns: string[]; tit
 	const ids: string[] = [];
 	for (const { turns, title } of conversations) {
 		const [first, ...rest] = turns as [string, ...string[]];
-		const id = await launched(s, `reply ${first}`, { cwd: s.project });
+		// Named at launch: Codex can write the title it generates over one that lands as it does.
+		const id = await launched(s, `reply ${first}`, { cwd: s.project, title });
 		for (const turn of rest) {
 			const since = Date.now();
 			type(s, id, `reply ${turn}`);
@@ -160,10 +161,6 @@ export async function seed(s: Scenario, ...conversations: { turns: string[]; tit
 				budgets.settle,
 				`reply ${turn}, its turn over`,
 			);
-		}
-		if (title) {
-			s.call("swb_update_session", id, { title });
-			await until(() => entry(s, id)?.title === title, budgets.settle, `${title} titled`);
 		}
 		await until(() => s.ls().some((row) => row.id === id && row.activity === "idle" && row.unseen), budgets.settle, "idle and Unseen");
 		ids.push(id);

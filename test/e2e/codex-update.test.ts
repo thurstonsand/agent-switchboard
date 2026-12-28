@@ -52,8 +52,10 @@ exit ${result === "failed" ? 42 : 0}
 async function acceptUpdate(): Promise<void> {
 	await until(() => s.screen().includes("Update now"), 30_000, "Codex's update prompt");
 	s.keys("Enter");
-	await until(() => existsSync(join(s.root, "updates")), 10_000, "the package manager to run");
-	expect(readFileSync(join(s.root, "updates"), "utf8")).toBe("install -g @openai/codex\n");
+	const updates = join(s.root, "updates");
+	// The shell creates the file before it writes to it.
+	await until(() => existsSync(updates) && readFileSync(updates, "utf8") !== "", 10_000, "the package manager to run");
+	expect(readFileSync(updates, "utf8")).toBe("install -g @openai/codex\n");
 }
 
 for (const resume of [false, true])
