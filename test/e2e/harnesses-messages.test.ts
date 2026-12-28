@@ -42,7 +42,9 @@ test("messages a Stop leaves with Claude Code wait for the person's next input, 
 	expect(read("SWB-esc")).toBe(0);
 
 	since = type(s, claude.id, "reply next");
-	await answered(s, claude.id, "got SWB-esc-stopped please ack", "Claude reading both after the next input", since);
+	// The fake answers the last message it reads, and either may come last.
+	await until(() => /got SWB-esc-\w+ please ack/.test(pane(s, claude.id)), ready, "Claude reading both after the next input");
+	await settled(s, claude.id, "Claude's turn over", since);
 	expect(pending()).toBe(0);
 	const delivered = s.requests("claude").find((r) => JSON.stringify(r.context).includes("SWB-esc")) as { context: string };
 	expect([times(delivered.context, "SWB-esc-waiting"), times(delivered.context, "SWB-esc-stopped")]).toEqual([1, 1]);
