@@ -278,14 +278,15 @@ export function setTitle(db: Db, sessionId: string, title: string | null): void 
 }
 
 /**
- * A harness naming its session anew clears a title set through swb: either it took that title, or it was renamed in the
- * harness since, which wins. The same name again, as every settle reports, clears nothing.
+ * Clears a title set through swb once its harness takes it, or renames the session since, which wins. A harness's first
+ * title for a session is no rename: Codex and Claude Code generate one, which can land before they take swb's.
  */
 function harnessTitled(db: Db, sessionId: string, title: string | null): void {
 	if (title === null) return;
 	db.run(
-		"UPDATE marks SET title = NULL WHERE session_id = ? AND ? IS NOT (SELECT title FROM sessions WHERE session_id = ?)",
+		"UPDATE marks SET title = NULL WHERE session_id = ? AND (title = ? OR ? != (SELECT title FROM sessions WHERE session_id = ?))",
 		sessionId,
+		title,
 		title,
 		sessionId,
 	);

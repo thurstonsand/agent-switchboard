@@ -12,6 +12,7 @@
 // A message from another session (it starts "Message from [", then its sender's link) is answered "got <its last line>", or "got <n>" when
 // that line is `reply <n>` or `wake-reply <n>`, signalling replied.<n>; a multi-agent
 // v2 subagent's task is its prompt, and session_recall's reader follows readerStep.
+// While codex-title.hold exists, a title request signals codex-title.entered and waits for codex-title.release.
 // Every request is appended to $FAKE_LOG as one JSON line: the user texts it saw, the tools it was offered, and its
 // whole input, instructions included.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -121,6 +122,10 @@ const server = Bun.serve({
 			log,
 			`${JSON.stringify({ n, at: Date.now(), titling: titled !== undefined, model: body.model, texts, last: last?.type, tools: names, toolSpecs: body.tools, toolOutput: last?.type === "function_call_output" || last?.type === "custom_tool_call_output" ? outputText(last).slice(0, 4000) : null, context: JSON.stringify(input).slice(0, 200_000) })}\n`,
 		);
+		if (titled !== undefined && existsSync(`${signals}/codex-title.hold`)) {
+			writeFileSync(`${signals}/codex-title.entered`, "entered\n");
+			while (!existsSync(`${signals}/codex-title.release`)) await Bun.sleep(50);
+		}
 		let output: object;
 		// A launched child's briefing, as its first prompt or a Message's body, holds it as `hold child.<name>` does.
 		const briefing = [prompt, prompt.split("\n").filter(Boolean).at(-1) ?? ""].find((text) => /^reply child \S+$/.test(text));
