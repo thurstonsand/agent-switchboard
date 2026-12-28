@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-28
+
 ### Changed
 
 - **Breaking:** Worktree tools, `/wt`, and the Deck's Move menu need `wt` 2.0.0 or later, which reports directories on stdout. Update `wt`, `swb`, and, if you use it, `@thurstonsand/pi-wt` together
