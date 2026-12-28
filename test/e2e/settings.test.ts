@@ -276,8 +276,11 @@ test("starring, moving, removing, and adding presets keep every comment, each wi
 	expect(read()).toBe(`${mine}\n\n${opus}\n\n${end}`);
 
 	await cursorTo("on add", (i) => i?.kind === "addPreset");
-	s.keys("Enter", "-l", "gpt-6.2-sol");
-	await waitState(s, "gpt-6.2-sol found", (x) => (x.settings?.adding?.rows.length ?? 0) > 0);
+	s.keys("Enter");
+	// Until the models are listed, what's typed is offered as a model id for every harness, Claude Code first.
+	await waitState(s, "Codex's models listed", (x) => x.settings?.adding?.rows.includes("    gpt-6.2-sol") === true, budgets.ready);
+	s.keys("-l", "gpt-6.2-sol");
+	await waitState(s, "gpt-6.2-sol found", (x) => x.settings?.adding?.query === "gpt-6.2-sol");
 	s.keys("Enter");
 	await waitState(s, "its effort", (x) => x.settings?.adding?.step === "effort");
 	s.keys("Enter");
