@@ -168,6 +168,7 @@ const swbHost = host<App, Act, Record<string, unknown>, Snap>({
 							virtualNow,
 						);
 					}
+					virtualNow += 1;
 					startTurn(db, { harness: "codex", host: a.host, sessionId: a.sid, cwd, transcript, title: a.title });
 					return { ok: true, wasArchived, wasPhase };
 				}
