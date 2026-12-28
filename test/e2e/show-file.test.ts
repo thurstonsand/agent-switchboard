@@ -100,9 +100,9 @@ test("swb_show_file opens the file at its line in nvim, splits the Stage onto it
 test("an Editor not yet running starts on the Stage first, so its startup prompt is mine to answer, then takes the file", async () => {
 	s = scenario("show-file", "cold");
 	numbered(s, "a.ts");
-	// A config that stops nvim at "Press ENTER" as it starts, as a noisy plugin would.
+	// A config that answers requests while it's still loading, then stops nvim at "Press ENTER", as slow and noisy plugins would.
 	const init = join(s.root, "init.lua");
-	writeFileSync(init, 'vim.api.nvim_echo({ { "SWB-STARTUP-NOTICE one" }, { "\\ntwo" }, { "\\nthree" } }, true, {})\n');
+	writeFileSync(init, 'vim.wait(1500)\nvim.api.nvim_echo({ { "SWB-STARTUP-NOTICE one" }, { "\\ntwo" }, { "\\nthree" } }, true, {})\n');
 	config(s, `editor = "${NVIM} -i NONE -u ${init}"`);
 	const live = await started(s, "--size", "120x40", "--", "new");
 	const id = live.staged.id as string;

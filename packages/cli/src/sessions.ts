@@ -558,8 +558,9 @@ const OPEN_TIMEOUT_MS = 60_000;
 /** A file at a line in the Editor listening on `socket`, which `listeningEditor` gave. */
 export async function openInEditor(socket: string, editor: string, file: string, line: number): Promise<void> {
 	const bin = editor.trim().split(/\s+/)[0] as string;
-	// Since 0.13, nvim answers RPC while "Press ENTER" is up. Check the mode in the same request that opens the file.
-	const expr = `mode() ==# 'r' ? 'waiting' : v:lua.swb_show_file('${file.replaceAll("'", "''")}', ${line})`;
+	// nvim answers RPC before its config is done and swb's own script has run and, since 0.13, while "Press ENTER" is up.
+	// Check for both in the same request that opens the file.
+	const expr = `mode() ==# 'r' || luaeval('swb_show_file == nil') ? 'waiting' : v:lua.swb_show_file('${file.replaceAll("'", "''")}', ${line})`;
 	const deadline = performance.now() + OPEN_TIMEOUT_MS;
 	for (let remaining = OPEN_TIMEOUT_MS; remaining > 0; remaining = Math.ceil(deadline - performance.now())) {
 		const run = Bun.spawn([bin, "--server", socket, "--remote-expr", expr], {
