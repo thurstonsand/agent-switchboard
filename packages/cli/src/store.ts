@@ -198,8 +198,8 @@ export function setAgentCols(db: Db, id: string, cols: number | null): void {
 
 /** A title for the session's harness to take, or (null) none pending. */
 export function rename(db: Db, id: string, title: string | null): void {
-	// On one line: pi joins a name's lines, and swb would take the name it reports back for another.
-	const line = title?.replace(/\s+/g, " ") ?? null;
+	// As pi saves a name, on one line and trimmed: swb would wait forever for it to report back any other.
+	const line = title?.replace(/\s+/g, " ").trim() ?? null;
 	db.run("INSERT INTO marks (session_id, title) VALUES (?, ?) ON CONFLICT (session_id) DO UPDATE SET title = excluded.title", id, line);
 }
 
