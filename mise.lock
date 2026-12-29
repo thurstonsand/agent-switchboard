@@ -252,44 +252,45 @@ url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431530"
 provenance = "github-attestations"
 
 [[tools."github:thurstonsand/wt"]]
-version = "2.0.0"
+version = "2.0.1"
 backend = "github:thurstonsand/wt"
-specifiers = ["2.0.0"]
+specifiers = ["v2.0.1"]
 
 [tools."github:thurstonsand/wt"."platforms.linux-arm64"]
-checksum = "sha256:973422f9f65e0b433b450621ae41fd51adc3c5051ba313d3df1c6d7216be984a"
+checksum = "sha256:10ff50aea38ec729772b7a71cb2d7fd004b5dd3f58da181298f1fc9204f913f6"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983720"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190309"
 
 [tools."github:thurstonsand/wt"."platforms.linux-arm64-musl"]
-checksum = "sha256:973422f9f65e0b433b450621ae41fd51adc3c5051ba313d3df1c6d7216be984a"
+checksum = "sha256:10ff50aea38ec729772b7a71cb2d7fd004b5dd3f58da181298f1fc9204f913f6"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983720"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190309"
 
 [tools."github:thurstonsand/wt"."platforms.linux-x64"]
-checksum = "sha256:34d183d12ea5d718e1a8f8fe146a7a346bad2924156a8a04c5e50ec1b0960ec4"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983822"
+checksum = "sha256:23cfc081547153e692ad26ba59aa9fe03508f64ec73d5a580e6eea007ff0e63c"
+checksum_source = "mise-versions"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190317"
 
 [tools."github:thurstonsand/wt"."platforms.linux-x64-musl"]
-checksum = "sha256:34d183d12ea5d718e1a8f8fe146a7a346bad2924156a8a04c5e50ec1b0960ec4"
+checksum = "sha256:23cfc081547153e692ad26ba59aa9fe03508f64ec73d5a580e6eea007ff0e63c"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983822"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190317"
 
 [tools."github:thurstonsand/wt"."platforms.macos-arm64"]
-checksum = "sha256:72d03f557f4657ebc41f454f6bdb92e0c5dcfac2137184da57f3a63b055e5092"
+checksum = "sha256:e774e34e2bff8cae5be837e377d1c135893c02af1684552481d7886f42ddf33c"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983718"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190312"
 
 [tools."github:thurstonsand/wt"."platforms.windows-x64"]
-checksum = "sha256:1000578857434d6294ca082630cf8ca530b8664a1a5178e41b1b78f37090ad8b"
+checksum = "sha256:507d44d3aa709132a64befa842296767ae995790e55c22ec92d6c3bcd260f195"
 checksum_source = "mise-versions"
-url = "https://github.com/thurstonsand/wt/releases/download/v2.0.0/wt_2.0.0_windows_amd64.zip"
-url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/960983719"
+url = "https://github.com/thurstonsand/wt/releases/download/v2.0.1/wt_2.0.1_windows_amd64.zip"
+url_api = "https://api.github.com/repos/thurstonsand/wt/releases/assets/961190421"
 
 [[tools.hk]]
 version = "2.18.0"
