@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Compiled `swb` ahead of time to native machine code, cutting binary size nearly in half and speeding up CLI commands, cold Deck startup, and roster filtering
+- Compiled `swb` ahead of time to native machine code: ~46% smaller binary, faster CLI commands, cold Deck opens, and roster filtering, and lower steady-state memory usage
 
 ## [0.25.0] - 2026-12-28
 
