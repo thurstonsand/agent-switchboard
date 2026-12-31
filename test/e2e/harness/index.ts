@@ -423,7 +423,11 @@ function boundPort(fake: Bun.Subprocess, out: string): number {
 	const deadline = Date.now() + 10_000;
 	for (;;) {
 		const printed = existsSync(out) ? readFileSync(out, "utf8") : "";
-		if (printed.endsWith("\n")) return Number(printed.trim());
+		if (printed.endsWith("\n")) {
+			const port = Number(printed.trim());
+			if (!Number.isInteger(port) || port <= 0) throw new Error(`fake model server printed invalid port: ${JSON.stringify(printed)}`);
+			return port;
+		}
 		if (fake.exitCode !== null) throw new Error(`fake model server exited ${fake.exitCode} before listening`);
 		if (Date.now() > deadline) throw new Error("fake model server didn't listen within 10 s");
 		Bun.sleepSync(10);

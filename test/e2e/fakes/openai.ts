@@ -234,5 +234,5 @@ const server = Bun.serve({
 		});
 	},
 });
-// The harness reads the port the server bound.
-console.log(server.port);
+// The harness reads the port the server bound; write raw text so FORCE_COLOR never wraps the number in ANSI codes.
+process.stdout.write(`${server.port}\n`);
