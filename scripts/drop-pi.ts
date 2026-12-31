@@ -57,7 +57,7 @@ remove("test/e2e/pi");
 remove("scripts/without-pi.ts");
 remove("scripts/drop-pi.ts");
 
-const marked = ["packages", "test"]
+const marked = ["packages", "scripts", "test"]
 	.flatMap(walk)
 	.filter((file) => !removals.some((gone) => !relative(gone, file).startsWith("..")) && read(file).includes(MARKER));
 if (marked.length === 0) die(`no ${MARKER} lines found`);

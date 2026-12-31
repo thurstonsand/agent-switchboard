@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Compiled `swb` ahead of time to native machine code, cutting binary size nearly in half and speeding up CLI commands, cold Deck startup, and roster filtering
+
 ## [0.25.0] - 2026-12-28
 
 ### Changed

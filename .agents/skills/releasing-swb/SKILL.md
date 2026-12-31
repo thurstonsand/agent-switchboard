@@ -15,7 +15,7 @@ Recommend at least a minor bump for new features, breaking changes and raised No
 
 ## Release from main
 
-With approval to release, run `mise run release X.Y.Z`. It checks that `main` is clean, matches `origin/main`, has green CI, has unreleased notes and advances the version in the root `package.json`. It builds both binaries, dates the changelog section, updates `package.json`, commits, tags with the notes and pushes `main` and the tag together.
+With approval to release, run `mise run release X.Y.Z`. It checks that `main` is clean, matches `origin/main`, has green CI, has unreleased notes and advances the version in the root `package.json`. It builds and smoke-tests this host's binary, dates the changelog section, updates `package.json`, commits, tags with the notes and pushes `main` and the tag together.
 
 If it fails after committing, inspect local and remote refs before retrying. Never move a published tag. A code fix needs a new patch release.
 

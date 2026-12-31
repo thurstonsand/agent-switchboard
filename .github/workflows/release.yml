@@ -33,15 +33,24 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
-  release:
-    name: Release swb binaries
+  # Bun's AOT compiler (--aot) builds only for the host platform (no --target cross-compile),
+  # so each release binary builds on its own runner.
+  # TODO: Re-check on Bun updates; collapse back into a single runner if AOT adds cross-compilation.
+  build:
+    name: Build (${{ matrix.target }})
     needs: ci
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: darwin-arm64
+            runner: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A tag build publishes, so it installs fresh rather than restoring a cache a PR could have written.
@@ -51,17 +60,48 @@ jobs:
           minimum_release_age: 3d
           auto_update: true
       - run: bun install --frozen-lockfile
+      - name: Build binary
+        run: mise run release:build "$RUNNER_TEMP/release"
+      - name: Smoke-test binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          got="$("$RUNNER_TEMP/release/swb-$TARGET" --version)"
+          expected="${GITHUB_REF_NAME#v}"
+          if [ "$got" != "$expected" ]; then
+            echo "::error::swb-$TARGET reported version '$got', expected '$expected'"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swb-${{ matrix.target }}
+          path: ${{ runner.temp }}/release/swb-${{ matrix.target }}
+
+  release:
+    name: Release swb binaries
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: swb-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
 
       - name: Release notes from the changelog
         run: |
           scripts/extract-release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           echo "OUT=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
 
-      - name: Build every artifact
-        run: mise run release:build "$OUT"
-
       - name: GitHub release with the swb binaries
         run: |
+          chmod +x "$OUT/swb-linux-x64" "$OUT/swb-darwin-arm64"
           gh release create "$GITHUB_REF_NAME" "$OUT/swb-linux-x64" "$OUT/swb-darwin-arm64" \
             --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
 

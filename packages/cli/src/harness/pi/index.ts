@@ -8,11 +8,13 @@ import { write } from "../../lines.ts";
 import { rename } from "../../store.ts";
 import type { HarnessModule } from "../index.ts";
 import { adoptPi, piTranscripts } from "./adopt.ts";
-import { bundlePi } from "./bundle.ts" with { type: "macro" };
 import { piListed, piModels } from "./models.ts";
 import { piOperator } from "./operator.ts";
 import { piSettings } from "./settings.ts";
 import { movePiTranscript, piInUse, readPi, relocatePi } from "./transcript.ts";
+
+// Precomputed in scripts/compile.ts via `define` until Bun AOT supports `with { type: "macro" }` (TS100053).
+declare const SWB_PI_LINE_JS: string;
 
 function writePiLine(): string {
 	const { packages } = piSettings();
@@ -25,7 +27,7 @@ function writePiLine(): string {
 			}
 		}
 	}
-	const source = bundlePi();
+	const source = SWB_PI_LINE_JS;
 	const dir = join(stateDir(), "lines", "pi");
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	// A live pi reopens this path on /reload, even after swb upgrades.

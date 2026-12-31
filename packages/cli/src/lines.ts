@@ -2,16 +2,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { projectRoot, stateDir } from "@swb/shared";
-import { REPORT_BACK } from "@swb/shared/mailbox";
-// Macros inline the tool schemas as JSON at build time, rather than bundling their TypeBox objects here.
-import { readerPrompt, readerToolsAsJson, summarizeSource, toolLabels, toolsAsJson } from "@swb/shared/tools" with { type: "macro" };
-import { WORKTREE_NAMESPACE_DESCRIPTION } from "@swb/shared/tools";
 import manifest from "../../lines/claude/plugin/.claude-plugin/plugin.json";
 import hooks from "../../lines/claude/plugin/hooks/hooks.json";
 import register from "../../lines/claude/plugin/hooks/register.js" with { type: "text" };
 import { MCP_ENV } from "./endpoint.ts";
 import { SwbError } from "./errors.ts";
 import { quote } from "./tmux.ts";
+
+// Precomputed in scripts/compile.ts via `define` until Bun AOT supports `with { type: "macro" }` (TS100053).
+declare const SWB_CLAUDE_TOOLS_JS: string;
 
 /** Replaced whole, so a harness reading it mid-write never sees half a file. */
 export function write(path: string, text: string): void {
@@ -46,18 +45,7 @@ export function writeClaudeLine(swb: string): string {
 	};
 	write(join(dir, "hooks", "hooks.json"), `${JSON.stringify({ ...hooks, hooks: commands }, null, "\t")}\n`);
 	write(join(dir, "hooks", "register.js"), register as string);
-	write(
-		join(dir, "hooks", "tools.js"),
-		`// Written by swb: the contracts, labels, summaries, and reader instructions every line shares.
-export const TOOLS = ${JSON.stringify(toolsAsJson(), null, "\t")};
-export const LABELS = ${JSON.stringify(toolLabels(), null, "\t")};
-export const summarize = ${summarizeSource()};
-export const READER_TOOLS = ${JSON.stringify(readerToolsAsJson(), null, "\t")};
-export const READER_PROMPT = ${JSON.stringify(readerPrompt())};
-export const REPORT_BACK = ${JSON.stringify(REPORT_BACK)};
-export const WORKTREE_NAMESPACE_DESCRIPTION = ${JSON.stringify(WORKTREE_NAMESPACE_DESCRIPTION)};
-`,
-	);
+	write(join(dir, "hooks", "tools.js"), SWB_CLAUDE_TOOLS_JS);
 	return dir;
 }
 

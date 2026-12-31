@@ -56,21 +56,24 @@ depends = ["bootstrap"]
 run = "bun scripts/compile.ts dist/swb"
 
 [tasks."release:build"]
-description = "Build a swb binary per release target into OUT"
+description = "Build this host's swb release binary into OUT"
 depends = ["bootstrap"]
 usage = 'arg "<out>"'
 run = """
 set -eu
 out="$usage_out"
 version="$(bun -p 'require("./package.json").version')"
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) target=linux-x64 ;;
+  Darwin-arm64) target=darwin-arm64 ;;
+  *) echo "release:build: no release target for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
 mkdir -p "$out"
-for target in linux-x64 darwin-arm64; do
-  bun scripts/compile.ts "$out/swb-$target" --target "bun-$target" --version "$version"
-done
+bun scripts/compile.ts "$out/swb-$target" --version "$version"
 """
 
 [tasks."release:check"]
-description = "Build every release artifact into a scratch dir and smoke-test this host's binary"
+description = "Build this host's release binary into a scratch dir and smoke-test it"
 run = """
 set -eu
 out="$(mktemp -d)"
