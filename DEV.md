@@ -8,7 +8,15 @@ mise trust && mise bootstrap
 
 ## Commands
 
-Always prefer mise tasks over running tools directly; `mise tasks` lists and describes every one. `mise run check` is the full verification gate.
+Run these through mise. Each task does more than the tool it wraps, and `mise tasks` lists the rest.
+
+- `mise run check`: the full verification gate. Runs Biome, `tsc`, the workflow lint, a build, and the lockfile, README, and changelog checks.
+- `mise run fix`: applies Biome's fixes and fixes the workflows.
+- `mise run build`: installs the locked packages, then compiles `swb` with the code each harness's line needs.
+- `mise run e2e [FILE]`: builds `dist/swb`, which the tests run, then runs that file. Without a file, it runs the whole suite, then the latency tests alone.
+- `mise run evidence -- TAPE`: builds, then records the tape against a disposable swb.
+
+Let running tests finish before starting `build`, `check`, `e2e`, or `evidence`, since each one replaces `dist/swb`.
 
 ## Layout
 
