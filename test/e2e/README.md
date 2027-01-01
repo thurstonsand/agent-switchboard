@@ -14,7 +14,7 @@ Everything pi needs lives in `test/e2e/pi`, and nothing outside it imports from 
 
 - `harness.ts` sets pi up in a scenario that names it among its harnesses, and `piScenario` makes one with pi's packages: pi-sessions and pi-wt from `node_modules`, at the versions bun.lock pins, or the checkouts `SWB_E2E_PI_SESSIONS` and `SWB_E2E_PI_WT` name. `SWB_E2E_PI_CLI` points pi at a checkout.
 - `extension.ts` registers pi-ai's faux provider, which scripts pi's turns offline at zero token cost.
-- The tests and tapes that are about pi, or need it beside Claude Code and Codex.
+- The tests and tapes that are about pi, or need it beside Claude Code and Codex. A test that needs pi only as a sender or launcher keeps a Claude Code and Codex copy outside it.
 
 <!-- /swb:pi -->
 
