@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { pidAlive } from "../../../packages/shared/src/index.ts";
 import { entry, reply, state, waitState } from "../harness/deck.ts";
 import { budgets, git, gitRepo, gitWorktree, type Scenario, until } from "../harness/index.ts";
 import { piScenario } from "./harness.ts";
@@ -17,6 +18,13 @@ afterEach(async () => {
 function transcript(id: string): string {
 	const [row] = s.query<{ t: string }>("select transcript as t from sessions where session_id = ?", id) as [{ t: string }];
 	return row.t;
+}
+
+/** Closes a pi's pane and waits for its process, which can outlive the pane and keeps any other pi from taking its session. */
+async function killed(host: string): Promise<void> {
+	const [{ pid }] = s.query<{ pid: number }>("select pid from runtimes where tmux_session = ?", host) as [{ pid: number }];
+	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host));
+	await until(() => !pidAlive(pid), budgets.settle, "the killed pi gone");
 }
 
 /** A live session on the Stage with the keyboard and one turn in, then moved by a pi-wt command until swb follows it somewhere new. */
@@ -41,7 +49,7 @@ async function moved(command: string): Promise<{ id: string; from: string; cwd: 
 /** Quits the moved session's pi, then wakes it from the roster: it must come back where it went, with its conversation. */
 async function wakesWhereItWent(id: string, cwd: string): Promise<void> {
 	const host = state(s).staged.host as string;
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(host));
+	await killed(host);
 	await waitState(s, "the exited card", (x) => x.staged.id === id && x.staged.kind === "exited");
 	await until(() => s.screen().includes("before the move"), budgets.settle, "the conversation on the exited card");
 	s.save("exited.txt", s.screen());
@@ -74,7 +82,7 @@ test("a session whose directory is gone wakes into its own transcript from its p
 	const st = await waitState(s, "the new pi live with the keyboard", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	const id = st.staged.id as string;
 	await reply(s, "before the move");
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(st.staged.host as string));
+	await killed(st.staged.host as string);
 	await waitState(s, "the exited card", (x) => x.staged.id === id && x.staged.kind === "exited");
 	git(s, s.project, "worktree", "remove", "--force", worktree);
 	s.keys("Enter");
@@ -94,7 +102,7 @@ test("a session resumed with Continue at pi's prompt for its gone directory wake
 	const gone = await waitState(s, "pi live in the worktree", (x) => x.staged.kind === "live" && x.focus === "stage", budgets.ready);
 	const id = gone.staged.id as string;
 	await reply(s, "SWB-in-the-worktree");
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(gone.staged.host as string));
+	await killed(gone.staged.host as string);
 	await until(() => !entry(s, id).live, budgets.settle, "dormant");
 	git(s, s.project, "worktree", "remove", "--force", worktree);
 
@@ -120,7 +128,7 @@ test("a session resumed with Continue at pi's prompt for its gone directory wake
 	const project = realpathSync(s.project);
 	expect(entry(s, id).cwd).toBe(project);
 
-	s.tmux(s.servers.sessions, "kill-pane", "-t", s.pane(other.staged.host as string));
+	await killed(other.staged.host as string);
 	await until(() => !entry(s, id).live, budgets.settle, "dormant again");
 	s.swb("wake", id);
 	await until(() => entry(s, id).live, budgets.ready, "woken past pi's prompt");
