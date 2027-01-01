@@ -7,9 +7,9 @@ description: Prepares, tags, and verifies Agent Switchboard releases. Use when t
 
 ## Choose the version
 
-Check git state and inspect changes since the latest stable tag. Leave unrelated changes alone. If release changes are uncommitted, ask whether they belong in the release.
+Check git state and inspect changes since the latest stable tag. The release task needs a clean tree, so ask the user what to do with any uncommitted changes.
 
-Compare `CHANGELOG.md`'s `[Unreleased]` section with those changes. Include user-facing fixes, features and install changes. Keep the user's wording if they edited the notes. Omit internal refactors. Commit any edits and get approval to push them to `main`. Wait for green CI.
+Write the release notes under `## [Unreleased]` in `CHANGELOG.md`, and leave that heading for the release task to date. Commit any edits and get approval to push them to `main`. Wait for green CI.
 
 Recommend at least a minor bump for new features, breaking changes and raised Node, OS or other non-pi minimums. Breaking changes require a major bump from 1.0 on. Fixes, dependency updates and a raised pi minimum alone are patches. Confirm the version unless the user already gave one.
 
