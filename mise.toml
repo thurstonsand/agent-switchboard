@@ -120,10 +120,13 @@ run = [
 ]
 
 [tasks.e2e]
-description = "Real harnesses in private tmux servers; SWB_E2E_JOBS sets the workers, SWB_E2E_SHARD selects a CI shard, without the latency tests"
+description = "Real harnesses in private tmux servers: one test file, or the whole suite and then the latency tests; SWB_E2E_JOBS sets the workers, SWB_E2E_SHARD selects a CI shard, without the latency tests"
 depends = ["build"]
+usage = 'arg "[file]" help="The test file to run, such as test/e2e/archive.test.ts"'
 run = """
-if [ -n "${SWB_E2E_SHARD:-}" ]; then
+if [ -n "${usage_file:-}" ]; then
+  bun test --timeout 180000 "$usage_file"
+elif [ -n "${SWB_E2E_SHARD:-}" ]; then
   # SWB_E2E_TIMINGS (CI) holds what the last green run measured, which outweighs the committed timings; this shard
   # writes what it measures to its next/, for the run after. Every shard has to read the same files to cut the same way.
   set -- --timings=test/e2e/timings.json

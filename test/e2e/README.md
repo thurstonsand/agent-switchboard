@@ -1,6 +1,6 @@
 # End-to-end tests
 
-`mise run e2e` parallelizes test files and runs latency tests separately. Use `SWB_E2E_JOBS` to override how many files run at once. CI runs three at once in each of its shards, and the latency tests, `mise run e2e:latency`, in jobs of their own; reproduce a shard with `SWB_E2E_SHARD=2/6 mise run e2e`.
+`mise run e2e test/e2e/archive.test.ts` runs one file. Without a file, `mise run e2e` parallelizes test files and runs latency tests separately. Use `SWB_E2E_JOBS` to override how many files run at once. CI runs three at once in each of its shards, and the latency tests, `mise run e2e:latency`, in jobs of their own; reproduce a shard with `SWB_E2E_SHARD=2/6 mise run e2e`.
 
 Both cut the suite by `timings.json`, each file's duration: local workers start the slowest first, and CI's shards split it by time. CI keeps its own measurements fresh, caching what each green run measured for the next; the committed file only fills in files CI hasn't timed yet and orders local runs. Refresh it after a large change to the suite with `bun test --timeout 180000 --parallel=6 --no-isolate --timings=test/e2e/timings.json --update-timings --path-ignore-patterns='**/deck-latency.test.ts' test/e2e`, which rewrites every entry but deck-latency's, then `mise run fix` to format it; drop the entries of files that are gone.
 
